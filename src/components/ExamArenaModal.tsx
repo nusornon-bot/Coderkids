@@ -31,6 +31,11 @@ import { soundEffects } from '../utils/soundEffects.ts';
 import confetti from 'canvas-confetti';
 import type { OnetExamSetId, ExamQuestion, ExamSetMeta } from '../data/onetTypes.ts';
 import { EXTRA_ONET_EXAM_SETS } from '../data/onetExtraSetsData.ts';
+import {
+  getIndicatorRemedialLab,
+  getPendingMistakeQuestionIds,
+  recordExamOutcomeInMistakeBank,
+} from '../utils/onetMistakeBank.ts';
 
 export type { OnetExamSetId, ExamQuestion, ExamSetMeta };
 
@@ -2832,6 +2837,8 @@ export interface ExamArenaModalProps {
   onAwardPoints?: (points: number, reason: string, options?: { uniqueKey?: string; maxPerDay?: number }) => void;
   onCompleteExam?: (score: number, setId?: string) => void;
   studentName: string;
+  onOpenFullMockOnet?: () => void;
+  onNavigateToLab?: (moduleKey: string, subSection?: string) => void;
 }
 
 interface SavedSetResult {
@@ -2938,6 +2945,8 @@ export const ExamArenaModal: React.FC<ExamArenaModalProps> = ({
   onAwardPoints,
   onCompleteExam,
   studentName,
+  onOpenFullMockOnet,
+  onNavigateToLab,
 }) => {
   const [selectedSetId, setSelectedSetId] = useState<OnetExamSetId>('set1');
   const [activeView, setActiveView] = useState<'hub' | 'diagnostic' | 'blueprint' | 'exam'>('hub');
@@ -3435,6 +3444,19 @@ export const ExamArenaModal: React.FC<ExamArenaModalProps> = ({
       localStorage.setItem('coderkids_onet69_student_diagnostics', JSON.stringify(nextMap));
     } catch {}
 
+    // Persist per-question correctness to Adaptive O-NET Mistake Bank
+    recordExamOutcomeInMistakeBank({
+      studentKey: targetStudentKey,
+      answers: currentQuestions.map((q) => ({
+        questionId: q.id,
+        indicator: q.indicator,
+        category: q.category,
+        isCorrect: selectedAnswers[q.id] === q.correctIndex,
+        setId: remedialQuestions ? 'remedial' : selectedSetId,
+      })),
+      source: 'examArena',
+    });
+
     if (percent >= 70) {
       soundEffects.playSuccess();
       confetti({
@@ -3753,22 +3775,55 @@ export const ExamArenaModal: React.FC<ExamArenaModalProps> = ({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {(() => {
+                  const pendingMistakeIds = getPendingMistakeQuestionIds(activeStudentDiagnostic.studentName);
+                  const pendingQuestions = ALL_ONET_QUESTIONS.filter((q) => pendingMistakeIds.includes(q.id));
+                  return pendingQuestions.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleStartRemedialQuiz(
+                          pendingQuestions,
+                          `คลังทวนข้อที่เคยผิด (Mistake Bank · ${pendingQuestions.length} ข้อ)`
+                        )
+                      }
+                      className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer transition-all flex items-center gap-1.5 shadow-xs whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>ทวนข้อผิดในคลัง ({pendingQuestions.length} ข้อ)</span>
+                    </button>
+                  ) : null;
+                })()}
+                {onOpenFullMockOnet && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEffects.playClick();
+                      onClose();
+                      onOpenFullMockOnet();
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer transition-all flex items-center gap-1.5 shadow-xs whitespace-nowrap"
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>สอบจำลอง 30 ข้อ (45 นาที)</span>
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     soundEffects.playClick();
                     setActiveView('diagnostic');
                   }}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer transition-all flex items-center gap-1.5 shadow-xs"
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer transition-all flex items-center gap-1.5 shadow-xs whitespace-nowrap"
                 >
                   <GraduationCap className="w-4 h-4" />
-                  <span>เปิดรายงานวิเคราะห์รายบุคคล &amp; เนื้อหาทบทวน →</span>
+                  <span>เปิดรายงานวิเคราะห์รายบุคคล →</span>
                 </button>
                 <button
                   onClick={() => {
                     soundEffects.playClick();
                     setActiveView('blueprint');
                   }}
-                  className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-indigo-50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-slate-700 text-xs font-bold cursor-pointer transition-all"
+                  className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-indigo-50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-slate-700 text-xs font-bold cursor-pointer transition-all whitespace-nowrap"
                 >
                   ดูผังข้อสอบ →
                 </button>
@@ -4842,17 +4897,35 @@ export const ExamArenaModal: React.FC<ExamArenaModalProps> = ({
                           >
                             📖 อ่านสรุปเนื้อหาทบทวน {nf.indicator} ด้านล่าง ↓
                           </button>
-                          <button
-                            onClick={() =>
-                              handleStartRemedialQuiz(
-                                ALL_ONET_QUESTIONS.filter((q) => q.indicator === nf.indicator),
-                                `ทบทวนซ่อมเสริมตัวชี้วัด ${nf.indicator}`
-                              )
-                            }
-                            className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer"
-                          >
-                            🎯 ฝึกทำโจทย์ {nf.indicator} ทันที
-                          </button>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {onNavigateToLab && (() => {
+                              const lab = getIndicatorRemedialLab(nf.indicator);
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    soundEffects.playClick();
+                                    onClose();
+                                    onNavigateToLab(lab.moduleKey, lab.subSection);
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                                >
+                                  ซ่อมเสริม: {lab.labLabel} ➔
+                                </button>
+                              );
+                            })()}
+                            <button
+                              onClick={() =>
+                                handleStartRemedialQuiz(
+                                  ALL_ONET_QUESTIONS.filter((q) => q.indicator === nf.indicator),
+                                  `ทบทวนซ่อมเสริมตัวชี้วัด ${nf.indicator}`
+                                )
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                            >
+                              🎯 ฝึกทำโจทย์ {nf.indicator} ทันที
+                            </button>
+                          </div>
                         </div>
                       </div>
                     ))}

@@ -604,3 +604,29 @@ export function predictWithKidsMlModel(
     visualCues: describeVisualCues(queryFeatures),
   };
 }
+
+/**
+ * Creates a clean 2-class starter template when students clear all training data
+ * to begin a brand-new custom classification project.
+ */
+export function buildFreshProjectClasses(): MlClassDef[] {
+  return [
+    {
+      id: 'fresh_class_a',
+      name: 'หมวด A: คลาสที่ 1',
+      shortName: 'หมวด A',
+      accentHex: '#0284c7',
+      badgeText: 'คลาสที่ 1',
+      description: 'วาดภาพ อัปโหลด หรือถ่ายผ่านเว็บแคมเพื่อเพิ่มตัวอย่างให้หมวดที่ 1',
+    },
+    {
+      id: 'fresh_class_b',
+      name: 'หมวด B: คลาสที่ 2',
+      shortName: 'หมวด B',
+      accentHex: '#7c3aed',
+      badgeText: 'คลาสที่ 2',
+      description: 'วาดภาพ อัปโหลด หรือถ่ายผ่านเว็บแคมเพื่อเพิ่มตัวอย่างให้หมวดที่ 2',
+    },
+  ];
+}
+

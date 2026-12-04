@@ -1,13 +1,16 @@
-import React, { useState, useRef } from 'react';
-import { X, Upload, Sparkles, Link as LinkIcon, Image as ImageIcon, Trash2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { X, Upload, Sparkles, Link as LinkIcon, Image as ImageIcon, Trash2, AlertCircle, School } from 'lucide-react';
 import { ShowcaseProject, ProjectStage } from '../../types/index.ts';
+import type { LabShowcaseDraft } from '../../utils/labExportBridge.ts';
 
 interface SubmitProjectModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (project: ShowcaseProject) => void;
+  onSubmit: (project: ShowcaseProject, options?: { alsoSubmitToClassroom?: boolean }) => void;
   defaultStudentName?: string;
   defaultGrade?: string;
+  initialDraft?: LabShowcaseDraft | null;
+  enrolledClassroomCode?: string;
 }
 
 export const SubmitProjectModal: React.FC<SubmitProjectModalProps> = ({
@@ -16,6 +19,8 @@ export const SubmitProjectModal: React.FC<SubmitProjectModalProps> = ({
   onSubmit,
   defaultStudentName = '',
   defaultGrade = '',
+  initialDraft = null,
+  enrolledClassroomCode,
 }) => {
   const [title, setTitle] = useState('');
   const [studentName, setStudentName] = useState(defaultStudentName);
@@ -27,11 +32,41 @@ export const SubmitProjectModal: React.FC<SubmitProjectModalProps> = ({
   const [codeHighlights, setCodeHighlights] = useState('');
   const [reflectionNote, setReflectionNote] = useState('');
   const [tagInput, setTagInput] = useState('Game, Loops, Creative');
+  const [alsoSubmitToClassroom, setAlsoSubmitToClassroom] = useState(false);
 
   // Up to 2 uploaded preview images
   const [images, setImages] = useState<string[]>([]);
   const [imageError, setImageError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setStudentName(defaultStudentName);
+    setGrade(defaultGrade);
+    setImages([]);
+    setImageError(null);
+    if (initialDraft) {
+      setTitle(initialDraft.title);
+      setTool(initialDraft.tool);
+      setStage('final');
+      setProjectUrl(initialDraft.projectUrl || '');
+      setDescription(initialDraft.description);
+      setCodeHighlights(initialDraft.codeHighlights);
+      setReflectionNote(initialDraft.reflectionNote);
+      setTagInput(initialDraft.tags.join(', '));
+      setAlsoSubmitToClassroom(Boolean(enrolledClassroomCode));
+    } else {
+      setTitle('');
+      setTool('Scratch');
+      setStage('draft');
+      setProjectUrl('');
+      setDescription('');
+      setCodeHighlights('');
+      setReflectionNote('');
+      setTagInput('Game, Loops, Creative');
+      setAlsoSubmitToClassroom(false);
+    }
+  }, [isOpen, initialDraft, defaultStudentName, defaultGrade, enrolledClassroomCode]);
 
   if (!isOpen) return null;
 
@@ -127,33 +162,47 @@ export const SubmitProjectModal: React.FC<SubmitProjectModalProps> = ({
       },
     };
 
-    onSubmit(newProject);
+    onSubmit(newProject, { alsoSubmitToClassroom });
     onClose();
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto animate-fade-in">
-      <div className="bg-white rounded-3xl border border-slate-200 max-w-2xl w-full p-6 sm:p-8 shadow-2xl my-8 max-h-[92vh] overflow-y-auto">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 max-w-2xl w-full p-6 sm:p-8 shadow-2xl my-8 max-h-[92vh] overflow-y-auto">
         {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
+        <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 mb-5">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shadow-xs">
+            <div className="w-10 h-10 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shadow-xs">
               <Upload className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-slate-900">ส่งผลงานและร่วมนำเสนอ</h3>
-              <p className="text-xs text-slate-500">
-                เผยแพร่โครงงาน Scratch &amp; Micro:bit เพื่อแลกเปลี่ยนเรียนรู้และรับข้อเสนอแนะจากเพื่อนๆ
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">ส่งผลงานและร่วมนำเสนอ</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                เผยแพร่โครงงาน Scratch, Micro:bit, Python หรือ AI Lab เพื่อรับคะแนน XP และคำชมจากเพื่อนๆ
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-colors"
+            className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {initialDraft && (
+          <div className="mb-4 p-3.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 flex items-start justify-between gap-3 text-xs">
+            <div className="space-y-0.5">
+              <div className="font-bold text-indigo-800 dark:text-indigo-200">
+                นำเข้าอัตโนมัติจากห้องแล็บ: {initialDraft.toolLabel}
+              </div>
+              <div className="text-indigo-700 dark:text-indigo-300">
+                ระบบเติมชื่อผลงาน คำอธิบาย และโค้ดไฮไลท์ให้เรียบร้อยแล้ว สามารถแก้ไขเพิ่มเติมก่อนกดส่งได้ทันที
+              </div>
+            </div>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs sm:text-sm">
           {/* Author Name & Grade */}
@@ -424,18 +473,37 @@ export const SubmitProjectModal: React.FC<SubmitProjectModalProps> = ({
             />
           </div>
 
+          {/* Optional Virtual Classroom Homework Turn-in */}
+          <label className="flex items-start gap-3 p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/80 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={alsoSubmitToClassroom}
+              onChange={(e) => setAlsoSubmitToClassroom(e.target.checked)}
+              className="mt-0.5 w-4 h-4 rounded accent-emerald-600 cursor-pointer"
+            />
+            <div className="space-y-0.5 text-xs">
+              <div className="font-bold text-emerald-900 dark:text-emerald-200 inline-flex items-center gap-1.5">
+                <School className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>ส่งเข้าเป็นการบ้านในห้องเรียนเสมือนด้วย ({enrolledClassroomCode || 'COD-2026'})</span>
+              </div>
+              <div className="text-emerald-700 dark:text-emerald-300">
+                ระบบจะอัปเดตสถานะการบ้านที่ตรงกันในห้องเรียนเสมือนและซิงก์ให้คุณครูตรวจอัตโนมัติ
+              </div>
+            </div>
+          </label>
+
           {/* Footer Actions */}
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-3">
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-3">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2.5 text-slate-600 hover:bg-slate-100 rounded-xl transition-colors font-medium"
+              className="px-4 py-2.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors font-medium cursor-pointer whitespace-nowrap"
             >
               ยกเลิก
             </button>
             <button
               type="submit"
-              className="inline-flex items-center gap-2 px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-md transition-all active:scale-95"
+              className="inline-flex items-center gap-2 px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-md transition-all active:scale-95 cursor-pointer whitespace-nowrap"
             >
               <Sparkles className="w-4 h-4" />
               <span>เผยแพร่ผลงานสู่คลัง</span>

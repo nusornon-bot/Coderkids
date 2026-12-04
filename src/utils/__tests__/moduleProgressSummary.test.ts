@@ -66,4 +66,46 @@ describe('moduleProgressSummary', () => {
     expect(allDone.nextModuleKey).toBeNull();
     expect(allDone.modules.every((m) => m.done && !m.isNextUp)).toBe(true);
   });
+
+  it('computes per-module XP, activity counts, and completion percentages from transactions and module flags', async () => {
+    const { computeModuleCardStats } = await import('../moduleProgressSummary.ts');
+    const stats = computeModuleCardStats(
+      {
+        safety: true,
+        thinking: false,
+        codingLab: false,
+        showcase: false,
+      },
+      [
+        { type: 'earn', amount: 30, category: 'safety' },
+        { type: 'earn', amount: 25, category: 'safety' },
+        { type: 'earn', amount: 40, category: 'thinking' },
+        { type: 'spend', amount: 20, category: 'coding' },
+        { type: 'earn', amount: 15, category: 'classroom' },
+      ]
+    );
+
+    expect(stats).toHaveLength(4);
+    expect(stats[0]).toMatchObject({
+      key: 'safety',
+      xpEarned: 55,
+      activityCount: 2,
+      completionPercent: 100,
+      statusText: 'สำเร็จครบถ้วน',
+    });
+    expect(stats[1]).toMatchObject({
+      key: 'thinking',
+      xpEarned: 40,
+      activityCount: 1,
+      completionPercent: 28,
+      statusText: 'กำลังดำเนินการ',
+    });
+    expect(stats[2]).toMatchObject({
+      key: 'codingLab',
+      xpEarned: 0,
+      activityCount: 0,
+      completionPercent: 0,
+      statusText: 'รอเริ่มเรียน',
+    });
+  });
 });

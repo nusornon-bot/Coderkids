@@ -18,6 +18,7 @@ export const VALID_MAIN_TABS = new Set([
   'showcase',
   'juniorPlayground',
   'kidsAILab',
+  'kidsAIStudio',
   'teamBattle',
   'digitalLibrary',
   'stemProjects',

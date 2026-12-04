@@ -13,6 +13,7 @@ import {
   Cpu,
   Brain,
   Share2,
+  HeartHandshake,
 } from 'lucide-react';
 import { UserProfile } from '../types/index.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
@@ -23,6 +24,7 @@ interface StudentReportCardModalProps {
   onClose: () => void;
   profile: UserProfile;
   points: number;
+  onOpenParentSummary?: () => void;
 }
 
 export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
@@ -30,6 +32,7 @@ export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
   onClose,
   profile,
   points,
+  onOpenParentSummary,
 }) => {
   const [teacherRemarks, setTeacherRemarks] = useState<string>(
     'ผู้เรียนมีความกระตือรือร้นในการเรียนรู้วิทยาการคำนวณอย่างโดดเด่น สามารถแก้ปัญหาเชิงตรรกะผ่านการเขียนบล็อกโค้ด Scratch และการต่อวงจร Micro:bit ได้อย่างสร้างสรรค์ มีคุณธรรมจริยธรรมในการใช้อินเทอร์เน็ตและเข้าใจสิทธิส่วนบุคคลตามกฎหมาย PDPA เป็นอย่างดี ควรส่งเสริมเข้าแข่งขันในระดับเขตพื้นที่การศึกษาต่อไป'
@@ -82,11 +85,25 @@ export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenParentSummary && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEffects.play('click');
+                  onClose();
+                  onOpenParentSummary();
+                }}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-all shadow-md active:scale-95 cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <HeartHandshake className="w-4 h-4" />
+                <span>ดูสรุปฉบับผู้ปกครอง (LINE/A4)</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handlePrint}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs transition-all shadow-md active:scale-95 cursor-pointer flex items-center gap-2"
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs transition-all shadow-md active:scale-95 cursor-pointer flex items-center gap-2 whitespace-nowrap"
             >
               <Printer className="w-4 h-4" />
               <span>พิมพ์ใบรายงาน A4 / PDF</span>

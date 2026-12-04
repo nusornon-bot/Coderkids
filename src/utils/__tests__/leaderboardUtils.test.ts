@@ -100,6 +100,98 @@ describe('leaderboardUtils', () => {
     expect(merged[2].completedModules).toBe(0);
   });
 
+  it('merges Cloud Firestore publicLeaderboard entries without duplicating active user or Google Sheet peers', () => {
+    const active = makeProfile({
+      id: 'firebase_uid_peem',
+      studentId: 'CK-2569-101',
+      name: 'ด.ช. ภีมพัฒน์ ใจดี',
+      points: 310,
+      completedModulesCount: 3,
+    });
+
+    const cloudEntries: LeaderboardEntry[] = [
+      {
+        id: 'firebase_uid_peem',
+        studentName: 'ด.ช. ภีมพัฒน์ ใจดี',
+        nickname: 'ภีม',
+        avatarColor: 'bg-indigo-500',
+        avatarEmoji: '🐱',
+        grade: 'ประถมศึกษาปีที่ 4/1',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        classroomCode: 'COD-2026',
+        badgeTitle: 'นักคิดรุ่นเยาว์',
+        points: 280,
+        completedModules: 2,
+        streakDays: 3,
+        isCurrentUser: true,
+      },
+      {
+        id: 'firebase_uid_kanda',
+        studentName: 'ด.ญ. กานดา สุขใจ',
+        nickname: 'กานดา',
+        avatarColor: 'bg-emerald-500',
+        avatarEmoji: '🦊',
+        grade: 'ประถมศึกษาปีที่ 4/1',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        classroomCode: 'COD-2026',
+        badgeTitle: 'ผู้พิทักษ์ไซเบอร์',
+        points: 420,
+        completedModules: 4,
+        streakDays: 6,
+        isCurrentUser: false,
+      },
+      {
+        id: 'firebase_uid_new_peer',
+        studentName: 'ด.ช. ธีรภัทร ข้ามอุปกรณ์',
+        nickname: 'ธีร์',
+        avatarColor: 'bg-amber-500',
+        avatarEmoji: '🚀',
+        grade: 'ประถมศึกษาปีที่ 5/1',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        classroomCode: 'COD-2026',
+        badgeTitle: 'ดาวรุ่ง',
+        points: 195,
+        completedModules: 2,
+        streakDays: 4,
+        isCurrentUser: false,
+      },
+    ];
+
+    const sheetPeerKanda = makeProfile({
+      id: 'sheet_kanda',
+      studentId: 'CK-2569-102',
+      name: 'ด.ญ. กานดา สุขใจ',
+      points: 340,
+      completedModulesCount: 3,
+      streakDays: 5,
+    });
+
+    const merged = buildMergedLeaderboardEntries({
+      initialEntries: [],
+      cloudEntries,
+      profile: active,
+      profiles: [sheetPeerKanda],
+      currentUserPoints: 310,
+      completedModulesCount: 3,
+      sortBy: 'points',
+    });
+
+    expect(merged).toHaveLength(3);
+    expect(merged.map((m) => m.studentName)).toEqual([
+      'ด.ญ. กานดา สุขใจ',
+      'ด.ช. ภีมพัฒน์ ใจดี',
+      'ด.ช. ธีรภัทร ข้ามอุปกรณ์',
+    ]);
+    // Keeps highest score across Cloud + Sheet and preserves Sheet studentId
+    expect(merged[0].points).toBe(420);
+    expect(merged[0].studentId).toBe('CK-2569-102');
+    // Active user retains live points and isCurrentUser flag without duplication
+    expect(merged[1].points).toBe(310);
+    expect(merged[1].isCurrentUser).toBe(true);
+    // Cloud-only cross-device peer is included
+    expect(merged[2].points).toBe(195);
+  });
+
   it('filters by period (weekly streak & school/grade room), grade level, classroom, and search query', () => {
     const entries: LeaderboardEntry[] = [
       {

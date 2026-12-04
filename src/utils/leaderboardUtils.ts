@@ -67,8 +67,32 @@ function normalizeGradeToken(grade: string | undefined | null): string {
     .replace(/\s+/g, '');
 }
 
+function normalizeNameToken(name: string | undefined | null): string {
+  return (name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function findMatchingEntryKey(
+  mergedMap: Map<string, LeaderboardEntry>,
+  candidate: { id?: string; studentId?: string; studentName?: string }
+): string | null {
+  const directKey = normalizeIdentityKey(candidate);
+  if (mergedMap.has(directKey)) {
+    return directKey;
+  }
+  const targetName = normalizeNameToken(candidate.studentName);
+  if (!targetName) return null;
+
+  for (const [k, existing] of mergedMap.entries()) {
+    if (normalizeNameToken(existing.studentName) === targetName) {
+      return k;
+    }
+  }
+  return null;
+}
+
 export function buildMergedLeaderboardEntries(params: {
   initialEntries: readonly LeaderboardEntry[];
+  cloudEntries?: readonly LeaderboardEntry[];
   profile: UserProfile;
   profiles: readonly UserProfile[];
   currentUserPoints: number;
@@ -77,6 +101,7 @@ export function buildMergedLeaderboardEntries(params: {
 }): LeaderboardEntry[] {
   const {
     initialEntries,
+    cloudEntries = [],
     profile,
     profiles,
     currentUserPoints,
@@ -115,6 +140,7 @@ export function buildMergedLeaderboardEntries(params: {
         studentName: profile.name,
       })
     : '';
+  const currentUserNameToken = isCurrentStudent ? normalizeNameToken(profile.name) : '';
 
   const mergedMap = new Map<string, LeaderboardEntry>();
 
@@ -131,6 +157,53 @@ export function buildMergedLeaderboardEntries(params: {
     });
   }
 
+  for (const entry of cloudEntries) {
+    if (!entry.studentName || !entry.studentName.trim()) continue;
+    if (
+      isCurrentStudent &&
+      (entry.isCurrentUser ||
+        entry.id === profile.id ||
+        (currentUserNameToken && normalizeNameToken(entry.studentName) === currentUserNameToken))
+    ) {
+      continue;
+    }
+
+    const existingKey = findMatchingEntryKey(mergedMap, {
+      id: entry.id,
+      studentId: entry.studentId,
+      studentName: entry.studentName,
+    });
+    const normalizedCloud: LeaderboardEntry = {
+      ...entry,
+      points: Math.max(0, Math.round(entry.points || 0)),
+      completedModules: Math.max(0, Math.min(4, Math.round(entry.completedModules || 0))),
+      streakDays: Math.max(1, Math.round(entry.streakDays || 1)),
+      isCurrentUser: false,
+    };
+
+    if (existingKey) {
+      const existing = mergedMap.get(existingKey)!;
+      mergedMap.set(existingKey, {
+        ...existing,
+        ...normalizedCloud,
+        studentId:
+          existing.studentId && existing.studentId !== '-'
+            ? existing.studentId
+            : normalizedCloud.studentId,
+        points: Math.max(existing.points, normalizedCloud.points),
+        completedModules: Math.max(existing.completedModules, normalizedCloud.completedModules),
+        streakDays: Math.max(existing.streakDays || 1, normalizedCloud.streakDays || 1),
+      });
+    } else {
+      const key = normalizeIdentityKey({
+        id: entry.id,
+        studentId: entry.studentId,
+        studentName: entry.studentName,
+      });
+      mergedMap.set(key, normalizedCloud);
+    }
+  }
+
   for (const p of profiles) {
     if (!isStudentProfileRecord(p)) continue;
     const key = normalizeIdentityKey({
@@ -145,7 +218,7 @@ export function buildMergedLeaderboardEntries(params: {
       isCurrentStudent &&
       (p.id === profile.id ||
         (currentUserKey && key === currentUserKey) ||
-        (p.name && profile.name && p.name.trim().toLowerCase() === profile.name.trim().toLowerCase()))
+        (currentUserNameToken && normalizeNameToken(p.name) === currentUserNameToken))
     ) {
       continue;
     }
@@ -159,7 +232,7 @@ export function buildMergedLeaderboardEntries(params: {
         ? Math.max(0, Math.min(4, Math.round(p.completedModulesCount)))
         : 0;
 
-    mergedMap.set(key, {
+    const sheetEntry: LeaderboardEntry = {
       id: p.id,
       studentName: p.name,
       nickname: p.nickname,
@@ -179,10 +252,36 @@ export function buildMergedLeaderboardEntries(params: {
       completedModules: realModules,
       streakDays: Math.max(1, Math.round(p.streakDays || 1)),
       isCurrentUser: false,
+    };
+
+    const existingKey = findMatchingEntryKey(mergedMap, {
+      id: p.id,
+      studentId: p.studentId,
+      studentName: p.name,
     });
+    if (existingKey && existingKey !== key) {
+      const existing = mergedMap.get(existingKey)!;
+      mergedMap.set(existingKey, {
+        ...existing,
+        ...sheetEntry,
+        id: existing.id,
+        points: Math.max(existing.points, sheetEntry.points),
+        completedModules: Math.max(existing.completedModules, sheetEntry.completedModules),
+        streakDays: Math.max(existing.streakDays || 1, sheetEntry.streakDays || 1),
+      });
+    } else {
+      mergedMap.set(key, sheetEntry);
+    }
   }
 
   if (userEntry) {
+    if (currentUserNameToken) {
+      for (const [k, existing] of Array.from(mergedMap.entries())) {
+        if (normalizeNameToken(existing.studentName) === currentUserNameToken) {
+          mergedMap.delete(k);
+        }
+      }
+    }
     mergedMap.set(currentUserKey || userEntry.id, userEntry);
   }
 

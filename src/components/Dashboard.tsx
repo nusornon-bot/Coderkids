@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   ShieldCheck,
   Cpu,
@@ -43,6 +43,10 @@ import {
   ChevronDown,
   ChevronUp,
   BarChart3,
+  Clock,
+  HeartHandshake,
+  School,
+  RotateCcw,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { soundEffects } from '../utils/soundEffects.ts';
@@ -57,8 +61,21 @@ import { TeacherRealtimeNotificationPanel } from './TeacherRealtimeNotificationP
 import { STEM_PROJECTS } from './StemProjectHub.tsx';
 import { STEM_PACKS } from './StemPacksModal.tsx';
 import { QUICK_GOAL_SUGGESTIONS } from '../data/learningData.ts';
-import { UserProfile, TodayLearningGoal, PointTransaction } from '../types/index.ts';
+import {
+  UserProfile,
+  TodayLearningGoal,
+  PointTransaction,
+  ClassroomAssignment,
+} from '../types/index.ts';
+import { computeModuleCardStats } from '../utils/moduleProgressSummary.ts';
 import { TARGET_SPREADSHEET_ID, syncAllToGoogleSheet } from '../services/googleSheetsService.ts';
+import { subscribeVirtualClassroomAssignmentsInFirestore } from '../services/firestoreService.ts';
+import {
+  loadLocalClassroomAssignments,
+  mergeClassroomAssignmentsForDashboard,
+  resolveAssignmentLaunchAction,
+} from '../utils/classroomMissionBridge.ts';
+import { getMistakeBankSummary } from '../utils/onetMistakeBank.ts';
 
 interface DashboardProps {
   onNavigate: (moduleKey: string, subSection?: string) => void;
@@ -100,6 +117,7 @@ interface DashboardProps {
   onOpenClassroomStats?: () => void;
   onOpenHeroCards?: () => void;
   onOpenSmartExam?: () => void;
+  onOpenExamBattleHub?: (section?: 'practice' | 'battle') => void;
   onOpenCodeTracer?: () => void;
   onOpenStudentQRPass?: () => void;
   addPoints?: (amount: number, reason: string, category?: any, options?: any) => void;
@@ -107,6 +125,9 @@ interface DashboardProps {
   viewRoleMode?: 'student' | 'teacher';
   onChangeViewRoleMode?: (mode: 'student' | 'teacher') => void;
   onEnrollClassroom?: (code: string) => void;
+  onOpenOnboarding?: () => void;
+  onOpenParentSummary?: () => void;
+  onOpenFullMockOnet?: () => void;
 }
 
 export const getGoalDestination = (goalText: string, category?: string) => {
@@ -231,6 +252,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   points,
   transactions = [],
   todayGoal,
+  onToggleTodayGoal,
   onSetTodayGoal,
   isAdmin = false,
   onOpenAITutor,
@@ -252,6 +274,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onOpenClassroomStats,
   onOpenHeroCards,
   onOpenSmartExam,
+  onOpenExamBattleHub,
   onOpenCodeTracer,
   onOpenStudentQRPass,
   addPoints,
@@ -259,10 +282,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
   viewRoleMode = 'student',
   onChangeViewRoleMode,
   onEnrollClassroom,
+  onOpenOnboarding,
+  onOpenParentSummary,
+  onOpenFullMockOnet,
 }) => {
   const [activeCategory, setActiveCategory] = useState<
     'all' | 'curriculum' | 'labs' | 'onet' | 'stem' | 'progress' | 'teacher'
   >('all');
+  const [showFullCatalogInAll, setShowFullCatalogInAll] = useState(false);
+  const [showGoalPicker, setShowGoalPicker] = useState(false);
   const [gradeFocusFilter, setGradeFocusFilter] = useState<'All' | 'ป.4' | 'ป.5' | 'ป.6'>('All');
   const [stemGradeFilter, setStemGradeFilter] = useState<'All' | 'ป.4' | 'ป.5' | 'ป.6'>('All');
   const [stemViewMode, setStemViewMode] = useState<'all' | 'hub' | 'stem5e'>('all');
@@ -270,6 +298,94 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [expandedStemPackId, setExpandedStemPackId] = useState<string | null>(null);
   const [isSyncingSheet, setIsSyncingSheet] = useState(false);
   const [syncStatusMsg, setSyncStatusMsg] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
+
+  const activeRoomCode = profile.enrolledClassroomCode || 'COD-2026';
+  const [onboardingDone, setOnboardingDone] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('coderkids_onboarding_done_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [localRoomAssignments, setLocalRoomAssignments] = useState<ClassroomAssignment[]>(() =>
+    loadLocalClassroomAssignments(activeRoomCode)
+  );
+  const [cloudRoomAssignments, setCloudRoomAssignments] = useState<ClassroomAssignment[]>([]);
+  const [mistakeRefreshTick, setMistakeRefreshTick] = useState(0);
+
+  useEffect(() => {
+    setLocalRoomAssignments(loadLocalClassroomAssignments(activeRoomCode));
+    const unsubscribe = subscribeVirtualClassroomAssignmentsInFirestore(
+      activeRoomCode,
+      (cloudList) => {
+        setCloudRoomAssignments(cloudList);
+      },
+      () => {}
+    );
+
+    const refreshLocal = () => {
+      setLocalRoomAssignments(loadLocalClassroomAssignments(activeRoomCode));
+      setMistakeRefreshTick((prev) => prev + 1);
+      try {
+        setOnboardingDone(localStorage.getItem('coderkids_onboarding_done_v1') === 'true');
+      } catch {}
+    };
+
+    window.addEventListener('coderkids:classroom-assignments-updated', refreshLocal);
+    window.addEventListener('coderkids:onet-mistake-bank-updated', refreshLocal);
+    window.addEventListener('storage', refreshLocal);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('coderkids:classroom-assignments-updated', refreshLocal);
+      window.removeEventListener('coderkids:onet-mistake-bank-updated', refreshLocal);
+      window.removeEventListener('storage', refreshLocal);
+    };
+  }, [activeRoomCode]);
+
+  const syncedClassroomAssignments = useMemo(
+    () => mergeClassroomAssignmentsForDashboard(cloudRoomAssignments, localRoomAssignments, activeRoomCode),
+    [cloudRoomAssignments, localRoomAssignments, activeRoomCode]
+  );
+
+  const pendingClassroomAssignments = useMemo(
+    () => syncedClassroomAssignments.filter((item) => item.status === 'pending'),
+    [syncedClassroomAssignments]
+  );
+
+  const mistakeSummary = useMemo(
+    () => getMistakeBankSummary(profile.name),
+    [profile.name, mistakeRefreshTick]
+  );
+
+  const handleDismissOnboardingStrip = () => {
+    soundEffects.play('click');
+    try {
+      localStorage.setItem('coderkids_onboarding_done_v1', 'true');
+    } catch {}
+    setOnboardingDone(true);
+  };
+
+  const handleLaunchAssignmentMission = (assignment: ClassroomAssignment) => {
+    soundEffects.play('click');
+    const action = resolveAssignmentLaunchAction(assignment);
+    if (action.kind === 'examArena') {
+      if (onOpenExamArena) {
+        onOpenExamArena();
+      } else {
+        onNavigate('thinking');
+      }
+      return;
+    }
+    if (action.kind === 'kidsAILab') {
+      onNavigate('kidsAILab');
+      return;
+    }
+    if (action.kind === 'virtualClassroom') {
+      onNavigate('classroom');
+      return;
+    }
+    onNavigate(action.moduleKey, action.subSection);
+  };
 
   const handleSelectGradeFocus = (grade: 'All' | 'ป.4' | 'ป.5' | 'ป.6') => {
     soundEffects.play('click');
@@ -307,6 +423,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   const completedCount = Object.values(moduleProgress).filter(Boolean).length;
   const progressPercent = Math.round((completedCount / 4) * 100);
+  const moduleCardStats = useMemo(
+    () => computeModuleCardStats(moduleProgress, transactions),
+    [moduleProgress, transactions]
+  );
 
   // Next Recommended Mission based on student's current step
   const nextRecommended = useMemo(() => {
@@ -575,6 +695,224 @@ export const Dashboard: React.FC<DashboardProps> = ({
         onOpenCertificate={onOpenCertificate}
       />
 
+      {/* ----------------- แถบตั้งค่าเส้นทางเรียนสำหรับผู้เริ่มต้น (Non-Blocking Onboarding Strip) ----------------- */}
+      {!onboardingDone && onOpenOnboarding && (
+        <section className="rounded-3xl bg-gradient-to-r from-indigo-50 via-white to-emerald-50 dark:from-indigo-950/50 dark:via-slate-900 dark:to-emerald-950/40 border border-indigo-200 dark:border-indigo-900/70 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+          <div className="flex items-start gap-3.5">
+            <div className="w-11 h-11 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+              <Compass className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <div className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                แนะนำสำหรับผู้เริ่มใช้งาน · ปรับเส้นทางตามระดับชั้น
+              </div>
+              <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                ตั้งค่าระดับชั้น เป้าหมายการเรียน และห้องแล็บเริ่มต้นของคุณใน 3 ขั้นตอน
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                เลือก ป.4–ป.6 พร้อมเป้าหมายรายวันเพื่อจัดแผนเรียนและคลังข้อสอบ O-NET ที่ตรงตัวชี้วัดที่สุด
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                soundEffects.play('click');
+                onOpenOnboarding();
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-xs transition-all cursor-pointer whitespace-nowrap"
+            >
+              <span>เริ่มตั้งค่าเส้นทางเรียน 3 ขั้น</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleDismissOnboardingStrip}
+              className="px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              ซ่อนคำแนะนำ
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* ----------------- แผงภารกิจห้องเรียนจากคุณครู + คลังข้อผิด O-NET / สอบจำลอง / สรุปผู้ปกครอง ----------------- */}
+      {(activeCategory === 'all' || activeCategory === 'curriculum' || activeCategory === 'onet') && (
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+          {/* การ์ดซ้าย: ภารกิจห้องเรียนที่ครูมอบหมาย */}
+          <div className="lg:col-span-7 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 flex flex-col justify-between shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0">
+                  <School className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-[11px] font-bold text-blue-600 dark:text-blue-400 font-mono">
+                    ห้องเรียน {activeRoomCode} · ภารกิจจากคุณครู
+                  </div>
+                  <h2 className="text-base font-black text-slate-900 dark:text-white">
+                    งานที่รอส่งจากห้องเรียน ({pendingClassroomAssignments.length})
+                  </h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEffects.play('click');
+                  onNavigate('classroom');
+                }}
+                className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer whitespace-nowrap"
+              >
+                เข้าห้องเรียนเสมือน ➔
+              </button>
+            </div>
+
+            {pendingClassroomAssignments.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {pendingClassroomAssignments.slice(0, 4).map((assignment) => {
+                  const action = resolveAssignmentLaunchAction(assignment);
+                  return (
+                    <div
+                      key={assignment.id}
+                      className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                          <span>กำหนดส่ง {assignment.dueDate}</span>
+                          <span className="text-amber-600 dark:text-amber-400 font-bold">
+                            +{assignment.rewardPoints} XP
+                          </span>
+                        </div>
+                        <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white line-clamp-2 leading-snug">
+                          {assignment.title}
+                        </div>
+                        {assignment.teacherNote && (
+                          <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2">
+                            {assignment.teacherNote}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleLaunchAssignmentMission(assignment)}
+                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        <span>{action.actionLabel}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <div>
+                    <div className="text-xs sm:text-sm font-bold text-emerald-900 dark:text-emerald-100">
+                      ส่งภารกิจในห้องเรียน {activeRoomCode} ครบแล้ว
+                    </div>
+                    <div className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                      สามารถสร้างผลงานใหม่ในคลัง Showcase หรือทำข้อสอบ O-NET เพิ่มเติมได้
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* การ์ดขวา: คลังข้อผิด O-NET, สอบจำลอง 30 ข้อ & สรุปสำหรับผู้ปกครอง */}
+          <div className="lg:col-span-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 flex flex-col justify-between shadow-sm space-y-4">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[11px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                  <Target className="w-3.5 h-3.5" />
+                  <span>O-NET Mistake Bank &amp; ห้องสอบจำลอง</span>
+                </div>
+                {onOpenParentSummary && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEffects.play('click');
+                      onOpenParentSummary();
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    <HeartHandshake className="w-3.5 h-3.5" />
+                    <span>สรุปส่งผู้ปกครอง</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 space-y-1.5">
+                {mistakeSummary.totalTracked > 0 ? (
+                  <>
+                    <div className="flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white font-mono tabular-nums">
+                      <span>รอทบทวนซ้ำ {mistakeSummary.pendingCount} ข้อ</span>
+                      <span className="text-emerald-600 dark:text-emerald-400">
+                        แก้ตัวผ่านแล้ว {mistakeSummary.masteredCount} ข้อ
+                      </span>
+                    </div>
+                    {mistakeSummary.topWeakIndicator && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-600 dark:text-slate-300">
+                        <span>
+                          ตัวชี้วัดที่ควรเน้น: <strong className="text-slate-900 dark:text-white">{mistakeSummary.topWeakIndicator.indicator}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEffects.play('click');
+                            const lab = mistakeSummary.topWeakIndicator!.remedialLab;
+                            onNavigate(lab.moduleKey, lab.subSection);
+                          }}
+                          className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer whitespace-nowrap"
+                        >
+                          ไปฝึก{mistakeSummary.topWeakIndicator.remedialLab.labLabel} ➔
+                        </button>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    เมื่อฝึกทำข้อสอบ O-NET หรือ Full Mock Exam ระบบจะเก็บข้อที่ตอบผิดไว้ใน <strong className="text-slate-900 dark:text-white">คลังข้อผิด (Mistake Bank)</strong> เพื่อกลับมาทบทวนและปลดล็อกจุดอ่อนรายตัวชี้วัดอัตโนมัติ
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {onOpenFullMockOnet && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEffects.play('click');
+                    onOpenFullMockOnet();
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>สอบจำลอง 30 ข้อ (45 นาที)</span>
+                </button>
+              )}
+              {onOpenExamArena && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEffects.play('click');
+                    onOpenExamArena();
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                  <span>คลังข้อสอบ O-NET</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* ----------------- จุดเริ่มต้น: แผนผังก้าวการเรียนรู้ปัจจุบัน & เป้าหมายรายวัน ----------------- */}
       {(activeCategory === 'all' || activeCategory === 'curriculum') && (
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
@@ -672,17 +1010,35 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <ArrowRight className="w-4 h-4" />
               </button>
 
-              {onOpenExamArena && (
+              {(onOpenExamBattleHub || onOpenExamArena) && (
                 <button
                   type="button"
                   onClick={() => {
                     soundEffects.play('click');
-                    onOpenExamArena();
+                    if (onOpenExamBattleHub) {
+                      onOpenExamBattleHub('practice');
+                    } else {
+                      onOpenExamArena?.();
+                    }
                   }}
-                  className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs sm:text-sm font-bold border border-slate-700 transition-all active:scale-95 cursor-pointer"
+                  className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs sm:text-sm font-bold border border-slate-700 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                 >
                   <Trophy className="w-4 h-4 text-amber-400" />
-                  <span>ฝึกทำข้อสอบ O-NET (20 ชุด)</span>
+                  <span>ศูนย์สอบ O-NET &amp; ประลองสด</span>
+                </button>
+              )}
+
+              {onOpenFullMockOnet && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEffects.play('click');
+                    onOpenFullMockOnet();
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs sm:text-sm font-bold border border-slate-700 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                >
+                  <Clock className="w-4 h-4 text-emerald-400" />
+                  <span>สอบจำลอง 30 ข้อ</span>
                 </button>
               )}
 
@@ -693,7 +1049,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     soundEffects.play('click');
                     onOpenAITutor();
                   }}
-                  className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-semibold border border-slate-700 transition-all active:scale-95 cursor-pointer"
+                  className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-semibold border border-slate-700 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                 >
                   <Bot className="w-4 h-4 text-purple-400" />
                   <span>ถามครูพี่โค้ด AI</span>
@@ -731,52 +1087,98 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </div>
               </div>
 
-              {/* เป้าหมายการเรียนรู้วันนี้ (Today's Learning Goal) */}
+              {/* ภารกิจแนะนำวันนี้ (Today's Recommended Mission) */}
               <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                    เป้าหมายการเรียนประจำวันนี้
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
+                    <span>ภารกิจแนะนำวันนี้</span>
                   </h3>
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
-                    คลิกเพื่อเข้าเรียนทันที
-                  </span>
+                  {onSetTodayGoal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEffects.play('click');
+                        setShowGoalPicker((prev) => !prev);
+                      }}
+                      className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                    >
+                      {showGoalPicker ? 'ปิดตัวเลือก' : 'เปลี่ยนเป้าหมาย'}
+                    </button>
+                  )}
                 </div>
 
                 {todayGoal ? (() => {
                   const destination = getGoalDestination(todayGoal.goal, todayGoal.category);
+                  const isDone = Boolean(todayGoal.completed);
                   return (
                     <div
-                      onClick={() => {
-                        soundEffects.play('click');
-                        onNavigate(destination.moduleKey, destination.subSection);
-                      }}
-                      className="p-4 rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/50 dark:bg-indigo-950/30 hover:border-indigo-400 dark:hover:border-indigo-500 transition-all cursor-pointer group"
+                      className={`p-4 rounded-2xl border transition-all space-y-3 ${
+                        isDone
+                          ? 'border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/60 dark:bg-emerald-950/30'
+                          : 'border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/50 dark:bg-indigo-950/30'
+                      }`}
                     >
                       <div className="flex items-start gap-3">
-                        <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 mt-0.5">
-                          <BookOpen className="w-4 h-4" />
+                        <div
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                            isDone
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-indigo-600 text-white'
+                          }`}
+                        >
+                          {isDone ? <CheckCircle2 className="w-4 h-4" /> : <BookOpen className="w-4 h-4" />}
                         </div>
-                        <div className="space-y-1.5 flex-1 min-w-0">
-                          <div className="flex items-center justify-between text-xs text-indigo-700 dark:text-indigo-300 font-semibold">
-                            <span>{destination.badge}</span>
-                            <span className="flex items-center gap-1">
-                              <span>เข้าเรียน</span>
-                              <ArrowRight className="w-3.5 h-3.5" />
+                        <div className="space-y-1 flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                            <span className={isDone ? 'text-emerald-700 dark:text-emerald-300' : 'text-indigo-700 dark:text-indigo-300'}>
+                              {destination.badge} · {isDone ? 'ทำสำเร็จแล้ววันนี้' : 'รับโบนัส +20 XP'}
                             </span>
                           </div>
-                          <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                          <div className={`text-xs sm:text-sm font-bold leading-snug ${isDone ? 'text-emerald-950 dark:text-emerald-100' : 'text-slate-900 dark:text-white'}`}>
                             {todayGoal.goal}
                           </div>
                         </div>
                       </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {onToggleTodayGoal && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleTodayGoal()}
+                            className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                              isDone
+                                ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-200 dark:hover:bg-emerald-900'
+                                : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs'
+                            }`}
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>{isDone ? 'ทำภารกิจเสร็จแล้ว (+20 XP)' : 'ทำเสร็จแล้ว · รับ +20 XP'}</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEffects.play('click');
+                            onNavigate(destination.moduleKey, destination.subSection);
+                          }}
+                          className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          <span>เข้าเรียน</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   );
-                })() : (
-                  <div className="space-y-2">
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      เลือกภารกิจสั้นๆ ประจำวันเพื่อเริ่มฝึกฝนทีละก้าว:
+                })() : null}
+
+                {(!todayGoal || showGoalPicker) && (
+                  <div className="space-y-2 pt-1">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      เลือกเป้าหมายด่วนประจำวัน:
                     </p>
-                    <div className="grid grid-cols-1 gap-2">
+                    <div className="grid grid-cols-1 gap-1.5">
                       {QUICK_GOAL_SUGGESTIONS.slice(0, 3).map((item, idx) => {
                         const dest = getGoalDestination(item.goal, item.category);
                         return (
@@ -786,20 +1188,23 @@ export const Dashboard: React.FC<DashboardProps> = ({
                             onClick={() => {
                               soundEffects.play('click');
                               if (onSetTodayGoal) onSetTodayGoal(item.goal, item.category);
-                              onNavigate(dest.moduleKey, dest.subSection);
+                              setShowGoalPicker(false);
+                              if (!todayGoal) {
+                                onNavigate(dest.moduleKey, dest.subSection);
+                              }
                             }}
-                            className="p-3 rounded-xl text-left text-xs bg-slate-50 dark:bg-slate-800/80 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 border border-slate-200 dark:border-slate-700 hover:border-indigo-300 transition-all cursor-pointer flex items-center justify-between group"
+                            className="p-2.5 rounded-xl text-left text-xs bg-slate-50 dark:bg-slate-800/80 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 border border-slate-200 dark:border-slate-700 hover:border-indigo-300 transition-all cursor-pointer flex items-center justify-between group"
                           >
                             <div className="min-w-0 pr-2">
                               <div className="text-slate-900 dark:text-white font-semibold truncate group-hover:text-indigo-700 dark:group-hover:text-indigo-300">
                                 {item.goal}
                               </div>
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
                                 {dest.label}
                               </div>
                             </div>
                             <span className="shrink-0 text-xs font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1">
-                              <span>เริ่มเลย</span>
+                              <span>เลือก</span>
                               <ArrowRight className="w-3.5 h-3.5" />
                             </span>
                           </button>
@@ -813,7 +1218,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
             {/* ลิงก์ด่วนสำหรับผู้เรียน */}
             <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={onOpenProfile}
@@ -821,6 +1226,36 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 >
                   โปรไฟล์ของฉัน
                 </button>
+                {onOpenParentSummary && (
+                  <>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEffects.play('click');
+                        onOpenParentSummary();
+                      }}
+                      className="font-bold text-teal-700 dark:text-teal-300 hover:text-teal-600 dark:hover:text-teal-200 cursor-pointer"
+                    >
+                      สรุปสำหรับผู้ปกครอง
+                    </button>
+                  </>
+                )}
+                {onOpenOnboarding && (
+                  <>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEffects.play('click');
+                        onOpenOnboarding();
+                      }}
+                      className="font-bold text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
+                    >
+                      ตั้งค่าเส้นทางเรียน
+                    </button>
+                  </>
+                )}
                 {onOpenDigitalPassport && (
                   <>
                     <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
@@ -841,6 +1276,335 @@ export const Dashboard: React.FC<DashboardProps> = ({
               >
                 ดูเกียรติบัตรทางการ ➔
               </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ----------------- สถิติสรุปความก้าวหน้าการเรียนรู้รายโมดูล ----------------- */}
+      {(activeCategory === 'all' || activeCategory === 'curriculum' || activeCategory === 'progress') && (
+        <section aria-label="สถิติสรุปความก้าวหน้าการเรียนรู้รายโมดูล" className="space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+            <div>
+              <div className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                สรุปผลรายโมดูล · มาตรฐาน ว 4.2
+              </div>
+              <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white mt-0.5">
+                สถิติความสำเร็จการเรียนรู้รายโมดูล
+              </h2>
+            </div>
+            <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 font-mono tabular-nums">
+              สำเร็จแล้ว {completedCount} / 4 โมดูล ({progressPercent}%)
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {moduleCardStats.map((stat) => {
+              const theme =
+                stat.key === 'safety'
+                  ? {
+                      iconBg: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400',
+                      accentText: 'text-emerald-700 dark:text-emerald-400',
+                      barFill: 'bg-emerald-500',
+                      cardHover: 'hover:border-emerald-300 dark:hover:border-emerald-700',
+                      activeRing: stat.done
+                        ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/30 dark:bg-emerald-950/20'
+                        : stat.isNextUp
+                        ? 'border-emerald-400 dark:border-emerald-700'
+                        : 'border-slate-200 dark:border-slate-800',
+                      Icon: ShieldCheck,
+                    }
+                  : stat.key === 'thinking'
+                  ? {
+                      iconBg: 'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400',
+                      accentText: 'text-sky-700 dark:text-sky-400',
+                      barFill: 'bg-sky-500',
+                      cardHover: 'hover:border-sky-300 dark:hover:border-sky-700',
+                      activeRing: stat.done
+                        ? 'border-sky-300 dark:border-sky-800 bg-sky-50/30 dark:bg-sky-950/20'
+                        : stat.isNextUp
+                        ? 'border-sky-400 dark:border-sky-700'
+                        : 'border-slate-200 dark:border-slate-800',
+                      Icon: Brain,
+                    }
+                  : stat.key === 'codingLab'
+                  ? {
+                      iconBg: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
+                      accentText: 'text-indigo-700 dark:text-indigo-400',
+                      barFill: 'bg-indigo-500',
+                      cardHover: 'hover:border-indigo-300 dark:hover:border-indigo-700',
+                      activeRing: stat.done
+                        ? 'border-indigo-300 dark:border-indigo-800 bg-indigo-50/30 dark:bg-indigo-950/20'
+                        : stat.isNextUp
+                        ? 'border-indigo-400 dark:border-indigo-700'
+                        : 'border-slate-200 dark:border-slate-800',
+                      Icon: Code2,
+                    }
+                  : {
+                      iconBg: 'bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400',
+                      accentText: 'text-purple-700 dark:text-purple-400',
+                      barFill: 'bg-purple-500',
+                      cardHover: 'hover:border-purple-300 dark:hover:border-purple-700',
+                      activeRing: stat.done
+                        ? 'border-purple-300 dark:border-purple-800 bg-purple-50/30 dark:bg-purple-950/20'
+                        : stat.isNextUp
+                        ? 'border-purple-400 dark:border-purple-700'
+                        : 'border-slate-200 dark:border-slate-800',
+                      Icon: Award,
+                    };
+
+              const IconComp = theme.Icon;
+              const StatusIcon = stat.done
+                ? CheckCircle2
+                : stat.activityCount > 0
+                ? TrendingUp
+                : stat.isNextUp
+                ? Compass
+                : Clock;
+
+              return (
+                <button
+                  key={stat.key}
+                  type="button"
+                  onClick={() => {
+                    soundEffects.play('click');
+                    onNavigate(stat.key);
+                  }}
+                  className={`group text-left rounded-2xl bg-white dark:bg-slate-900 border p-5 shadow-xs hover:shadow-md flex flex-col justify-between gap-4 transition-all duration-200 ease-out hover:scale-[1.02] motion-reduce:hover:scale-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${theme.activeRing} ${theme.cardHover}`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${theme.iconBg}`}>
+                        <IconComp className="w-5 h-5" />
+                      </div>
+                      <div
+                        className={`inline-flex items-center gap-1 text-xs font-bold ${
+                          stat.done
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : stat.activityCount > 0
+                            ? theme.accentText
+                            : stat.isNextUp
+                            ? theme.accentText
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        <StatusIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{stat.statusText}</span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        โมดูล {stat.shortNum} · {stat.standardCode}
+                      </div>
+                      <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-snug group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                        {stat.title}
+                      </h3>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                        {stat.subtitle}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-slate-500 dark:text-slate-400 font-medium">ความก้าวหน้า</span>
+                        <span className={`font-mono tabular-nums font-black ${theme.accentText}`}>
+                          {stat.completionPercent}%
+                        </span>
+                      </div>
+                      <div
+                        className="h-2.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"
+                        role="progressbar"
+                        aria-valuenow={stat.completionPercent}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={`ความก้าวหน้า ${stat.title}`}
+                      >
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${theme.barFill}`}
+                          style={{ width: `${stat.completionPercent}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 font-mono tabular-nums">
+                      <span className="inline-flex items-center gap-1 font-bold">
+                        <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        <span>{stat.xpEarned.toLocaleString()} XP</span>
+                      </span>
+                      <span className="text-slate-500 dark:text-slate-400 font-sans">
+                        {stat.activityCount} กิจกรรม
+                      </span>
+                    </div>
+
+                    <div className={`flex items-center justify-between text-xs font-bold pt-1 ${theme.accentText}`}>
+                      <span>{stat.done ? 'ทบทวนบทเรียน' : 'เข้าเรียนโมดูลนี้'}</span>
+                      <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* ----------------- ศูนย์รวมระบบแนะนำ 3 ด้าน (Unified Learning Hubs Strip on 'all') ----------------- */}
+      {activeCategory === 'all' && (
+        <section className="space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+            <div>
+              <div className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                ศูนย์รวมเครื่องมือสำคัญ · เข้าถึงได้ในคลิกเดียว
+              </div>
+              <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white mt-0.5">
+                3 ศูนย์ปฏิบัติการหลัก (AI Studio · สอบ &amp; ประลองสด · STEM 3D)
+              </h2>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* Hub 1: Kids AI Studio Hub */}
+            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-xs flex flex-col justify-between gap-4">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span className="font-bold text-purple-700 dark:text-purple-300">Kids AI Studio Hub</span>
+                  <span>ML Vision · Prompt · Tutor</span>
+                </div>
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+                    <Brain className="w-5 h-5" />
+                  </div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-snug">
+                    ฝึกสอนโมเดล AI จำแนกภาพ &amp; Safe Prompting
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  เทรนโครงข่าย TensorFlow.js แยกขยะรีไซเคิล ผักผลไม้ หรือวาดภาพด้วยตนเอง พร้อมฝึก Prompt ปลอดภัย
+                </p>
+              </div>
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEffects.play('click');
+                    onNavigate('kidsAIStudio');
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>เปิด Kids AI Studio</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEffects.play('click');
+                    onNavigate('aiPromptLab');
+                  }}
+                  className="inline-flex items-center justify-center px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Safe Prompting
+                </button>
+              </div>
+            </div>
+
+            {/* Hub 2: Exam & Live Battle Hub */}
+            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-xs flex flex-col justify-between gap-4">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span className="font-bold text-rose-600 dark:text-rose-400">Exam &amp; Battle Hub</span>
+                  <span>200 ข้อ O-NET · 60 วิ/ข้อ</span>
+                </div>
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                    <Swords className="w-5 h-5" />
+                  </div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-snug">
+                    ศูนย์สอบ O-NET &amp; สังเวียนประลองสดในห้อง
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  เลือกฝึกสอบเดี่ยว O-NET 20 ชุด, Smart Exam, Bebras หรือเปิดศึกประลองสด Game PIN 60 วินาที
+                </p>
+              </div>
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEffects.play('click');
+                    if (onOpenExamBattleHub) {
+                      onOpenExamBattleHub('practice');
+                    } else {
+                      onOpenExamArena?.();
+                    }
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>เปิดศูนย์สอบ &amp; แข่งสด</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEffects.play('click');
+                    if (onOpenExamBattleHub) {
+                      onOpenExamBattleHub('battle');
+                    } else {
+                      onOpenOnetBattle?.();
+                    }
+                  }}
+                  className="inline-flex items-center justify-center px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  แข่งสด 60 วิ
+                </button>
+              </div>
+            </div>
+
+            {/* Hub 3: STEM & 3D Hardware Hub */}
+            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-xs flex flex-col justify-between gap-4">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span className="font-bold text-teal-700 dark:text-teal-300">STEM &amp; 3D Hub</span>
+                  <span>{STEM_PROJECTS.length + STEM_PACKS.length} โครงงาน · 3D Lab</span>
+                </div>
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+                    <Rocket className="w-5 h-5" />
+                  </div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-snug">
+                    คลังโครงงาน STEM Hub &amp; โมเดล 3 มิติ
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  สำรวจโครงงาน Micro:bit IoT 5E ครบทุกชั้น ป.4–ป.6 พร้อมใบงาน Canvas A4 และหนังสือฮาร์ดแวร์ 3 มิติ
+                </p>
+              </div>
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEffects.play('click');
+                    setActiveCategory('stem');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>สำรวจโครงงาน STEM</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEffects.play('click');
+                    onNavigate('digitalLibrary');
+                  }}
+                  className="inline-flex items-center justify-center px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  e-Book 3D
+                </button>
+              </div>
             </div>
           </div>
         </section>
@@ -1187,8 +1951,70 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </section>
       )}
 
+      {/* ----------------- แถบเปิดดูคลังแล็บ ข้อสอบ และโครงงานทั้งหมดเมื่ออยู่ในหน้า 'all' ----------------- */}
+      {activeCategory === 'all' && (
+        <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
+              คลังเครื่องมือและข้อสอบทั้งหมด (Progressive Disclosure)
+            </div>
+            <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
+              ต้องการดูการ์ดแล็บ 20 ระบบ · ข้อสอบ O-NET 20 ชุด · โครงงาน STEM ทั้งหมด?
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              เลือกเปิดเฉพาะหมวดจากแท็บด้านบนเพื่อให้หน้าจออ่านง่าย หรือกางรายการทั้งหมดในหน้านี้ทันที
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                soundEffects.play('click');
+                setActiveCategory('labs');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-slate-800 dark:text-slate-100 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              ห้องแล็บ 20 ระบบ
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                soundEffects.play('click');
+                setActiveCategory('onet');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-800 dark:text-slate-100 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              คลัง O-NET 20 ชุด
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                soundEffects.play('click');
+                setShowFullCatalogInAll((prev) => !prev);
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {showFullCatalogInAll ? (
+                <>
+                  <ChevronUp className="w-4 h-4" />
+                  <span>ย่อคลังรายการทั้งหมด</span>
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="w-4 h-4" />
+                  <span>กางดูทั้งหมดในหน้านี้</span>
+                </>
+              )}
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* ----------------- ขั้นที่ 2: ฝึกทักษะปฏิบัติการ & สังเวียนประลองโค้ด (ครบ 20 ระบบ) ----------------- */}
-      {(activeCategory === 'all' || activeCategory === 'labs') && (
+      {(activeCategory === 'labs' || (activeCategory === 'all' && showFullCatalogInAll)) && (
         <section className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
@@ -1672,7 +2498,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <button
                   type="button"
-                  onClick={() => onNavigate('kidsAILab')}
+                  onClick={() => onNavigate('kidsAIStudio')}
                   className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-purple-50 dark:hover:bg-purple-950/40 border border-slate-200 dark:border-slate-700 hover:border-purple-400 transition-all text-left flex flex-col justify-between group cursor-pointer"
                 >
                   <div>
@@ -1681,18 +2507,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         🤖
                       </div>
                       <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-purple-100 dark:bg-purple-900/50 text-purple-700 dark:text-purple-300">
-                        Machine Learning
+                        TensorFlow.js
                       </span>
                     </div>
                     <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-purple-600 dark:group-hover:text-purple-400">
-                      13. Kids AI &amp; Machine Learning Lab (ฝึกสอน AI จำแนกภาพ)
+                      13. Kids AI Studio (ฝึกสอนโมเดล TensorFlow.js จำแนกภาพ)
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                      ฝึกสอนโมเดล AI ในบราวเซอร์ด้วยภาพวาด อัปโหลด หรือเว็บแคม เพื่อแยกขยะรีไซเคิล ผักผลไม้ และรับแต้ม XP
+                      ฝึกสอนโครงข่าย Conv2D CNN และ Neural Net จริงบนบราวเซอร์ด้วย TensorFlow.js พร้อมสแกนเว็บแคมสดและรับแต้ม XP
                     </p>
                   </div>
                   <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-purple-600 dark:text-purple-400">
-                    <span>เข้าห้องแล็บเทรน AI</span>
+                    <span>เปิด Kids AI Studio</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </div>
                 </button>
@@ -2016,7 +2842,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       )}
 
       {/* ----------------- ขั้นที่ 3: ทดสอบวัดผล คลังข้อสอบ O-NET & วิเคราะห์จุดแข็งรายบุคคล ----------------- */}
-      {(activeCategory === 'all' || activeCategory === 'onet') && (
+      {(activeCategory === 'onet' || (activeCategory === 'all' && showFullCatalogInAll)) && (
         <section className="space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
@@ -2128,7 +2954,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       )}
 
       {/* ----------------- ขั้นที่ 4: ประยุกต์สร้างสรรค์โครงงาน STEM Project Hub, สะเต็มศึกษา 5E & ฮาร์ดแวร์ 3 มิติ ----------------- */}
-      {(activeCategory === 'all' || activeCategory === 'stem') && (
+      {(activeCategory === 'stem' || (activeCategory === 'all' && showFullCatalogInAll)) && (
         <section className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
@@ -2651,21 +3477,38 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 ขั้นตอนที่ 5 ของการเรียนรู้ · ติดตามพัฒนาการและสะสมผลงานสู่เกียรติบัตร
               </div>
               <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5">
-                แผนผังความก้าวหน้า สมรรถนะรายบุคคล &amp; ตารางอันดับผู้เรียน
+                {activeCategory === 'all' && !showFullCatalogInAll
+                  ? 'สรุปแต้มสะสม & ทำเนียบจัดอันดับผู้เรียน (Leaderboard)'
+                  : 'แผนผังความก้าวหน้า สมรรถนะรายบุคคล & ตารางอันดับผู้เรียน'}
               </h2>
             </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">
-              ตรวจสอบคะแนนสะสม กราฟเรดาร์ทักษะ และความสม่ำเสมอในการเรียน
+            <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+              <span>ตรวจสอบคะแนนสะสม กราฟเรดาร์ทักษะ และความสม่ำเสมอในการเรียน</span>
+              {activeCategory === 'all' && !showFullCatalogInAll && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEffects.play('click');
+                    setActiveCategory('progress');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  ดูกราฟสมรรถนะเต็ม ➔
+                </button>
+              )}
             </div>
           </div>
 
-          <VisualSyllabusOverview
-            moduleProgress={moduleProgress}
-            points={points}
-            profile={profile}
-            onNavigate={onNavigate}
-            onOpenCertificate={onOpenCertificate}
-          />
+          {(activeCategory === 'progress' || showFullCatalogInAll) && (
+            <VisualSyllabusOverview
+              moduleProgress={moduleProgress}
+              points={points}
+              profile={profile}
+              onNavigate={onNavigate}
+              onOpenCertificate={onOpenCertificate}
+            />
+          )}
 
           <PointsSummaryCard
             points={points}
@@ -2675,23 +3518,27 @@ export const Dashboard: React.FC<DashboardProps> = ({
             onNavigate={onNavigate}
           />
 
-          <DailyLearningActivityStreakChart
-            profile={profile}
-            points={points}
-            onNavigate={onNavigate}
-            onAwardBonusPoints={(pts, reason, options) => {
-              if (addPoints) addPoints(pts, reason, 'classroom', options);
-            }}
-          />
+          {(activeCategory === 'progress' || showFullCatalogInAll) && (
+            <>
+              <DailyLearningActivityStreakChart
+                profile={profile}
+                points={points}
+                onNavigate={onNavigate}
+                onAwardBonusPoints={(pts, reason, options) => {
+                  if (addPoints) addPoints(pts, reason, 'classroom', options);
+                }}
+              />
 
-          <div className="w-full rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-7 shadow-sm">
-            <SkillsRadarChart
-              moduleProgress={moduleProgress}
-              points={points}
-              profile={profile}
-              onNavigate={onNavigate}
-            />
-          </div>
+              <div className="w-full rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-7 shadow-sm">
+                <SkillsRadarChart
+                  moduleProgress={moduleProgress}
+                  points={points}
+                  profile={profile}
+                  onNavigate={onNavigate}
+                />
+              </div>
+            </>
+          )}
 
           <div className="w-full rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-7 shadow-sm">
             <Leaderboard

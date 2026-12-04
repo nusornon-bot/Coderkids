@@ -13,6 +13,7 @@ import {
   Cloud,
   Bot,
   HelpCircle,
+  Upload,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { AudioNarratorButton } from './AudioNarratorButton.tsx';
@@ -22,6 +23,7 @@ import {
   type SocraticHintResult,
 } from '../utils/pythonSocraticHint.ts';
 import { CloudStudioProjectModal } from './Module3CodingLab/CloudStudioProjectModal.tsx';
+import { buildPythonPlaygroundDraft, type LabShowcaseDraft } from '../utils/labExportBridge.ts';
 
 interface CodeTemplate {
   id: string;
@@ -104,6 +106,7 @@ interface JuniorCodePlaygroundProps {
   initialCode?: string;
   initialTitle?: string;
   initialCodeKey?: number;
+  onExportToShowcase?: (draft: LabShowcaseDraft) => void;
 }
 
 export const JuniorCodePlayground: React.FC<JuniorCodePlaygroundProps> = ({
@@ -111,6 +114,7 @@ export const JuniorCodePlayground: React.FC<JuniorCodePlaygroundProps> = ({
   initialCode,
   initialTitle,
   initialCodeKey,
+  onExportToShowcase,
 }) => {
   const [selectedTemplate, setSelectedTemplate] = useState<CodeTemplate>(TEMPLATES[0]);
   const [isFlowchartHandoff, setIsFlowchartHandoff] = useState<boolean>(Boolean(initialCode));
@@ -384,11 +388,30 @@ export const JuniorCodePlayground: React.FC<JuniorCodePlaygroundProps> = ({
               <Lightbulb className="w-4 h-4 text-amber-500" />
               <span>พิมพ์แก้ไขตัวเลขหรือข้อความได้ตามใจชอบ แล้วกดปุ่มรันโค้ด</span>
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {onExportToShowcase && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onExportToShowcase(
+                      buildPythonPlaygroundDraft({
+                        title: isFlowchartHandoff ? handoffTitle : selectedTemplate.title,
+                        lang: activeLang,
+                        code: userCode,
+                        output: terminalOutput,
+                      })
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>ส่งเข้าคลังผลงาน / ส่งครู</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleRequestSocraticHint}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:hover:bg-amber-900/70 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 font-bold text-xs transition-all cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:hover:bg-amber-900/70 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 font-bold text-xs transition-all cursor-pointer whitespace-nowrap"
               >
                 <HelpCircle className="w-4 h-4" />
                 <span>ขอคำใบ้แก้โค้ด (Socratic Hint)</span>
@@ -397,7 +420,7 @@ export const JuniorCodePlayground: React.FC<JuniorCodePlaygroundProps> = ({
                 type="button"
                 onClick={handleRunCode}
                 disabled={isRunning}
-                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-xs sm:text-sm shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-xs sm:text-sm shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-50 whitespace-nowrap"
               >
                 <Play className="w-4 h-4 fill-white" />
                 <span>{isRunning ? 'กำลังรัน...' : 'รันโค้ด (Run Code)'}</span>

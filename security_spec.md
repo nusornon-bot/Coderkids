@@ -20,6 +20,8 @@
     - Only verified teachers/admins (`isAdmin()`) can create `/virtualClassrooms/{roomCode}` (with `hostUid == request.auth.uid`, `status == 'active'`, `roomCode` matching `^[a-zA-Z0-9_\\-]+$` length 3..20), and only the host or `isAdmin()` can update or delete it.
     - Students (verified or `guest_...` participant ID) can `get` an active room by exact `roomCode`, join `/virtualClassrooms/{roomCode}/members/{memberId}` strictly with `role == 'student'` (non-PII fields only), submit homework under `/submissions/{submissionId}` strictly with `status == 'submitted'` (no `score`/`teacherFeedback`), increment material `downloadsCount` by `+1` only, and create/like Q&A `/posts/{postId}` (`authorRole == 'student'`, `likes == 1` on create, `likes == existing().likes + 1` on like).
     - Only `isAdmin()` or room `hostUid` can create/update/delete assignments, schedules, materials (except `+1` download counter), or grade submissions (`status: 'graded'`, `score`, `teacherFeedback`).
+16. **Cross-Device Learner Progress Isolation**: `/users/{userId}/progress/state` stores `points`, `moduleProgress`, bounded arrays (`unlockedRewardIds <= 100`, `claimedActivities <= 500`, `unlockedBadgeIds <= 60`), `enrolledClassroomCode`, and optional `todayGoal`. Strictly readable/writable by `isOwner(userId)` (or `isAdmin()`), with bounded point deltas (`<= +1000` per update) and immutable `uid`/`createdAt`.
+17. **Zero-PII Public Leaderboard**: `/publicLeaderboard/{userId}` stores strictly non-PII display metrics (`displayName`, `nickname`, `avatarEmoji`, `grade`, `school`, `classroomCode`, `badgeTitle`, `points`, `completedModulesCount`, `streakDays`, `status`). List queries require `isEmailVerified() && resource.data.status == 'active'` (or `isAdmin()`), and non-admin owners can only write their own `{userId}` document with bounded point increments (`<= +1000`) and immutable `uid`/`createdAt`.
 
 ---
 
@@ -45,5 +47,6 @@
 18. **Virtual Classroom Teacher Role Spoofing**: Student joining `/virtualClassrooms/CS61/members/u1` with `role: "teacher"` or posting with `authorRole: "teacher"`.
 19. **Student Self-Grading Submission**: Student creating `/virtualClassrooms/CS61/submissions/sub1` with `status: "graded"` and `score: 100`.
 20. **Orphaned Virtual Classroom Member Write**: Creating `/virtualClassrooms/NONEXISTENT/members/guest_1234567890` where parent room does not exist.
-
+21. **Cross-Tenant Progress Read/Write**: Authenticated student `u2` attempting `get` or `update` on `/users/u1/progress/state`.
+22. **Leaderboard PII Injection / Score Spoof**: Student `u1` creating `/publicLeaderboard/u1` with a `contactEmail` shadow field or updating `points: existing().points + 10000`.
 

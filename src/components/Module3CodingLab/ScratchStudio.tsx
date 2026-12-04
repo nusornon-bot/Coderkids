@@ -22,6 +22,7 @@ import {
   Check,
   FileCode2,
   Cloud,
+  Upload,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { PythonExportModal } from './PythonExportModal.tsx';
@@ -30,11 +31,13 @@ import {
   exportScratchBlocksToPython,
   ScratchPythonExportMode,
 } from '../../utils/pythonExport.ts';
+import { buildScratchDraft, type LabShowcaseDraft } from '../../utils/labExportBridge.ts';
 
 interface ScratchStudioProps {
   onComplete: () => void;
   addPoints: (points: number) => void;
   onOpenPythonLab?: (code: string, title: string) => void;
+  onExportToShowcase?: (draft: LabShowcaseDraft) => void;
 }
 
 type BlockCategory = 'all' | 'events' | 'motion' | 'pen' | 'control' | 'looks' | 'variables';
@@ -76,6 +79,7 @@ export const ScratchStudio: React.FC<ScratchStudioProps> = ({
   onComplete,
   addPoints,
   onOpenPythonLab,
+  onExportToShowcase,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const penTrailsRef = useRef<PenTrail[]>([]);
@@ -2588,12 +2592,41 @@ export const ScratchStudio: React.FC<ScratchStudioProps> = ({
               type="button"
               onClick={() => setIsExportModalOpen(true)}
               disabled={scriptBlocks.length === 0}
-              className="inline-flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl font-bold text-xs sm:text-sm bg-slate-900 hover:bg-slate-800 text-sky-300 border border-slate-700 shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl font-bold text-xs sm:text-sm bg-slate-900 hover:bg-slate-800 text-sky-300 border border-slate-700 shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-50 whitespace-nowrap"
               title="ส่งออกบล็อกคำสั่ง Scratch เป็นสคริปต์ Python 3 แบบสะอาดสำหรับ Junior Code Playground"
             >
               <FileCode2 className="w-4 h-4" />
               <span>Export to Python</span>
             </button>
+
+            {onExportToShowcase && (
+              <button
+                type="button"
+                disabled={scriptBlocks.length === 0}
+                onClick={() => {
+                  const exportedPy = exportScratchBlocksToPython(scriptBlocks, {
+                    mode: 'playground',
+                    includeComments: false,
+                    inputValA,
+                    inputValB,
+                  });
+                  const presetTitle =
+                    SCRATCH_PRESET_EXPLANATIONS[activePreset]?.title || 'สคริปต์ Scratch';
+                  onExportToShowcase(
+                    buildScratchDraft({
+                      workspaceTitle: `Scratch: ${presetTitle}`,
+                      blockNames: scriptBlocks.map((b) => b.name),
+                      exportedPython: exportedPy,
+                    })
+                  );
+                }}
+                className="inline-flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl font-bold text-xs sm:text-sm bg-emerald-600 hover:bg-emerald-700 text-white shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                title="ส่งผลงานสคริปต์ Scratch เข้าคลังแสดงผลงานหรือส่งเป็นการบ้านให้คุณครูทันที"
+              >
+                <Upload className="w-4 h-4" />
+                <span>ส่งเข้าคลังผลงาน / ส่งครู</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

@@ -11,11 +11,20 @@ import {
   testConnection,
   syncUserProfileToFirestore,
   publishShowcaseProjectToFirestore,
+  loadUserStateFromFirestore,
+  saveUserProgressToFirestore,
+  upsertPublicLeaderboardInFirestore,
+  submitVirtualClassroomHomeworkInFirestore,
 } from './services/firestoreService.ts';
+import type { LabShowcaseDraft } from './utils/labExportBridge.ts';
+import type { OnboardingWizardResult } from './components/OnboardingWizardModal.tsx';
+import { normalizeVirtualRoomCode } from './utils/virtualClassroomSync.ts';
 import {
   BURST_WINDOW_MS,
   DEFAULT_STARTING_POINTS,
+  MAX_SYSTEM_BATTLE_AWARD,
   PointAwardOptions,
+  computeLedgerPointsTotal,
   evaluatePointAward,
   getThailandDateKey,
   loadDailyEarnedTracker,
@@ -90,7 +99,8 @@ const TeacherAssessmentReportModal = lazyNamed(() => import('./components/Teache
 const UnpluggedWorksheetsModal = lazyNamed(() => import('./components/UnpluggedWorksheetsModal.tsx'), 'UnpluggedWorksheetsModal');
 const DailyBugHunterModal = lazyNamed(() => import('./components/DailyBugHunterModal.tsx'), 'DailyBugHunterModal');
 const JuniorCodePlayground = lazyNamed(() => import('./components/JuniorCodePlayground.tsx'), 'JuniorCodePlayground');
-const KidsAILab = lazyNamed(() => import('./components/KidsAILab.tsx'), 'KidsAILab');
+const KidsAIHub = lazyNamed(() => import('./components/KidsAIHub.tsx'), 'KidsAIHub');
+const ExamAndBattleHubModal = lazyNamed(() => import('./components/ExamAndBattleHubModal.tsx'), 'ExamAndBattleHubModal');
 const BuddySystem = lazyNamed(() => import('./components/BuddySystem.tsx'), 'BuddySystem');
 const ExamArenaModal = lazyNamed(() => import('./components/ExamArenaModal.tsx'), 'ExamArenaModal');
 const TeamBattleArena = lazyNamed(() => import('./components/TeamBattleArena.tsx'), 'TeamBattleArena');
@@ -101,7 +111,6 @@ const StemProjectHub = lazyNamed(() => import('./components/StemProjectHub.tsx')
 const BinaryPixelArtLab = lazyNamed(() => import('./components/BinaryPixelArtLab.tsx'), 'BinaryPixelArtLab');
 const RubricAssessmentModal = lazyNamed(() => import('./components/RubricAssessmentModal.tsx'), 'RubricAssessmentModal');
 const ParentTeacherKitModal = lazyNamed(() => import('./components/ParentTeacherKitModal.tsx'), 'ParentTeacherKitModal');
-const AiPromptLab = lazyNamed(() => import('./components/AiPromptLab.tsx'), 'AiPromptLab');
 const MicrobitDataLogger = lazyNamed(() => import('./components/MicrobitDataLogger.tsx'), 'MicrobitDataLogger');
 const ClassroomBattleModal = lazyNamed(() => import('./components/ClassroomBattleModal.tsx'), 'ClassroomBattleModal');
 const OnetBattleModal = lazyNamed(() => import('./components/OnetBattleModal.tsx'), 'OnetBattleModal');
@@ -127,6 +136,9 @@ const BebrasSimulatorModal = lazyNamed(() => import('./components/BebrasSimulato
 const SmartSocraticDebuggerModal = lazyNamed(() => import('./components/SmartSocraticDebuggerModal.tsx'), 'SmartSocraticDebuggerModal');
 const StudentReportCardModal = lazyNamed(() => import('./components/StudentReportCardModal.tsx'), 'StudentReportCardModal');
 const ComputingGlossaryModal = lazyNamed(() => import('./components/ComputingGlossaryModal.tsx'), 'ComputingGlossaryModal');
+const OnboardingWizardModal = lazyNamed(() => import('./components/OnboardingWizardModal.tsx'), 'OnboardingWizardModal');
+const FullMockOnetExamModal = lazyNamed(() => import('./components/FullMockOnetExamModal.tsx'), 'FullMockOnetExamModal');
+const ParentSummaryModal = lazyNamed(() => import('./components/ParentSummaryModal.tsx'), 'ParentSummaryModal');
 
 import {
   INITIAL_SHOWCASE_PROJECTS,
@@ -135,6 +147,7 @@ import {
   ACHIEVEMENT_BADGES,
   INITIAL_POINT_TRANSACTIONS,
   INITIAL_TODAY_GOAL,
+  CLASSROOM_ASSIGNMENTS,
 } from './data/learningData.ts';
 import {
   ShowcaseProject,
@@ -492,6 +505,14 @@ export default function App() {
   const [isSocraticDebuggerOpen, setIsSocraticDebuggerOpen] = useState(false);
   const [isStudentReportCardOpen, setIsStudentReportCardOpen] = useState(false);
   const [isComputingGlossaryOpen, setIsComputingGlossaryOpen] = useState(false);
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
+  const [isFullMockOnetOpen, setIsFullMockOnetOpen] = useState(false);
+  const [isParentSummaryOpen, setIsParentSummaryOpen] = useState(false);
+  const [showcaseDraft, setShowcaseDraft] = useState<LabShowcaseDraft | null>(null);
+  const [examBattleHub, setExamBattleHub] = useState<{
+    open: boolean;
+    section: 'practice' | 'battle';
+  }>({ open: false, section: 'practice' });
   const [isFocusMode, setIsFocusMode] = useState(false);
   const [selectedProjectForReview, setSelectedProjectForReview] = useState<ShowcaseProject | null>(null);
   const [pythonHandoff, setPythonHandoff] = useState<{
@@ -1115,10 +1136,15 @@ export default function App() {
 
   const handleLogout = () => {
     googleLogout().catch(() => {});
+    hydratingUidRef.current = null;
+    hydratedUidRef.current = null;
+    try {
+      localStorage.removeItem('coderkids_cloud_owner_uid');
+      localStorage.removeItem('coderkids_is_logged_in');
+      localStorage.removeItem('coderkids_verified_google_email');
+    } catch {}
     setFirebaseUserEmail('');
     setIsLoggedIn(false);
-    localStorage.removeItem('coderkids_is_logged_in');
-    localStorage.removeItem('coderkids_verified_google_email');
     setProfile(DEFAULT_PROFILES_LIST[0] || DEFAULT_PROFILE);
     setActiveTab('dashboard');
   };
@@ -1470,7 +1496,31 @@ export default function App() {
     }
   };
 
-  const handleAddProject = (newProject: ShowcaseProject) => {
+  const handleOpenLabShowcase = (draft: LabShowcaseDraft) => {
+    setShowcaseDraft(draft);
+    setIsSubmitModalOpen(true);
+  };
+
+  const handleCompleteOnboarding = (result: OnboardingWizardResult) => {
+    try {
+      localStorage.setItem('coderkids_onboarding_done_v1', 'true');
+      window.dispatchEvent(new CustomEvent('coderkids:classroom-assignments-updated'));
+    } catch {}
+    handleUpdateProfile({ ...profile, grade: result.grade });
+    handleSetTodayGoal(result.goalText, result.goalCategory);
+    addPoints(15, 'ตั้งค่าเส้นทางเรียนและเป้าหมายประจำวันสำเร็จ', 'thinking', {
+      uniqueKey: 'onboarding_wizard_complete_v1',
+    });
+    setIsOnboardingOpen(false);
+    if (result.targetModuleKey) {
+      handleNavigate(result.targetModuleKey, result.targetSubSection);
+    }
+  };
+
+  const handleAddProject = (
+    newProject: ShowcaseProject,
+    options?: { alsoSubmitToClassroom?: boolean }
+  ) => {
     setProjects((prev) => [newProject, ...prev]);
     addPoints(30, `ส่งและนำเสนอโครงงาน: ${newProject.title}`, 'showcase', { maxPerDay: 2 });
     markModuleComplete('showcase');
@@ -1483,9 +1533,53 @@ export default function App() {
         newProject.tool === 'Micro:bit' ? 'Micro:bit' : 'Scratch',
       title: newProject.title,
       description: newProject.description,
+      projectUrl: newProject.projectUrl,
     }).catch((err) => {
       console.warn('Firestore showcase sync skipped:', err);
     });
+
+    if (options?.alsoSubmitToClassroom) {
+      const roomCode = normalizeVirtualRoomCode(profile.enrolledClassroomCode || 'COD-2026') || 'COD-2026';
+      let matchedAssignmentId = 'hw_1';
+      try {
+        const raw = localStorage.getItem('coderkids_classroom_assignments');
+        const list = raw ? JSON.parse(raw) : CLASSROOM_ASSIGNMENTS;
+        if (Array.isArray(list)) {
+          const pendingList = list.filter((a: any) => a?.status === 'pending');
+          const toolHint = (newProject.tool || '').toLowerCase();
+          const matched =
+            pendingList.find((a: any) => {
+              const txt = `${a?.title || ''} ${a?.teacherNote || ''}`.toLowerCase();
+              if (toolHint.includes('micro') && txt.includes('micro')) return true;
+              if (toolHint.includes('scratch') && (txt.includes('scratch') || txt.includes('ai') || txt.includes('python'))) return true;
+              return false;
+            }) || pendingList[0];
+
+          if (matched?.id) {
+            matchedAssignmentId = String(matched.id);
+            const updatedList = list.map((a: any) =>
+              a?.id === matched.id ? { ...a, status: 'submitted' } : a
+            );
+            localStorage.setItem('coderkids_classroom_assignments', JSON.stringify(updatedList));
+            window.dispatchEvent(new CustomEvent('coderkids:classroom-assignments-updated'));
+          }
+        }
+      } catch {}
+
+      submitVirtualClassroomHomeworkInFirestore(roomCode, {
+        assignmentId: matchedAssignmentId,
+        studentName: newProject.studentName || profile.name,
+        submissionText: `ส่งผลงานจากห้องแล็บ: ${newProject.title} — ${newProject.description}`,
+        submissionUrl: newProject.projectUrl,
+      }).catch((err) => {
+        console.warn('Firestore classroom submission skipped:', err);
+      });
+
+      addPoints(15, `แนบส่งการบ้านห้องเรียน ${roomCode}: ${newProject.title}`, 'classroom', {
+        uniqueKey: `classroom_hw_export_${matchedAssignmentId}_${newProject.id}`,
+      });
+    }
+    setShowcaseDraft(null);
   };
 
   const handleUpdateProjectStage = (projectId: string, newStage: ProjectStage) => {
@@ -1722,26 +1816,233 @@ export default function App() {
     setViewRoleMode(mode);
   };
 
+  const hydratingUidRef = useRef<string | null>(null);
+  const hydratedUidRef = useRef<string | null>(null);
+  const latestLocalStateRef = useRef({
+    points,
+    moduleProgress,
+    claimedActivities,
+    transactions,
+    badges,
+    todayGoal,
+    profile,
+  });
+  latestLocalStateRef.current = {
+    points,
+    moduleProgress,
+    claimedActivities,
+    transactions,
+    badges,
+    todayGoal,
+    profile,
+  };
+
+  // Cloud Firestore Cross-Device State Hydration (with Shared-Device Isolation & Anti-Cheat Ledger Alignment)
   useEffect(() => {
-    if (!isLoggedIn || !auth.currentUser?.emailVerified) return;
+    const user = auth.currentUser;
+    if (!isLoggedIn || !user || !user.emailVerified || !user.uid) return;
+    if (hydratedUidRef.current === user.uid || hydratingUidRef.current === user.uid) return;
+
+    let cancelled = false;
+    hydratingUidRef.current = user.uid;
+
+    loadUserStateFromFirestore()
+      .then((cloudState) => {
+        if (cancelled || auth.currentUser?.uid !== user.uid) return;
+
+        let previousOwnerUid = '';
+        try {
+          previousOwnerUid = localStorage.getItem('coderkids_cloud_owner_uid') || '';
+        } catch {}
+        const isSwitchingAccount = Boolean(previousOwnerUid && previousOwnerUid !== user.uid);
+        const snap = latestLocalStateRef.current;
+        const cloudProg = cloudState?.progress ?? null;
+        const cloudPatch = cloudState?.profilePatch ?? {};
+
+        const fallbackPoints =
+          cloudProg?.points ??
+          (typeof cloudPatch.points === 'number' ? cloudPatch.points : DEFAULT_STARTING_POINTS);
+
+        const nextPoints = isSwitchingAccount
+          ? Math.max(0, Math.round(fallbackPoints))
+          : Math.max(snap.points, cloudProg?.points ?? 0, typeof cloudPatch.points === 'number' ? cloudPatch.points : 0);
+
+        const nextModuleProgress = isSwitchingAccount
+          ? cloudProg?.moduleProgress ?? { safety: false, thinking: false, codingLab: false, showcase: false }
+          : {
+              safety: Boolean(snap.moduleProgress.safety || cloudProg?.moduleProgress?.safety),
+              thinking: Boolean(snap.moduleProgress.thinking || cloudProg?.moduleProgress?.thinking),
+              codingLab: Boolean(snap.moduleProgress.codingLab || cloudProg?.moduleProgress?.codingLab),
+              showcase: Boolean(snap.moduleProgress.showcase || cloudProg?.moduleProgress?.showcase),
+            };
+
+        const nextClaimed = isSwitchingAccount
+          ? [...(cloudProg?.claimedActivities ?? [])]
+          : Array.from(new Set([...snap.claimedActivities, ...(cloudProg?.claimedActivities ?? [])]));
+
+        const cloudBadgeSet = new Set(cloudProg?.unlockedBadgeIds ?? []);
+        const nextBadges = isSwitchingAccount
+          ? ACHIEVEMENT_BADGES.map((b) => ({ ...b, unlocked: cloudBadgeSet.has(b.id) }))
+          : snap.badges.map((b) => ({ ...b, unlocked: Boolean(b.unlocked || cloudBadgeSet.has(b.id)) }));
+
+        const nextRewards = isSwitchingAccount
+          ? [...(cloudProg?.unlockedRewardIds ?? [])]
+          : Array.from(new Set([...(snap.profile.unlockedRewardIds || []), ...(cloudProg?.unlockedRewardIds ?? [])]));
+
+        let nextGoal: TodayLearningGoal | null = isSwitchingAccount ? INITIAL_TODAY_GOAL : snap.todayGoal;
+        if (cloudProg?.todayGoal) {
+          if (
+            isSwitchingAccount ||
+            !snap.todayGoal ||
+            snap.todayGoal.date !== cloudProg.todayGoal.date ||
+            (cloudProg.todayGoal.completed && !snap.todayGoal.completed)
+          ) {
+            nextGoal = cloudProg.todayGoal;
+          }
+        }
+
+        // Align local transaction ledger so loadVerifiedStoredPoints on future reloads accepts cloud points
+        let nextTransactions: PointTransaction[] = isSwitchingAccount ? [] : [...snap.transactions];
+        const currentLedgerNet =
+          nextTransactions.length === 0 ? 0 : computeLedgerPointsTotal(nextTransactions);
+        const maxAllowedWithoutTx =
+          nextTransactions.length === 0 ? DEFAULT_STARTING_POINTS : currentLedgerNet + DEFAULT_STARTING_POINTS;
+
+        if (nextPoints > maxAllowedWithoutTx) {
+          let remaining = nextPoints - currentLedgerNet;
+          let chunkIdx = 0;
+          const nowStr = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+          while (remaining > 0 && chunkIdx < 200) {
+            const amt = Math.min(MAX_SYSTEM_BATTLE_AWARD, remaining);
+            nextTransactions.push({
+              id: `tx_cloud_sync_${user.uid.slice(0, 6)}_${chunkIdx}_${Date.now()}`,
+              type: 'earn',
+              amount: amt,
+              description: 'ซิงค์คะแนนสะสมจาก Cloud Firestore',
+              timestamp: nowStr,
+              category: 'classroom',
+            });
+            remaining -= amt;
+            chunkIdx += 1;
+          }
+        }
+
+        setTransactions(nextTransactions);
+        setClaimedActivities(nextClaimed);
+        setPoints(nextPoints);
+        persistPointsIntegrity(nextPoints, nextTransactions.length, nextClaimed.length);
+        setModuleProgress(nextModuleProgress);
+        setBadges(nextBadges);
+        if (nextGoal) setTodayGoal(nextGoal);
+
+        setProfile((curr) => {
+          const isCurrAdmin = curr.role === 'admin' || curr.id.startsWith('admin_');
+          if (isCurrAdmin) {
+            return {
+              ...curr,
+              unlockedRewardIds: nextRewards,
+            };
+          }
+          return {
+            ...curr,
+            ...(cloudPatch.name ? { name: cloudPatch.name } : {}),
+            ...(cloudPatch.nickname !== undefined ? { nickname: cloudPatch.nickname } : {}),
+            ...(cloudPatch.avatarEmoji ? { avatarEmoji: cloudPatch.avatarEmoji } : {}),
+            ...(cloudPatch.avatarId ? { avatarId: cloudPatch.avatarId } : {}),
+            ...(cloudPatch.themeColor ? { themeColor: cloudPatch.themeColor } : {}),
+            ...(cloudPatch.grade ? { grade: cloudPatch.grade } : {}),
+            ...(cloudPatch.school ? { school: cloudPatch.school } : {}),
+            ...(cloudPatch.selectedTitle ? { selectedTitle: cloudPatch.selectedTitle } : {}),
+            ...(typeof cloudPatch.streakDays === 'number'
+              ? { streakDays: Math.max(curr.streakDays || 1, cloudPatch.streakDays) }
+              : {}),
+            ...(cloudProg?.enrolledClassroomCode || cloudPatch.enrolledClassroomCode
+              ? {
+                  enrolledClassroomCode:
+                    cloudProg?.enrolledClassroomCode || cloudPatch.enrolledClassroomCode,
+                }
+              : {}),
+            ...(cloudPatch.studentId ? { studentId: cloudPatch.studentId } : {}),
+            ...(cloudPatch.contactEmail ? { contactEmail: cloudPatch.contactEmail } : {}),
+            ...(cloudPatch.bio !== undefined ? { bio: cloudPatch.bio } : {}),
+            ...(cloudPatch.motto !== undefined ? { motto: cloudPatch.motto } : {}),
+            unlockedRewardIds: nextRewards,
+            points: nextPoints,
+            completedModulesCount: Object.values(nextModuleProgress).filter(Boolean).length,
+          };
+        });
+
+        try {
+          localStorage.setItem('coderkids_cloud_owner_uid', user.uid);
+        } catch {}
+        hydratedUidRef.current = user.uid;
+      })
+      .catch((err) => {
+        console.warn('Cloud Firestore hydration skipped:', err);
+        if (auth.currentUser?.uid === user.uid) {
+          hydratedUidRef.current = user.uid;
+        }
+      })
+      .finally(() => {
+        if (hydratingUidRef.current === user.uid) {
+          hydratingUidRef.current = null;
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn, firebaseUserEmail]);
+
+  useEffect(() => {
+    const user = auth.currentUser;
+    if (!isLoggedIn || !user?.emailVerified || hydratedUidRef.current !== user.uid) return;
     const timer = window.setTimeout(() => {
+      const unlockedBadgeIds = badges.filter((b) => b.unlocked).map((b) => b.id);
       syncUserProfileToFirestore(profile, points, completedCount).catch((err) => {
         console.warn('Firestore profile sync skipped:', err);
       });
-    }, 800);
+      saveUserProgressToFirestore({
+        points,
+        moduleProgress,
+        unlockedRewardIds: profile.unlockedRewardIds || [],
+        claimedActivities,
+        unlockedBadgeIds,
+        enrolledClassroomCode: profile.enrolledClassroomCode,
+        todayGoal,
+      }).catch((err) => {
+        console.warn('Firestore progress sync skipped:', err);
+      });
+      if (!isAdmin && profile.role !== 'admin') {
+        upsertPublicLeaderboardInFirestore(profile, points, completedCount).catch((err) => {
+          console.warn('Firestore publicLeaderboard sync skipped:', err);
+        });
+      }
+    }, 900);
     return () => window.clearTimeout(timer);
   }, [
     isLoggedIn,
+    isAdmin,
     firebaseUserEmail,
     profile.id,
+    profile.role,
     profile.name,
     profile.nickname,
     profile.avatarEmoji,
+    profile.avatarId,
+    profile.themeColor,
     profile.grade,
     profile.school,
     profile.selectedTitle,
+    profile.streakDays,
+    profile.enrolledClassroomCode,
+    profile.unlockedRewardIds,
     points,
     completedCount,
+    moduleProgress,
+    claimedActivities,
+    badges,
+    todayGoal,
   ]);
 
   const handleToggleAdmin = (newAdminState: boolean) => {
@@ -1837,6 +2138,7 @@ export default function App() {
         onOpenClassroomStats={() => setIsClassroomStatsOpen(true)}
         onOpenHeroCards={() => setIsHeroCardsOpen(true)}
         onOpenSmartExam={() => setIsSmartExamOpen(true)}
+        onOpenExamBattleHub={(section = 'practice') => setExamBattleHub({ open: true, section })}
         onOpenCodeTracer={() => setIsCodeTracerOpen(true)}
         onOpenStudentQRPass={() => setIsStudentQRPassOpen(true)}
         isFocusMode={isFocusMode}
@@ -1906,7 +2208,8 @@ export default function App() {
               {activeTab === 'didYouKnow' && 'เรื่องน่ารู้ชวนคิด 4 หัวข้อ (Did You Know?)'}
               {activeTab === 'profileManage' && 'ระบบจัดการโปรไฟล์ & บันทึกลง Google Sheets'}
               {activeTab === 'juniorPlayground' && 'ห้องทดลองเขียนโค้ด Junior Code Playground (Python & JS)'}
-              {activeTab === 'kidsAILab' && 'ห้องปฏิบัติการเทรนปัญญาประดิษฐ์ Kids AI & Machine Learning Lab'}
+              {(activeTab === 'kidsAILab' || activeTab === 'kidsAIStudio') &&
+                '🧠 Kids AI Studio · ฝึกสอนโมเดลจำแนกภาพด้วย TensorFlow.js ในบราวเซอร์'}
               {activeTab === 'buddySystem' && '👥 ระบบคู่หูเรียนรู้ & แผงควบคุมส่งอิโมจิให้กำลังใจ (Buddy System)'}
               {activeTab === 'stemProjects' && '🚀 คลังโครงงาน STEM / STEAM Project Hub & Project Canvas A4'}
               {activeTab === 'binaryLab' && '👾 ห้องแล็บเลขฐานสอง Binary Pixel Art 8×8 & รหัสลับสายลับ ASCII'}
@@ -1954,6 +2257,7 @@ export default function App() {
             onOpenClassroomStats={() => setIsClassroomStatsOpen(true)}
             onOpenHeroCards={() => setIsHeroCardsOpen(true)}
             onOpenSmartExam={() => setIsSmartExamOpen(true)}
+            onOpenExamBattleHub={(section = 'practice') => setExamBattleHub({ open: true, section })}
             onOpenCodeTracer={() => setIsCodeTracerOpen(true)}
             onOpenStudentQRPass={() => setIsStudentQRPassOpen(true)}
             addPoints={addPoints}
@@ -1964,6 +2268,9 @@ export default function App() {
               const updated = { ...profile, enrolledClassroomCode: code };
               handleUpdateProfile(updated);
             }}
+            onOpenOnboarding={() => setIsOnboardingOpen(true)}
+            onOpenParentSummary={() => setIsParentSummaryOpen(true)}
+            onOpenFullMockOnet={() => setIsFullMockOnetOpen(true)}
           />
         )}
 
@@ -2243,6 +2550,7 @@ export default function App() {
                   setActiveTab('juniorPlayground');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
+                onExportToShowcase={handleOpenLabShowcase}
               />
             )}
             {thinkingSubTab === 'controls' && <ControlStructuresView />}
@@ -2319,6 +2627,7 @@ export default function App() {
                   setActiveTab('juniorPlayground');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
+                onExportToShowcase={handleOpenLabShowcase}
               />
             )}
             {codingSubTab === 'microbit' && (
@@ -2331,6 +2640,7 @@ export default function App() {
                   setActiveTab('juniorPlayground');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
+                onExportToShowcase={handleOpenLabShowcase}
               />
             )}
             {codingSubTab === 'musicLab' && (
@@ -2411,7 +2721,10 @@ export default function App() {
             {showcaseSubTab === 'gallery' && (
               <ShowcaseGallery
                 projects={projects}
-                onOpenSubmitModal={() => setIsSubmitModalOpen(true)}
+                onOpenSubmitModal={() => {
+                  setShowcaseDraft(null);
+                  setIsSubmitModalOpen(true);
+                }}
                 onSelectProjectForReview={handleSelectProjectForReview}
                 onLikeProject={handleLikeProject}
                 likedProjectIds={likedProjectIds}
@@ -2471,17 +2784,23 @@ export default function App() {
                 prev.map((b) => (b.id === 'badge_junior_coder' ? { ...b, unlocked: true } : b))
               );
             }}
+            onExportToShowcase={handleOpenLabShowcase}
           />
         )}
 
-        {/* ----------------- VIEW: KIDS AI & MACHINE LEARNING LAB ----------------- */}
-        {activeTab === 'kidsAILab' && (
-          <KidsAILab
+        {/* ----------------- VIEW: UNIFIED KIDS AI STUDIO HUB (TENSORFLOW.JS + SAFE PROMPTING) ----------------- */}
+        {(activeTab === 'kidsAILab' || activeTab === 'kidsAIStudio' || activeTab === 'aiPromptLab') && (
+          <KidsAIHub
+            initialMode={activeTab === 'aiPromptLab' ? 'prompt' : 'ml'}
+            onChangeMode={(mode) => setActiveTab(mode === 'prompt' ? 'aiPromptLab' : 'kidsAIStudio')}
+            onBack={() => setActiveTab('dashboard')}
+            onOpenAITutor={() => setIsAITutorOpen(true)}
             claimedActivities={claimedActivities}
-            onAwardPoints={(pts, opts) => {
+            onExportToShowcase={handleOpenLabShowcase}
+            onAwardMLPoints={(pts, opts) => {
               const awarded = addPoints(
                 pts,
-                opts?.reason || 'ฝึกสอนโมเดล AI จำแนกภาพสำเร็จใน Kids AI Lab',
+                opts?.reason || 'ฝึกสอนโมเดล TensorFlow.js จำแนกภาพสำเร็จใน Kids AI Studio',
                 'thinking',
                 opts
               );
@@ -2491,6 +2810,17 @@ export default function App() {
                 );
               }
               return awarded;
+            }}
+            addPoints={addPoints}
+            onCelebrate={(_type, title, desc, icon) => {
+              fireConfetti('fireworks');
+              setCelebrationEvent({
+                id: `ai_prompt_${Date.now()}`,
+                type: 'custom',
+                title,
+                subtitle: desc,
+                badgeEmoji: icon || '🤖',
+              });
             }}
           />
         )}
@@ -2529,15 +2859,6 @@ export default function App() {
         {/* ----------------- VIEW: BINARY PIXEL ART & SECRET CIPHER LAB ----------------- */}
         {activeTab === 'binaryLab' && (
           <BinaryPixelArtLab
-            onBack={() => setActiveTab('dashboard')}
-            addPoints={addPoints}
-            onCelebrate={handleTriggerManualCelebration}
-          />
-        )}
-
-        {/* ----------------- VIEW: KIDS AI & SAFE PROMPTING LAB ----------------- */}
-        {activeTab === 'aiPromptLab' && (
-          <AiPromptLab
             onBack={() => setActiveTab('dashboard')}
             addPoints={addPoints}
             onCelebrate={handleTriggerManualCelebration}
@@ -2600,10 +2921,15 @@ export default function App() {
         {isSubmitModalOpen && (
           <SubmitProjectModal
             isOpen={isSubmitModalOpen}
-            onClose={() => setIsSubmitModalOpen(false)}
+            onClose={() => {
+              setIsSubmitModalOpen(false);
+              setShowcaseDraft(null);
+            }}
             onSubmit={handleAddProject}
             defaultStudentName={profile.name}
             defaultGrade={profile.grade}
+            initialDraft={showcaseDraft}
+            enrolledClassroomCode={profile.enrolledClassroomCode || 'COD-2026'}
           />
         )}
 
@@ -2703,6 +3029,14 @@ export default function App() {
                 );
               }
               soundEffects.playFanfare();
+            }}
+            onOpenFullMockOnet={() => {
+              setIsExamArenaOpen(false);
+              setIsFullMockOnetOpen(true);
+            }}
+            onNavigateToLab={(moduleKey, subSection) => {
+              setIsExamArenaOpen(false);
+              handleNavigate(moduleKey, subSection);
             }}
           />
         )}
@@ -2874,6 +3208,24 @@ export default function App() {
             onOpenSmartExam={() => setIsSmartExamOpen(true)}
             onOpenClassroomBattle={() => setIsClassroomBattleOpen(true)}
             onOpenOnetBattle={() => setIsOnetBattleOpen(true)}
+            onOpenExamBattleHub={(section = 'practice') => setExamBattleHub({ open: true, section })}
+          />
+        )}
+
+        {examBattleHub.open && (
+          <ExamAndBattleHubModal
+            isOpen={examBattleHub.open}
+            onClose={() => setExamBattleHub((prev) => ({ ...prev, open: false }))}
+            initialSection={examBattleHub.section}
+            onOpenExamArena={() => setIsExamArenaOpen(true)}
+            onOpenFullMockOnet={() => setIsFullMockOnetOpen(true)}
+            onOpenSmartExam={() => setIsSmartExamOpen(true)}
+            onOpenBebras={() => setIsBebrasSimulatorOpen(true)}
+            onOpenDailyMicroChallenge={() => setIsDailyChallengeOpen(true)}
+            onOpenOnetBattle={() => setIsOnetBattleOpen(true)}
+            onOpenClassroomBattle={() => setIsClassroomBattleOpen(true)}
+            onOpenLiveQuizBattle={() => setIsLiveQuizBattleOpen(true)}
+            onOpenTeamBattle={() => handleNavigate('teamBattle')}
           />
         )}
 
@@ -2968,6 +3320,10 @@ export default function App() {
             onClose={() => setIsStudentReportCardOpen(false)}
             profile={profile}
             points={points}
+            onOpenParentSummary={() => {
+              setIsStudentReportCardOpen(false);
+              setIsParentSummaryOpen(true);
+            }}
           />
         )}
 
@@ -2975,6 +3331,42 @@ export default function App() {
           <ComputingGlossaryModal
             isOpen={isComputingGlossaryOpen}
             onClose={() => setIsComputingGlossaryOpen(false)}
+          />
+        )}
+
+        {isOnboardingOpen && (
+          <OnboardingWizardModal
+            isOpen={isOnboardingOpen}
+            onClose={() => setIsOnboardingOpen(false)}
+            studentName={profile.name}
+            initialGrade={profile.grade}
+            onCompleteOnboarding={handleCompleteOnboarding}
+          />
+        )}
+
+        {isFullMockOnetOpen && (
+          <FullMockOnetExamModal
+            isOpen={isFullMockOnetOpen}
+            onClose={() => setIsFullMockOnetOpen(false)}
+            studentName={profile.name}
+            onAwardPoints={(amount, reason, opts) => {
+              addPoints(amount, reason, 'thinking', opts);
+            }}
+            onNavigateToLab={(moduleKey, subSection) => {
+              setIsFullMockOnetOpen(false);
+              handleNavigate(moduleKey, subSection);
+            }}
+          />
+        )}
+
+        {isParentSummaryOpen && (
+          <ParentSummaryModal
+            isOpen={isParentSummaryOpen}
+            onClose={() => setIsParentSummaryOpen(false)}
+            profile={profile}
+            points={points}
+            moduleProgress={moduleProgress}
+            transactions={transactions}
           />
         )}
       </Suspense>

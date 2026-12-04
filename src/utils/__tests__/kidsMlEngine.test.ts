@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildFreshProjectClasses,
   describeVisualCues,
   evaluateDatasetHealth,
   extractFeaturesFromRgba,
@@ -194,5 +195,16 @@ describe('kidsMlEngine', () => {
     expect(custom.classes).toHaveLength(3);
     expect(custom.trainingSamples).toHaveLength(6);
     expect(custom.testGallery).toHaveLength(3);
+  });
+
+  it('creates two clean starter classes and reports empty dataset health after clearing all training data', () => {
+    const freshClasses = buildFreshProjectClasses();
+    expect(freshClasses).toHaveLength(2);
+    expect(freshClasses[0].id).not.toBe(freshClasses[1].id);
+
+    const health = evaluateDatasetHealth([], freshClasses);
+    expect(health.totalSamples).toBe(0);
+    expect(health.isReady).toBe(false);
+    expect(health.warnings.length).toBeGreaterThan(0);
   });
 });

@@ -33,6 +33,7 @@ import confetti from 'canvas-confetti';
 import { AudioReaderButton } from './AudioReaderButton.tsx';
 import { ONET_EXAM_SETS } from './ExamArenaModal.tsx';
 import { soundEffects } from '../utils/soundEffects.ts';
+import { recordExamOutcomeInMistakeBank } from '../utils/onetMistakeBank.ts';
 import {
   BUILTIN_ONET_BATTLE_QUESTIONS,
   ONET_CATEGORY_META,
@@ -1003,6 +1004,24 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
       soundEffects.play('error');
       nextStreak = 0;
       setStreak(0);
+    }
+
+    const matchedExamSet = ONET_EXAM_SETS.find((s) => s.id === currentQ.setId);
+    const matchedExamQ = matchedExamSet?.questions.find((eq) => eq.question === currentQ.question);
+    if (matchedExamQ) {
+      recordExamOutcomeInMistakeBank({
+        studentKey: studentName,
+        answers: [
+          {
+            questionId: matchedExamQ.id,
+            indicator: currentQ.indicator,
+            category: currentQ.category,
+            isCorrect,
+            setId: currentQ.setId,
+          },
+        ],
+        source: 'onetBattle',
+      });
     }
 
     const activeCode = isTeacher ? (isRoomOpenedByTeacher ? gamePin : '') : joinedRoomCode;

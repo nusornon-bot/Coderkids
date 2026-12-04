@@ -68,10 +68,12 @@ import {
   buildFlowchartPythonLines,
   evaluateFlowchartTrace,
 } from './flowchartUtils.ts';
+import { buildFlowchartDraft, type LabShowcaseDraft } from '../../utils/labExportBridge.ts';
 
 interface FlowchartGuideViewProps {
   addPoints?: (points: number) => void;
   onOpenPythonLab?: (code: string, title: string) => void;
+  onExportToShowcase?: (draft: LabShowcaseDraft) => void;
 }
 
 const SymbolGraphic: React.FC<{
@@ -267,6 +269,7 @@ const highlightFlowchartPythonLine = (line: string) => {
 export const FlowchartGuideView: React.FC<FlowchartGuideViewProps> = ({
   addPoints,
   onOpenPythonLab,
+  onExportToShowcase,
 }) => {
   const initialSharedData = React.useMemo(() => readSharedFlowchartFromUrl(), []);
   const editorSectionRef = React.useRef<HTMLDivElement | null>(null);
@@ -3433,6 +3436,25 @@ export const FlowchartGuideView: React.FC<FlowchartGuideViewProps> = ({
                     >
                       <Rocket className="w-3.5 h-3.5" />
                       <span>ทดลองรันใน Python Lab</span>
+                    </button>
+                  )}
+                  {onExportToShowcase && (
+                    <button
+                      type="button"
+                      disabled={editorNodes.length === 0}
+                      onClick={() =>
+                        onExportToShowcase(
+                          buildFlowchartDraft({
+                            title: getActiveFlowchartTitle(),
+                            nodeCount: editorNodes.length,
+                            pythonPreview: plainPythonCode,
+                          })
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>ส่งเข้าคลังผลงาน / ส่งครู</span>
                     </button>
                   )}
                   <button

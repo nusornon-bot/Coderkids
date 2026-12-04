@@ -1,3 +1,5 @@
+import type { PointTransaction } from '../types/index.ts';
+
 export interface ModuleProgressState {
   safety: boolean;
   thinking: boolean;
@@ -65,6 +67,25 @@ const MODULE_META: Array<{
   },
 ];
 
+export interface ModuleCardStatItem extends OverallModuleItem {
+  txCategory: 'safety' | 'thinking' | 'coding' | 'showcase';
+  standardCode: string;
+  xpEarned: number;
+  activityCount: number;
+  completionPercent: number;
+  statusText: string;
+}
+
+const MODULE_CARD_META: Record<
+  ModuleProgressKey,
+  { txCategory: 'safety' | 'thinking' | 'coding' | 'showcase'; standardCode: string; targetActivities: number }
+> = {
+  safety: { txCategory: 'safety', standardCode: 'ว 4.2 ป.4–ป.6/4', targetActivities: 3 },
+  thinking: { txCategory: 'thinking', standardCode: 'ว 4.2 ป.4–ป.6/1', targetActivities: 3 },
+  codingLab: { txCategory: 'coding', standardCode: 'ว 4.2 ป.4–ป.6/2', targetActivities: 3 },
+  showcase: { txCategory: 'showcase', standardCode: 'ว 4.2 ป.4–ป.6/3–4', targetActivities: 3 },
+};
+
 export function computeOverallModuleProgressSummary(
   moduleProgress: ModuleProgressState
 ): OverallModuleProgressSummary {
@@ -109,4 +130,45 @@ export function computeOverallModuleProgressSummary(
     isAllCompleted,
     modules,
   };
+}
+
+export function computeModuleCardStats(
+  moduleProgress: ModuleProgressState,
+  transactions: readonly Pick<PointTransaction, 'type' | 'amount' | 'category'>[] = []
+): ModuleCardStatItem[] {
+  const overall = computeOverallModuleProgressSummary(moduleProgress);
+  const earnTxs = Array.isArray(transactions)
+    ? transactions.filter((t) => t && t.type === 'earn' && Number.isFinite(t.amount) && t.amount > 0)
+    : [];
+
+  return overall.modules.map((mod) => {
+    const meta = MODULE_CARD_META[mod.key];
+    const matchingTxs = earnTxs.filter((t) => t.category === meta.txCategory);
+    const xpEarned = matchingTxs.reduce((sum, t) => sum + Math.max(0, Math.round(t.amount)), 0);
+    const activityCount = matchingTxs.length;
+
+    const completionPercent = mod.done
+      ? 100
+      : activityCount > 0
+      ? Math.min(85, Math.max(25, Math.round((activityCount / meta.targetActivities) * 85)))
+      : 0;
+
+    const statusText = mod.done
+      ? 'สำเร็จครบถ้วน'
+      : activityCount > 0
+      ? 'กำลังดำเนินการ'
+      : mod.isNextUp
+      ? 'แนะนำถัดไป'
+      : 'รอเริ่มเรียน';
+
+    return {
+      ...mod,
+      txCategory: meta.txCategory,
+      standardCode: meta.standardCode,
+      xpEarned,
+      activityCount,
+      completionPercent,
+      statusText,
+    };
+  });
 }

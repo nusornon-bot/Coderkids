@@ -21,6 +21,8 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
   UserProfile,
+  LeaderboardEntry,
+  TodayLearningGoal,
   VirtualClassroomRoom,
   ClassroomAssignment,
   ClassScheduleItem,
@@ -156,11 +158,16 @@ export async function syncUserProfileToFirestore(
       avatarEmoji: clampStr(profile.avatarEmoji, 16, '🐱') || '🐱',
       grade: clampStr(profile.grade, 60, 'ป.4/1') || 'ป.4/1',
       school: clampStr(profile.school, 120, 'โรงเรียนอนุบาลนราธิวาส') || 'โรงเรียนอนุบาลนราธิวาส',
-      points: safePoints,
+      points: existingPublic.exists() ? safePoints : Math.min(1000, safePoints),
       codingLevel: safeLevel,
       selectedTitle: clampStr(profile.selectedTitle, 100, 'นักประดิษฐ์รุ่นเยาว์'),
       streakDays: safeStreak,
       completedModulesCount: safeCompleted,
+      ...(profile.avatarId ? { avatarId: clampStr(profile.avatarId, 64, '') } : {}),
+      ...(profile.themeColor ? { themeColor: clampStr(profile.themeColor, 32, '') } : {}),
+      ...(profile.enrolledClassroomCode
+        ? { enrolledClassroomCode: clampStr(profile.enrolledClassroomCode, 20, '') }
+        : {}),
       updatedAt: serverTimestamp(),
       ...(existingPublic.exists()
         ? { createdAt: existingPublic.data()?.createdAt || serverTimestamp() }
@@ -2440,6 +2447,337 @@ export function subscribeVirtualClassroomPostsInFirestore(
     }
   );
 }
+
+// =========================================================================
+// Cross-Device Progress Hydration & Zero-PII Public Leaderboard
+// =========================================================================
+
+export interface CloudUserProgressState {
+  uid: string;
+  points: number;
+  moduleProgress: {
+    safety: boolean;
+    thinking: boolean;
+    codingLab: boolean;
+    showcase: boolean;
+  };
+  unlockedRewardIds: string[];
+  claimedActivities: string[];
+  unlockedBadgeIds: string[];
+  enrolledClassroomCode?: string;
+  todayGoal?: TodayLearningGoal | null;
+}
+
+export interface CloudLoadedUserState {
+  uid: string;
+  progress: CloudUserProgressState | null;
+  profilePatch: Partial<UserProfile>;
+}
+
+const VALID_GOAL_CATEGORIES = new Set(['coding', 'hardware', 'thinking', 'safety', 'reflection']);
+
+function sanitizeTodayGoalForFirestore(goal: TodayLearningGoal | null | undefined): Record<string, unknown> | undefined {
+  if (!goal || !goal.goal || !goal.goal.trim()) return undefined;
+  const cat = VALID_GOAL_CATEGORIES.has(goal.category) ? goal.category : 'coding';
+  return {
+    id: clampStr(goal.id, 80, `goal_${Date.now()}`) || `goal_${Date.now()}`,
+    goal: clampStr(goal.goal, 300, 'ทบทวนบทเรียนวันนี้'),
+    completed: Boolean(goal.completed),
+    category: cat,
+    createdAt: clampStr(goal.createdAt, 40, '08:00') || '08:00',
+    ...(goal.completedAt ? { completedAt: clampStr(goal.completedAt, 40, '') } : {}),
+    date: clampStr(goal.date, 20, new Date().toISOString().slice(0, 10)) || new Date().toISOString().slice(0, 10),
+    ...(typeof goal.pointsClaimed === 'boolean' ? { pointsClaimed: goal.pointsClaimed } : {}),
+  };
+}
+
+export async function loadUserStateFromFirestore(): Promise<CloudLoadedUserState | null> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
+    return null;
+  }
+
+  const progressRef = doc(db, 'users', user.uid, 'progress', 'state');
+  const publicRef = doc(db, 'users', user.uid, 'public', 'profile');
+  const privateRef = doc(db, 'users', user.uid, 'private', 'info');
+
+  const [progressRes, publicRes, privateRes] = await Promise.allSettled([
+    getDoc(progressRef),
+    getDoc(publicRef),
+    getDoc(privateRef),
+  ]);
+
+  let progress: CloudUserProgressState | null = null;
+  if (progressRes.status === 'fulfilled' && progressRes.value.exists()) {
+    const d = progressRes.value.data();
+    const mp = (d.moduleProgress && typeof d.moduleProgress === 'object' ? d.moduleProgress : {}) as Record<string, unknown>;
+    const rawGoal = d.todayGoal && typeof d.todayGoal === 'object' ? (d.todayGoal as Record<string, unknown>) : null;
+    progress = {
+      uid: user.uid,
+      points: typeof d.points === 'number' && Number.isFinite(d.points) ? Math.max(0, Math.round(d.points)) : 0,
+      moduleProgress: {
+        safety: Boolean(mp.safety),
+        thinking: Boolean(mp.thinking),
+        codingLab: Boolean(mp.codingLab),
+        showcase: Boolean(mp.showcase),
+      },
+      unlockedRewardIds: Array.isArray(d.unlockedRewardIds)
+        ? d.unlockedRewardIds.filter((x): x is string => typeof x === 'string').slice(0, 100)
+        : [],
+      claimedActivities: Array.isArray(d.claimedActivities)
+        ? d.claimedActivities.filter((x): x is string => typeof x === 'string').slice(0, 500)
+        : [],
+      unlockedBadgeIds: Array.isArray(d.unlockedBadgeIds)
+        ? d.unlockedBadgeIds.filter((x): x is string => typeof x === 'string').slice(0, 60)
+        : [],
+      ...(typeof d.enrolledClassroomCode === 'string' && d.enrolledClassroomCode
+        ? { enrolledClassroomCode: clampStr(d.enrolledClassroomCode, 20, '') }
+        : {}),
+      ...(rawGoal && typeof rawGoal.goal === 'string'
+        ? {
+            todayGoal: {
+              id: String(rawGoal.id || `goal_${Date.now()}`),
+              goal: String(rawGoal.goal),
+              completed: Boolean(rawGoal.completed),
+              category: (VALID_GOAL_CATEGORIES.has(String(rawGoal.category))
+                ? String(rawGoal.category)
+                : 'coding') as TodayLearningGoal['category'],
+              createdAt: String(rawGoal.createdAt || ''),
+              ...(typeof rawGoal.completedAt === 'string' ? { completedAt: rawGoal.completedAt } : {}),
+              date: String(rawGoal.date || new Date().toISOString().slice(0, 10)),
+              pointsClaimed: Boolean(rawGoal.pointsClaimed),
+            },
+          }
+        : {}),
+    };
+  }
+
+  const profilePatch: Partial<UserProfile> = {};
+  if (publicRes.status === 'fulfilled' && publicRes.value.exists()) {
+    const pub = publicRes.value.data();
+    if (typeof pub.displayName === 'string' && pub.displayName) profilePatch.name = pub.displayName;
+    if (typeof pub.nickname === 'string') profilePatch.nickname = pub.nickname;
+    if (typeof pub.avatarEmoji === 'string' && pub.avatarEmoji) profilePatch.avatarEmoji = pub.avatarEmoji;
+    if (typeof pub.avatarId === 'string' && pub.avatarId) profilePatch.avatarId = pub.avatarId;
+    if (typeof pub.themeColor === 'string' && pub.themeColor) profilePatch.themeColor = pub.themeColor;
+    if (typeof pub.grade === 'string' && pub.grade) profilePatch.grade = pub.grade;
+    if (typeof pub.school === 'string' && pub.school) profilePatch.school = pub.school;
+    if (typeof pub.selectedTitle === 'string' && pub.selectedTitle) profilePatch.selectedTitle = pub.selectedTitle;
+    if (typeof pub.streakDays === 'number' && Number.isFinite(pub.streakDays)) profilePatch.streakDays = pub.streakDays;
+    if (typeof pub.enrolledClassroomCode === 'string' && pub.enrolledClassroomCode) {
+      profilePatch.enrolledClassroomCode = pub.enrolledClassroomCode;
+    }
+    if (
+      pub.codingLevel === 'Beginner' ||
+      pub.codingLevel === 'Intermediate' ||
+      pub.codingLevel === 'Advanced'
+    ) {
+      profilePatch.codingLevel = pub.codingLevel;
+    }
+    if (!progress && typeof pub.points === 'number' && Number.isFinite(pub.points)) {
+      profilePatch.points = Math.max(0, Math.round(pub.points));
+    }
+  }
+
+  if (privateRes.status === 'fulfilled' && privateRes.value.exists()) {
+    const priv = privateRes.value.data();
+    if (typeof priv.studentId === 'string' && priv.studentId) profilePatch.studentId = priv.studentId;
+    if (typeof priv.contactEmail === 'string' && priv.contactEmail) profilePatch.contactEmail = priv.contactEmail;
+    if (typeof priv.bio === 'string') profilePatch.bio = priv.bio;
+    if (typeof priv.motto === 'string') profilePatch.motto = priv.motto;
+  }
+
+  if (!progress && Object.keys(profilePatch).length === 0) {
+    return null;
+  }
+
+  return {
+    uid: user.uid,
+    progress,
+    profilePatch,
+  };
+}
+
+export async function saveUserProgressToFirestore(params: {
+  points: number;
+  moduleProgress: {
+    safety: boolean;
+    thinking: boolean;
+    codingLab: boolean;
+    showcase: boolean;
+  };
+  unlockedRewardIds: string[];
+  claimedActivities: string[];
+  unlockedBadgeIds: string[];
+  enrolledClassroomCode?: string;
+  todayGoal?: TodayLearningGoal | null;
+}): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
+    return false;
+  }
+
+  const path = `users/${user.uid}/progress/state`;
+  try {
+    const ref = doc(db, 'users', user.uid, 'progress', 'state');
+    const existingSnap = await getDoc(ref);
+    const safePoints = Math.max(0, Math.min(1_000_000, Math.round(params.points || 0)));
+    const prevPoints = existingSnap.exists() ? Number(existingSnap.data()?.points || 0) : 0;
+    const boundedPoints = existingSnap.exists()
+      ? Math.min(safePoints, prevPoints + 1000)
+      : Math.min(5000, safePoints);
+
+    const sanitizedRewards = (params.unlockedRewardIds || [])
+      .filter((x) => typeof x === 'string' && x.length > 0)
+      .map((x) => clampStr(x, 80, ''))
+      .slice(0, 100);
+    const sanitizedClaimed = (params.claimedActivities || [])
+      .filter((x) => typeof x === 'string' && x.length > 0)
+      .map((x) => clampStr(x, 120, ''))
+      .slice(-500);
+    const sanitizedBadges = (params.unlockedBadgeIds || [])
+      .filter((x) => typeof x === 'string' && x.length > 0)
+      .map((x) => clampStr(x, 80, ''))
+      .slice(0, 60);
+    const sanitizedGoal = sanitizeTodayGoalForFirestore(params.todayGoal);
+
+    const payload: Record<string, unknown> = {
+      uid: user.uid,
+      points: boundedPoints,
+      moduleProgress: {
+        safety: Boolean(params.moduleProgress?.safety),
+        thinking: Boolean(params.moduleProgress?.thinking),
+        codingLab: Boolean(params.moduleProgress?.codingLab),
+        showcase: Boolean(params.moduleProgress?.showcase),
+      },
+      unlockedRewardIds: sanitizedRewards,
+      claimedActivities: sanitizedClaimed,
+      unlockedBadgeIds: sanitizedBadges,
+      ...(params.enrolledClassroomCode
+        ? { enrolledClassroomCode: clampStr(params.enrolledClassroomCode, 20, '') }
+        : {}),
+      ...(sanitizedGoal ? { todayGoal: sanitizedGoal } : {}),
+      createdAt: existingSnap.exists()
+        ? existingSnap.data()?.createdAt || serverTimestamp()
+        : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    await setDoc(ref, payload, { merge: false });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function upsertPublicLeaderboardInFirestore(
+  profile: UserProfile,
+  points: number,
+  completedModulesCount: number
+): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
+    return false;
+  }
+  if (profile.role === 'admin' || (typeof profile.id === 'string' && profile.id.startsWith('admin_'))) {
+    return false;
+  }
+
+  const path = `publicLeaderboard/${user.uid}`;
+  try {
+    const ref = doc(db, 'publicLeaderboard', user.uid);
+    const existingSnap = await getDoc(ref);
+    const safePoints = Math.max(0, Math.min(1_000_000, Math.round(points || 0)));
+    const prevPoints = existingSnap.exists() ? Number(existingSnap.data()?.points || 0) : 0;
+    const boundedPoints = existingSnap.exists()
+      ? Math.min(safePoints, prevPoints + 1000)
+      : Math.min(5000, safePoints);
+    const safeCompleted = Math.max(0, Math.min(4, Math.round(completedModulesCount || 0)));
+    const prevStreak = existingSnap.exists() ? Number(existingSnap.data()?.streakDays || 1) : 1;
+    const rawStreak = Math.max(1, Math.min(3650, Math.round(profile.streakDays || 1)));
+    const boundedStreak = existingSnap.exists() ? Math.min(rawStreak, prevStreak + 2) : rawStreak;
+
+    const avatarColor =
+      profile.themeColor === 'amber'
+        ? 'bg-amber-500'
+        : profile.themeColor === 'emerald'
+        ? 'bg-emerald-500'
+        : 'bg-indigo-500';
+
+    const payload: Record<string, unknown> = {
+      uid: user.uid,
+      displayName: clampStr(profile.name, 120, 'ผู้เรียน Coder Kids') || 'ผู้เรียน Coder Kids',
+      nickname: clampStr(profile.nickname, 60, ''),
+      avatarEmoji: clampStr(profile.avatarEmoji, 16, '🐱') || '🐱',
+      avatarColor,
+      grade: clampStr(profile.grade, 60, 'ประถมศึกษาปีที่ 4/1') || 'ประถมศึกษาปีที่ 4/1',
+      school: clampStr(profile.school, 120, 'โรงเรียนอนุบาลนราธิวาส') || 'โรงเรียนอนุบาลนราธิวาส',
+      classroomCode: clampStr(profile.enrolledClassroomCode || 'COD-2026', 20, 'COD-2026'),
+      badgeTitle: clampStr(
+        profile.selectedTitle || (safeCompleted >= 3 ? 'ระดับผู้เชี่ยวชาญ (Master)' : 'นักคิดรุ่นเยาว์'),
+        100,
+        'นักคิดรุ่นเยาว์'
+      ),
+      points: boundedPoints,
+      completedModulesCount: safeCompleted,
+      streakDays: boundedStreak,
+      status: 'active',
+      createdAt: existingSnap.exists()
+        ? existingSnap.data()?.createdAt || serverTimestamp()
+        : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    await setDoc(ref, payload, { merge: false });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function listPublicLeaderboardFromFirestore(): Promise<LeaderboardEntry[]> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified) {
+    return [];
+  }
+
+  const path = 'publicLeaderboard';
+  try {
+    const q = query(
+      collection(db, 'publicLeaderboard'),
+      where('status', '==', 'active'),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        studentName: String(data.displayName || 'ผู้เรียน Coder Kids'),
+        nickname: typeof data.nickname === 'string' ? data.nickname : '',
+        avatarColor: typeof data.avatarColor === 'string' ? data.avatarColor : 'bg-indigo-500',
+        avatarEmoji: typeof data.avatarEmoji === 'string' ? data.avatarEmoji : '🐱',
+        grade: String(data.grade || 'ประถมศึกษาปีที่ 4/1'),
+        school: String(data.school || 'โรงเรียนอนุบาลนราธิวาส'),
+        classroomCode: typeof data.classroomCode === 'string' ? data.classroomCode : 'COD-2026',
+        badgeTitle: typeof data.badgeTitle === 'string' ? data.badgeTitle : 'นักคิดรุ่นเยาว์',
+        points: typeof data.points === 'number' && Number.isFinite(data.points) ? Math.max(0, Math.round(data.points)) : 0,
+        completedModules:
+          typeof data.completedModulesCount === 'number' && Number.isFinite(data.completedModulesCount)
+            ? Math.max(0, Math.min(4, Math.round(data.completedModulesCount)))
+            : 0,
+        streakDays:
+          typeof data.streakDays === 'number' && Number.isFinite(data.streakDays)
+            ? Math.max(1, Math.round(data.streakDays))
+            : 1,
+        isCurrentUser: d.id === user.uid,
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
 
 
 

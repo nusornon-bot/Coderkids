@@ -52,6 +52,18 @@
         "completedModulesCount": {
           "type": "integer"
         },
+        "avatarId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "themeColor": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "enrolledClassroomCode": {
+          "type": "string",
+          "maxLength": 20
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -1197,6 +1209,149 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserProgressState": {
+      "title": "UserProgressState",
+      "description": "Cross-device learner progression state (XP, completed modules, unlocked rewards, claimed activities, and daily learning goal).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "points": {
+          "type": "integer"
+        },
+        "moduleProgress": {
+          "type": "object",
+          "properties": {
+            "safety": { "type": "boolean" },
+            "thinking": { "type": "boolean" },
+            "codingLab": { "type": "boolean" },
+            "showcase": { "type": "boolean" }
+          },
+          "required": ["safety", "thinking", "codingLab", "showcase"]
+        },
+        "unlockedRewardIds": {
+          "type": "array"
+        },
+        "claimedActivities": {
+          "type": "array"
+        },
+        "unlockedBadgeIds": {
+          "type": "array"
+        },
+        "enrolledClassroomCode": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "todayGoal": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "points",
+        "moduleProgress",
+        "unlockedRewardIds",
+        "claimedActivities",
+        "unlockedBadgeIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PublicLeaderboardEntry": {
+      "title": "PublicLeaderboardEntry",
+      "description": "Zero-PII cross-device student leaderboard ranking record visible to verified learners and teachers.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "nickname": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "avatarEmoji": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "avatarColor": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "grade": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "school": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "classroomCode": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "badgeTitle": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "points": {
+          "type": "integer"
+        },
+        "completedModulesCount": {
+          "type": "integer"
+        },
+        "streakDays": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "hidden"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "avatarEmoji",
+        "grade",
+        "school",
+        "points",
+        "completedModulesCount",
+        "streakDays",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1207,6 +1362,14 @@
     "/users/{userId}/private/{privateDocId}": {
       "schema": { "$ref": "#/entities/UserPrivateInfo" },
       "description": "Private learner PII & role metadata isolated to owner or admin (doc ID: info)."
+    },
+    "/users/{userId}/progress/{progressDocId}": {
+      "schema": { "$ref": "#/entities/UserProgressState" },
+      "description": "Cross-device learner progression state (doc ID: state)."
+    },
+    "/publicLeaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/PublicLeaderboardEntry" },
+      "description": "Zero-PII cross-device student leaderboard entries."
     },
     "/users/{userId}/flowcharts/{flowchartId}": {
       "schema": { "$ref": "#/entities/SavedFlowchart" },

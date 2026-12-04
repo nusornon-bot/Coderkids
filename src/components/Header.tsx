@@ -97,6 +97,7 @@ interface HeaderProps {
   onOpenClassroomStats?: () => void;
   onOpenHeroCards?: () => void;
   onOpenSmartExam?: () => void;
+  onOpenExamBattleHub?: (section?: 'practice' | 'battle') => void;
   onOpenCodeTracer?: () => void;
   onOpenStudentQRPass?: () => void;
   isFocusMode?: boolean;
@@ -166,6 +167,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenClassroomStats,
   onOpenHeroCards,
   onOpenSmartExam,
+  onOpenExamBattleHub,
   onOpenCodeTracer,
   onOpenStudentQRPass,
   isFocusMode = false,
@@ -208,6 +210,7 @@ export const Header: React.FC<HeaderProps> = ({
   const isLabsActive = [
     'juniorPlayground',
     'kidsAILab',
+    'kidsAIStudio',
     'teamBattle',
     'digitalLibrary',
     'stemProjects',
@@ -699,15 +702,15 @@ export const Header: React.FC<HeaderProps> = ({
                       </button>
                     )}
 
-                    {/* กลุ่มที่ 4: ปัญญาประดิษฐ์ (AI Literacy) */}
+                    {/* กลุ่มที่ 4: ปัญญาประดิษฐ์ (Unified Kids AI Studio Hub) */}
                     <div className="px-2.5 pt-2.5 pb-1 border-t border-slate-100 dark:border-slate-800 text-[10px] font-bold text-purple-600 dark:text-purple-400">
-                      ขั้นที่ 4 · ปัญญาประดิษฐ์ &amp; รู้เท่าทัน AI (13–14)
+                      ขั้นที่ 4 · Kids AI Studio Hub (13–14)
                     </div>
 
                     <button
-                      onClick={() => handleSelectTab('kidsAILab')}
+                      onClick={() => handleSelectTab('kidsAIStudio')}
                       className={`w-full flex items-center gap-3 p-2 rounded-xl text-left transition-all cursor-pointer ${
-                        activeTab === 'kidsAILab'
+                        activeTab === 'kidsAILab' || activeTab === 'kidsAIStudio' || activeTab === 'aiPromptLab'
                           ? 'bg-purple-50 dark:bg-purple-950/70 text-purple-900 dark:text-purple-200'
                           : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-200'
                       }`}
@@ -717,10 +720,10 @@ export const Header: React.FC<HeaderProps> = ({
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2">
-                          <span className="truncate">13. Kids AI Lab (ฝึกสอน AI)</span>
-                          <span className="text-[10px] font-mono text-purple-600 dark:text-purple-400 shrink-0">3 ภารกิจ</span>
+                          <span className="truncate">13. Kids AI Studio (TensorFlow.js)</span>
+                          <span className="text-[10px] font-mono text-purple-600 dark:text-purple-400 shrink-0">2 โหมด</span>
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">ฝึกสอน AI จำแนกภาพขยะรีไซเคิล ผักผลไม้ &amp; วาดภาพเอง</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">ฝึกสอนโมเดล TensorFlow.js จำแนกภาพ + Safe Prompting</div>
                       </div>
                     </button>
 
@@ -737,10 +740,10 @@ export const Header: React.FC<HeaderProps> = ({
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-purple-700 dark:text-purple-300">
-                          <span className="truncate">14. Kids AI &amp; Safe Prompting</span>
+                          <span className="truncate">14. ทางลัด: Safe Prompting &amp; Deepfake</span>
                           <span className="text-[10px] font-mono text-purple-600 dark:text-purple-400 shrink-0">8+14</span>
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">ฝึกเขียนคำสั่ง Prompt ปลอดภัย &amp; รู้ทัน Deepfake</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">สลับไปโหมดเขียน Prompt ปลอดภัย &amp; จับผิดสื่อปลอม</div>
                       </div>
                     </button>
 
@@ -748,6 +751,24 @@ export const Header: React.FC<HeaderProps> = ({
                     <div className="px-2.5 pt-2.5 pb-1 border-t border-slate-100 dark:border-slate-800 text-[10px] font-bold text-rose-600 dark:text-rose-400">
                       ขั้นที่ 5 · ประลองความเร็ว, ส่งงาน &amp; สะสมรางวัล (15–20)
                     </div>
+
+                    {onOpenExamBattleHub && (
+                      <button
+                        onClick={() => handleAction(() => onOpenExamBattleHub('battle'))}
+                        className="w-full flex items-center gap-3 p-2 rounded-xl text-left bg-rose-50/70 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-slate-800 dark:text-slate-100 transition-all cursor-pointer border border-rose-200/70 dark:border-rose-900/60"
+                      >
+                        <div className="w-7 h-7 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0">
+                          <Swords className="w-4 h-4" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-xs font-extrabold leading-tight flex items-center justify-between gap-2 text-rose-700 dark:text-rose-300">
+                            <span className="truncate">ศูนย์สังเวียนประลองสด &amp; สอบ O-NET</span>
+                            <span className="text-[10px] font-mono text-rose-600 dark:text-rose-400 shrink-0">60 วิ/ข้อ</span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">รวมทุกโหมดประลองสด + คลังข้อสอบ 20 ชุดไว้ที่เดียว</div>
+                        </div>
+                      </button>
+                    )}
 
                     {onOpenPairArena && (
                       <button
@@ -910,6 +931,24 @@ export const Header: React.FC<HeaderProps> = ({
                     <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-bold text-rose-600 dark:text-rose-400">
                       ส่วนที่ 1 · สอบวัดผล &amp; เกียรติบัตรนักเรียน (1–5)
                     </div>
+
+                    {onOpenExamBattleHub && (
+                      <button
+                        onClick={() => handleAction(() => onOpenExamBattleHub('practice'))}
+                        className="w-full flex items-center gap-3 p-2 rounded-xl text-left bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-950/70 text-slate-800 dark:text-slate-100 transition-all cursor-pointer border border-indigo-200/70 dark:border-indigo-900/60 mb-1"
+                      >
+                        <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                          <Rocket className="w-4 h-4" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-xs font-extrabold leading-tight flex items-center justify-between gap-2 text-indigo-700 dark:text-indigo-300">
+                            <span className="truncate">ศูนย์รวมสอบ &amp; สังเวียนประลองสด (Hub)</span>
+                            <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 shrink-0">8 โหมด</span>
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">ฝึกสอบเดี่ยว O-NET / Smart Exam / Bebras + แข่งสด 60 วิ</div>
+                        </div>
+                      </button>
+                    )}
 
                     {onOpenExamArena && (
                       <button
@@ -2292,7 +2331,7 @@ export const Header: React.FC<HeaderProps> = ({
                 {activeTab === 'showcase' && '🏆 4. แสดงผลงานและสะท้อนคิด'}
                 {activeTab === 'teamBattle' && '⚔️ สนามประลองทีม (Team Battle Arena)'}
                 {activeTab === 'juniorPlayground' && '💻 Junior Code Playground'}
-                {activeTab === 'kidsAILab' && '🧠 Kids AI Lab'}
+                {(activeTab === 'kidsAILab' || activeTab === 'kidsAIStudio') && '🧠 Kids AI Studio (TensorFlow.js)'}
                 {activeTab === 'classroom' && '🏫 ห้องเรียนเสมือน'}
                 {activeTab === 'leaderboard' && '👑 Leaderboard ทำเนียบผู้นำ'}
                 {activeTab === 'rewards' && '🪙 ศูนย์สะสมแต้ม & แลกรางวัล'}

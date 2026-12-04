@@ -40,6 +40,7 @@ import {
   extractSampleFromImageFile,
   ML_MISSIONS,
 } from '../data/kidsMlDatasets.ts';
+import { buildKidsAILabDraft, type LabShowcaseDraft } from '../utils/labExportBridge.ts';
 
 export interface KidsAILabProps {
   onAwardPoints?: (
@@ -47,6 +48,7 @@ export interface KidsAILabProps {
     options?: { uniqueKey?: string; reason?: string }
   ) => boolean | void;
   claimedActivities?: string[];
+  onExportToShowcase?: (draft: LabShowcaseDraft) => void;
 }
 
 const BRUSH_COLORS = [
@@ -72,6 +74,7 @@ interface ActiveInputDrawer {
 export const KidsAILab: React.FC<KidsAILabProps> = ({
   onAwardPoints,
   claimedActivities = [],
+  onExportToShowcase,
 }) => {
   const [missionId, setMissionId] = useState<MlMissionId>('waste_sorting');
   const [stageTab, setStageTab] = useState<StageTab>('collect');
@@ -1674,31 +1677,55 @@ export const KidsAILab: React.FC<KidsAILabProps> = ({
             </button>
 
             {trainedModel && !isTraining && (
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
-                <div className="space-y-0.5">
-                  <div className="text-xs font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
-                    <Cpu className="w-3.5 h-3.5" />
-                    <span>
-                      {isModelStale
-                        ? 'มีข้อมูลใหม่ กรุณาฝึกซ้ำเพื่ออัปเดตโมเดล'
-                        : 'โมเดลพร้อมใช้งานทดสอบแล้ว'}
-                    </span>
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                      <Cpu className="w-3.5 h-3.5" />
+                      <span>
+                        {isModelStale
+                          ? 'มีข้อมูลใหม่ กรุณาฝึกซ้ำเพื่ออัปเดตโมเดล'
+                          : 'โมเดลพร้อมใช้งานทดสอบแล้ว'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                      ความแม่นยำชุดฝึกสอน {trainedModel.trainingAccuracy}% · Loss{' '}
+                      {trainedModel.finalLoss}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                    ความแม่นยำชุดฝึกสอน {trainedModel.trainingAccuracy}% · Loss{' '}
-                    {trainedModel.finalLoss}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEffects.play('click');
+                      setStageTab('test');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    ไปทดสอบ →
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEffects.play('click');
-                    setStageTab('test');
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  ไปทดสอบ →
-                </button>
+
+                {onExportToShowcase && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEffects.play('click');
+                      onExportToShowcase(
+                        buildKidsAILabDraft({
+                          missionTitle: missionConfig.title,
+                          accuracyPercent: trainedModel.trainingAccuracy,
+                          classNames: classes.map((c) => c.shortName || c.name),
+                          totalSamples: samples.length,
+                          classifierMode: classifierMode === 'knn' ? 'Nearest Neighbor' : 'Neural Weights',
+                        })
+                      );
+                    }}
+                    className="w-full py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>ส่งผลงาน AI เข้าคลัง / ส่งครู</span>
+                  </button>
+                )}
               </div>
             )}
           </div>

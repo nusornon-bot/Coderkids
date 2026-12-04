@@ -29,6 +29,10 @@ describe('Firestore Security Rules & Blueprint Invariants (Dirty Dozen Verificat
     expect(rulesContent).toContain('match /porpor5Records/{recordId}');
     expect(rulesContent).toContain('match /battleQuestions/{questionId}');
     expect(rulesContent).toContain('function isValidBattleQuestion(');
+    expect(rulesContent).toContain('match /users/{userId}/progress/{progressDocId}');
+    expect(rulesContent).toContain('function isValidUserProgressState(');
+    expect(rulesContent).toContain('match /publicLeaderboard/{userId}');
+    expect(rulesContent).toContain('function isValidPublicLeaderboardEntry(');
   });
 
   it('prevents unverified email spoofing on admin allowlist checks', () => {
@@ -50,6 +54,7 @@ describe('Firestore Security Rules & Blueprint Invariants (Dirty Dozen Verificat
     expect(rulesContent).toContain('isValidId(');
     expect(rulesContent).toContain("id.matches('^[a-zA-Z0-9_\\\\-]+$')");
     expect(rulesContent).toContain('data.nodes.size() <= 100');
+    expect(rulesContent).toContain('data.claimedActivities.size() <= 500');
     expect(rulesContent).toContain('incoming().createdAt == request.time');
     expect(rulesContent).toContain('incoming().updatedAt == request.time');
   });
@@ -59,5 +64,7 @@ describe('Firestore Security Rules & Blueprint Invariants (Dirty Dozen Verificat
     expect(rulesContent).toContain('exists(/databases/$(database)/documents/showcaseProjects/$(projectId))');
     expect(rulesContent).toContain('allow list: if isValidId(userId) && isEmailVerified() && resource.data.ownerId == request.auth.uid;');
     expect(rulesContent).toContain("allow list: if isEmailVerified() && resource.data.status == 'published';");
+    expect(rulesContent).toContain("allow list: if isAdmin() || (isEmailVerified() && resource.data.status == 'active');");
   });
 });
+

@@ -63,6 +63,7 @@ interface QuickSearchModalProps {
   onOpenStudentQRPass?: () => void;
   onOpenDigitalPassport?: () => void;
   onOpenCertificate?: () => void;
+  onOpenExamBattleHub?: (section?: 'practice' | 'battle') => void;
 }
 
 export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
@@ -89,6 +90,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
   onOpenStudentQRPass,
   onOpenDigitalPassport,
   onOpenCertificate,
+  onOpenExamBattleHub,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -228,6 +230,34 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
               icon: Award,
               action: onOpenAvatarShop,
               badge: 'ร้านค้า',
+            },
+          ]
+        : []),
+
+      // ศูนย์รวมระบบ (Unified Hubs)
+      {
+        id: 'hub_kids_ai',
+        title: 'Kids AI Studio Hub (ML Lab + Safe Prompting)',
+        category: 'labs',
+        categoryLabel: 'AI Studio Hub',
+        desc: 'ฝึกสอนโมเดล AI จำแนกภาพบนเบราว์เซอร์ ควบคู่เขียน Prompt ปลอดภัยและรู้ทัน Deepfake',
+        keywords: ['ai', 'kids ai', 'ml', 'machine learning', 'prompt', 'deepfake', 'จำแนกภาพ'],
+        icon: Brain,
+        action: () => onNavigate('kidsAILab'),
+        badge: 'AI Hub',
+      },
+      ...(onOpenExamBattleHub
+        ? [
+            {
+              id: 'hub_exam_battle',
+              title: 'ศูนย์สอบ O-NET & สังเวียนประลองสด (Exam & Battle Hub)',
+              category: 'modules' as const,
+              categoryLabel: 'สอบ & แข่งสด',
+              desc: 'รวมสอบเดี่ยว O-NET 20 ชุด, Smart Exam, Bebras และ Live Battle 60 วินาทีไว้ที่เดียว',
+              keywords: ['exam', 'battle', 'hub', 'onet', 'สอบ', 'ประลองสด', '60 วินาที', 'bebras'],
+              icon: Rocket,
+              action: () => onOpenExamBattleHub('practice'),
+              badge: 'Hub',
             },
           ]
         : []),

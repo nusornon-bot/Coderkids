@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { LeaderboardEntry, UserProfile, VirtualClassroomRoom } from '../types/index.ts';
 import { INITIAL_LEADERBOARD, INITIAL_VIRTUAL_CLASSROOMS } from '../data/learningData.ts';
 import {
@@ -24,11 +24,17 @@ import {
   BarChart3,
   Radar,
   LogIn,
+  RefreshCw,
+  Cloud,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { StudentSkillRadarModal, computeStudentSkills } from './StudentSkillRadarModal.tsx';
 import { soundEffects } from '../utils/soundEffects.ts';
-import { getVirtualClassroomFromFirestore } from '../services/firestoreService.ts';
+import {
+  getVirtualClassroomFromFirestore,
+  isCloudFirestoreReadyForUser,
+  listPublicLeaderboardFromFirestore,
+} from '../services/firestoreService.ts';
 import { mergeVirtualClassrooms, normalizeVirtualRoomCode } from '../utils/virtualClassroomSync.ts';
 import {
   buildMergedLeaderboardEntries,
@@ -209,18 +215,44 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
     }
   };
 
+  // Cloud Firestore cross-device leaderboard state
+  const [cloudEntries, setCloudEntries] = useState<LeaderboardEntry[]>([]);
+  const [isLoadingCloud, setIsLoadingCloud] = useState(false);
+
+  const refreshCloudLeaderboard = useCallback(async () => {
+    if (!isCloudFirestoreReadyForUser()) return;
+    setIsLoadingCloud(true);
+    try {
+      const entries = await listPublicLeaderboardFromFirestore();
+      if (Array.isArray(entries)) {
+        setCloudEntries(entries);
+      }
+    } catch {
+      // Fall back gracefully to local + Sheets profiles if cloud fetch fails
+    } finally {
+      setIsLoadingCloud(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (hasAccess && isCloudFirestoreReadyForUser()) {
+      refreshCloudLeaderboard();
+    }
+  }, [hasAccess, refreshCloudLeaderboard]);
+
   // ------------------ DYNAMIC DATA MERGING ------------------
   const allEntries: LeaderboardEntry[] = useMemo(
     () =>
       buildMergedLeaderboardEntries({
         initialEntries,
+        cloudEntries,
         profile,
         profiles,
         currentUserPoints,
         completedModulesCount,
         sortBy,
       }),
-    [initialEntries, profile, profiles, currentUserPoints, completedModulesCount, sortBy]
+    [initialEntries, cloudEntries, profile, profiles, currentUserPoints, completedModulesCount, sortBy]
   );
 
   // Grade student counts for filter badges
@@ -500,11 +532,36 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                 <Users className="w-3.5 h-3.5 text-emerald-400" />
                 <span>ผู้เรียนในตาราง {totalStudents} คน</span>
               </span>
+              {cloudEntries.length > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="flex items-center gap-1 text-sky-300 tabular-nums">
+                    <Cloud className="w-3.5 h-3.5" />
+                    <span>ซิงค์จากคลาวด์ {cloudEntries.length} คน</span>
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
           {/* Quick Header Actions */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+            {isCloudFirestoreReadyForUser() && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEffects.play('click');
+                  refreshCloudLeaderboard();
+                }}
+                disabled={isLoadingCloud}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white/10 hover:bg-white/20 disabled:opacity-60 text-white font-semibold rounded-2xl text-xs sm:text-sm border border-white/20 transition-all active:scale-95 shadow-sm cursor-pointer whitespace-nowrap shrink-0"
+                title="ดึงคะแนนล่าสุดของเพื่อนจาก Cloud Firestore"
+              >
+                <RefreshCw className={`w-4 h-4 text-sky-300 ${isLoadingCloud ? 'animate-spin' : ''}`} />
+                <span>{isLoadingCloud ? 'กำลังซิงค์...' : 'รีเฟรชอันดับคลาวด์'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handlePrint}

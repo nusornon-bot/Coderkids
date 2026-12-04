@@ -49,6 +49,7 @@ import {
   mergeAssignmentsWithSubmissions,
   type VirtualClassroomSubmissionRecord,
 } from '../utils/virtualClassroomSync.ts';
+import { TEACHER_QUICK_ASSIGN_PRESETS } from '../utils/classroomMissionBridge.ts';
 import {
   Users,
   BookOpen,
@@ -267,6 +268,9 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
 
   useEffect(() => {
     localStorage.setItem('coderkids_classroom_assignments', JSON.stringify(assignments));
+    try {
+      window.dispatchEvent(new CustomEvent('coderkids:classroom-assignments-updated'));
+    } catch {}
   }, [assignments]);
 
   // Assignment Filters & Modals
@@ -2375,6 +2379,30 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
             </div>
 
             <form onSubmit={handleCreateAssignment} className="space-y-4">
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
+                  เลือกชุดภารกิจด่วน (กรอกอัตโนมัติ 1 คลิก):
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {TEACHER_QUICK_ASSIGN_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        soundEffects.playClick();
+                        setNewHwTitle(preset.title);
+                        setNewHwModuleKey(preset.moduleKey);
+                        setNewHwPoints(preset.rewardPoints);
+                        setNewHwTeacherNote(preset.teacherNote);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[11px] font-semibold cursor-pointer transition-colors"
+                    >
+                      + {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                   หัวข้อการบ้าน:

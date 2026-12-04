@@ -19,6 +19,7 @@ import {
   Download,
   FileCode2,
   Cloud,
+  Upload,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { downloadMicrobitHexFile } from '../../utils/hexExporter.ts';
@@ -29,6 +30,7 @@ import {
   exportMicrobitToPython,
   MicrobitPythonExportMode,
 } from '../../utils/pythonExport.ts';
+import { buildMicrobitDraft, type LabShowcaseDraft } from '../../utils/labExportBridge.ts';
 
 interface PresetExplanationData {
   id: string;
@@ -294,6 +296,7 @@ interface MicrobitSimulatorProps {
   addPoints: (points: number) => void;
   onOpenMusicLab?: () => void;
   onOpenPythonLab?: (code: string, title: string) => void;
+  onExportToShowcase?: (draft: LabShowcaseDraft) => void;
 }
 
 export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
@@ -301,6 +304,7 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
   addPoints,
   onOpenMusicLab,
   onOpenPythonLab,
+  onExportToShowcase,
 }) => {
   // 5x5 LED matrix state
   const [leds, setLeds] = useState<boolean[][]>([
@@ -1045,7 +1049,7 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
                 </div>
 
                 {onOpenPythonLab && (
-                  <div className="pt-2 border-t border-slate-800">
+                  <div className="pt-2 border-t border-slate-800 flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -1061,10 +1065,49 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
                         });
                         onOpenPythonLab(rawPy, `Micro:bit: ${exp.name}`);
                       }}
-                      className="w-full py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95 cursor-pointer font-sans"
+                      className="flex-1 py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95 cursor-pointer font-sans whitespace-nowrap"
                     >
                       <Play className="w-3.5 h-3.5 fill-white" />
-                      <span>ส่งโค้ด Python ไปรันใน Junior Code Playground</span>
+                      <span>ส่งโค้ดไป Junior Code Playground</span>
+                    </button>
+                    {onExportToShowcase && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onExportToShowcase(
+                            buildMicrobitDraft({
+                              presetName: exp.name,
+                              summary: exp.summary,
+                              rawCode: exp.rawCode,
+                            })
+                          )
+                        }
+                        className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer font-sans whitespace-nowrap"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>ส่งเข้าคลังผลงาน / ส่งครู</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {!onOpenPythonLab && onExportToShowcase && (
+                  <div className="pt-2 border-t border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onExportToShowcase(
+                          buildMicrobitDraft({
+                            presetName: exp.name,
+                            summary: exp.summary,
+                            rawCode: exp.rawCode,
+                          })
+                        )
+                      }
+                      className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer font-sans whitespace-nowrap"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>ส่งเข้าคลังผลงาน / ส่งครู</span>
                     </button>
                   </div>
                 )}
