@@ -4,6 +4,7 @@ export interface QuizQuestion {
   options: string[];
   correctAnswer: number;
   explanation: string;
+  topic?: string;
 }
 
 export interface PrivacyCard {

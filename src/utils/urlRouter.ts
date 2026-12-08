@@ -30,7 +30,7 @@ export const VALID_MAIN_TABS = new Set([
 ]);
 
 export const VALID_SUB_TABS: Record<string, Set<string>> = {
-  safety: new Set(['pdpaLab', 'pdpa', 'password', 'netiquette', 'quiz', 'pdpaGenerator', 'searchLab']),
+  safety: new Set(['pdpaLab', 'pdpa', 'password', 'netiquette', 'quiz', 'pdpaGenerator', 'searchLab', 'digitalCitizenship']),
   thinking: new Set(['pillars', 'flowchart', 'controls', 'puzzle', 'logicLab']),
   codingLab: new Set(['scratch', 'microbit', 'musicLab', 'examplesGallery', 'debugLab']),
   showcase: new Set(['gallery', 'reviews', 'reflection', 'dailyJournal', 'dataLab']),

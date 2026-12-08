@@ -72,6 +72,7 @@ const SafetyQuiz = lazyNamed(() => import('./components/Module1Safety/SafetyQuiz
 const PDPALab = lazyNamed(() => import('./components/Module1Safety/PDPALab.tsx'), 'PDPALab');
 const PDPAPrivacyGenerator = lazyNamed(() => import('./components/Module1Safety/PDPAPrivacyGenerator.tsx'), 'PDPAPrivacyGenerator');
 const InternetSearchLab = lazyNamed(() => import('./components/Module1Safety/InternetSearchLab.tsx'), 'InternetSearchLab');
+const DigitalCitizenshipHub = lazyNamed(() => import('./components/Module1Safety/DigitalCitizenshipHub.tsx'), 'DigitalCitizenshipHub');
 
 const PillarsView = lazyNamed(() => import('./components/Module2Thinking/PillarsView.tsx'), 'PillarsView');
 const FlowchartGuideView = lazyNamed(() => import('./components/Module2Thinking/FlowchartGuideView.tsx'), 'FlowchartGuideView');
@@ -227,7 +228,7 @@ export default function App() {
 
   // Sub-tab selectors for each module
   const [safetySubTab, setSafetySubTab] = useState<
-    'pdpaLab' | 'pdpa' | 'password' | 'netiquette' | 'quiz' | 'pdpaGenerator' | 'searchLab'
+    'pdpaLab' | 'pdpa' | 'password' | 'netiquette' | 'quiz' | 'pdpaGenerator' | 'searchLab' | 'digitalCitizenship'
   >(
     initialRoute?.tab === 'safety' && initialRoute.sub
       ? (initialRoute.sub as any)
@@ -2439,69 +2440,97 @@ export default function App() {
         {/* ----------------- VIEW 1: DIGITAL SAFETY, SEARCH & PDPA ----------------- */}
         {activeTab === 'safety' && (
           <div className="space-y-6">
-            <div className="flex flex-wrap items-center gap-2 p-1.5 bg-slate-200/70 dark:bg-slate-800 rounded-2xl max-w-5xl">
+            <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-200/70 dark:bg-slate-800 rounded-2xl">
               <button
+                type="button"
                 onClick={() => setSafetySubTab('pdpaLab')}
-                className={`flex-1 min-w-[130px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap flex items-center justify-center gap-1.5 ${
-                  safetySubTab === 'pdpaLab' ? 'bg-white text-emerald-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${
+                  safetySubTab === 'pdpaLab'
+                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <span>🛡️ 1. จำลองสถานการณ์ PDPA Lab</span>
               </button>
               <button
+                type="button"
                 onClick={() => setSafetySubTab('pdpa')}
-                className={`flex-1 min-w-[110px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
-                  safetySubTab === 'pdpa' ? 'bg-white text-emerald-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  safetySubTab === 'pdpa'
+                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 2. เกมจำแนกข้อมูล
               </button>
               <button
+                type="button"
                 onClick={() => setSafetySubTab('password')}
-                className={`flex-1 min-w-[110px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
-                  safetySubTab === 'password' ? 'bg-white text-emerald-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  safetySubTab === 'password'
+                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 3. แล็บรหัสผ่าน
               </button>
               <button
+                type="button"
                 onClick={() => setSafetySubTab('netiquette')}
-                className={`flex-1 min-w-[110px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
-                  safetySubTab === 'netiquette' ? 'bg-white text-emerald-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  safetySubTab === 'netiquette'
+                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 4. มารยาทดิจิทัล
               </button>
               <button
+                type="button"
                 onClick={() => setSafetySubTab('searchLab')}
-                className={`flex-1 min-w-[160px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap flex items-center justify-center gap-1.5 ${
+                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${
                   safetySubTab === 'searchLab'
-                    ? 'bg-white text-emerald-700 shadow-sm font-bold'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <span>🔍 5. ค้นหาข้อมูลขั้นสูง (ป.6/3)</span>
               </button>
               <button
+                type="button"
                 onClick={() => setSafetySubTab('quiz')}
-                className={`flex-1 min-w-[100px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
-                  safetySubTab === 'quiz' ? 'bg-white text-emerald-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  safetySubTab === 'quiz'
+                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 6. แบบทดสอบ
               </button>
               <button
+                type="button"
                 onClick={() => setSafetySubTab('pdpaGenerator')}
-                className={`flex-1 min-w-[170px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap flex items-center justify-center gap-1.5 ${
+                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${
                   safetySubTab === 'pdpaGenerator'
-                    ? 'bg-white text-emerald-700 shadow-sm font-bold'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <span>📜 7. สร้างหนังสือยินยอม PDPA</span>
-                <span className="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">
                   PDF
                 </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSafetySubTab('digitalCitizenship')}
+                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${
+                  safetySubTab === 'digitalCitizenship'
+                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <span>🌐 8. พลเมืองดิจิทัล (8 ภารกิจ)</span>
               </button>
             </div>
 
@@ -2552,6 +2581,14 @@ export default function App() {
                   addPoints(pts, reason || 'สร้างหนังสือยินยอม PDPA สำเร็จ', 'safety', opts)
                 }
                 onBackToLab={() => setSafetySubTab('pdpaLab')}
+              />
+            )}
+            {safetySubTab === 'digitalCitizenship' && (
+              <DigitalCitizenshipHub
+                addPoints={(pts, reason, opts) =>
+                  addPoints(pts, reason || 'ฝึกทักษะพลเมืองดิจิทัลสำเร็จ', 'safety', opts)
+                }
+                onComplete={() => markModuleComplete('safety')}
               />
             )}
           </div>

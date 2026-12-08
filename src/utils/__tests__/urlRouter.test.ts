@@ -18,6 +18,10 @@ describe('urlRouter.parseRouteFromUrl', () => {
       tab: 'safety',
       sub: 'searchLab',
     });
+    expect(parseRouteFromUrl('?tab=safety&sub=digitalCitizenship')).toEqual({
+      tab: 'safety',
+      sub: 'digitalCitizenship',
+    });
   });
 
   it('drops invalid sub-tab while keeping valid main tab', () => {
