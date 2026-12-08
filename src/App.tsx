@@ -34,6 +34,14 @@ import {
   saveDailyEarnedTracker,
   validatePointSpend,
 } from './utils/antiCheatGuard.ts';
+import {
+  type LiveBattleMode,
+  type LiveBattlePointsState,
+  awardLiveBattlePoints,
+  hydrateBattlePointsFromCloud,
+  loadBattlePointsState,
+} from './utils/battlePointsStore.ts';
+import { hydrateExamHistoryFromCloud } from './utils/examHistoryStore.ts';
 
 function lazyNamed<
   TModule extends Record<string, any>,
@@ -178,6 +186,8 @@ import {
   parseRouteFromUrl,
   syncRouteToUrl,
   buildShareableLessonUrl,
+  parseDeepLinkAction,
+  clearDeepLinkParamsFromUrl,
 } from './utils/urlRouter.ts';
 import confetti from 'canvas-confetti';
 
@@ -264,6 +274,24 @@ export default function App() {
     }
     syncRouteToUrl({ tab: activeTab, sub: currentActiveSubTab }, false);
   }, [activeTab, currentActiveSubTab]);
+
+  const [deepLinkLivePin, setDeepLinkLivePin] = useState<string | undefined>(undefined);
+  const [deepLinkTeamCode, setDeepLinkTeamCode] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    const action = parseDeepLinkAction(window.location.search);
+    if (!action) return;
+    if (action.joinLiveQuiz) {
+      setDeepLinkLivePin(action.joinLiveQuiz);
+      setIsLiveQuizBattleOpen(true);
+    } else if (action.joinTeam) {
+      setDeepLinkTeamCode(action.joinTeam);
+      setActiveTab('teamBattle');
+    } else if (action.qrCheckin) {
+      setIsStudentQRPassOpen(true);
+    }
+    clearDeepLinkParamsFromUrl();
+  }, []);
 
   // Listen to browser Back / Forward buttons (popstate)
   useEffect(() => {
@@ -379,6 +407,11 @@ export default function App() {
     }
     return verified.points;
   });
+
+  // Live Classroom Battle Points (แยกออกจากแต้มของระบบอื่นๆ อย่างสมบูรณ์)
+  const [battlePointsState, setBattlePointsState] = useState<LiveBattlePointsState>(() =>
+    loadBattlePointsState()
+  );
 
   // Module Progress State
   const [moduleProgress, setModuleProgress] = useState<{
@@ -794,6 +827,37 @@ export default function App() {
       badgeEmoji: '✨',
       nextStepTitle: 'ไปที่แผนที่การเดินทาง (Learning Map) 🗺️',
       nextStepModule: 'learningMap',
+    });
+  };
+
+  const handleAwardBattlePoints = (params: {
+    mode: LiveBattleMode;
+    amount: number;
+    reason: string;
+    roomCode?: string;
+    uniqueKey?: string;
+  }): boolean => {
+    const res = awardLiveBattlePoints(params);
+    setBattlePointsState(res.state);
+    if (res.awarded) {
+      soundEffects.play('badge');
+    }
+    return res.awarded;
+  };
+
+  const handleTriggerBattleCelebration = (
+    _type: 'badge' | 'module_completed' | 'points_milestone' | 'quiz_perfect',
+    title: string,
+    desc: string,
+    icon: string
+  ) => {
+    fireConfetti('fireworks');
+    setCelebrationEvent({
+      id: `celebrate_battle_${Date.now()}`,
+      type: 'custom',
+      title,
+      subtitle: desc,
+      badgeEmoji: icon || '🏆',
     });
   };
 
@@ -1976,6 +2040,11 @@ export default function App() {
           localStorage.setItem('coderkids_cloud_owner_uid', user.uid);
         } catch {}
         hydratedUidRef.current = user.uid;
+
+        void hydrateBattlePointsFromCloud().then((mergedBattle) => {
+          if (!cancelled) setBattlePointsState(mergedBattle);
+        });
+        void hydrateExamHistoryFromCloud();
       })
       .catch((err) => {
         console.warn('Cloud Firestore hydration skipped:', err);
@@ -2250,6 +2319,7 @@ export default function App() {
             onOpenParentTeacherKit={() => setIsParentTeacherKitOpen(true)}
             onOpenClassroomBattle={() => setIsClassroomBattleOpen(true)}
             onOpenOnetBattle={() => setIsOnetBattleOpen(true)}
+            battlePoints={battlePointsState}
             onOpenCodeTyper={() => setIsCodeTyperOpen(true)}
             onOpenPairArena={() => setIsPairArenaOpen(true)}
             onOpenStemPacks={() => setIsStemPacksOpen(true)}
@@ -2829,9 +2899,17 @@ export default function App() {
         {activeTab === 'teamBattle' && (
           <TeamBattleArena
             onBack={() => setActiveTab('dashboard')}
+            initialRoomCode={deepLinkTeamCode}
             isTeacher={isAdmin && viewRoleMode === 'teacher'}
+            studentName={profile.name}
             onAwardPoints={(pts, reason, opts) => {
-              addPoints(pts, reason, 'thinking', opts);
+              handleAwardBattlePoints({
+                mode: opts?.mode || 'team',
+                amount: pts,
+                reason,
+                roomCode: opts?.roomCode,
+                uniqueKey: opts?.uniqueKey,
+              });
               soundEffects.playFanfare();
             }}
           />
@@ -3083,8 +3161,9 @@ export default function App() {
             onClose={() => setIsClassroomBattleOpen(false)}
             studentName={profile.name}
             isTeacher={isAdmin && viewRoleMode === 'teacher'}
-            addPoints={addPoints}
-            onCelebrate={handleTriggerManualCelebration}
+            battlePoints={battlePointsState.codingBattlePoints}
+            onAwardBattlePoints={handleAwardBattlePoints}
+            onCelebrate={handleTriggerBattleCelebration}
           />
         )}
 
@@ -3094,8 +3173,9 @@ export default function App() {
             onClose={() => setIsOnetBattleOpen(false)}
             studentName={profile.name}
             isTeacher={isAdmin && viewRoleMode === 'teacher'}
-            addPoints={addPoints}
-            onCelebrate={handleTriggerManualCelebration}
+            battlePoints={battlePointsState.onetBattlePoints}
+            onAwardBattlePoints={handleAwardBattlePoints}
+            onCelebrate={handleTriggerBattleCelebration}
           />
         )}
 
@@ -3188,6 +3268,9 @@ export default function App() {
             isOpen={isStudentQRPassOpen}
             onClose={() => setIsStudentQRPassOpen(false)}
             currentStudentName={profile.name}
+            currentStudentId={profile.studentId}
+            currentGrade={profile.grade}
+            currentAvatar={profile.avatarEmoji}
             isTeacher={isAdmin && viewRoleMode === 'teacher'}
             onRewardPoints={(pts, reason, opts) => addPoints(pts, reason, 'classroom', opts)}
           />
@@ -3217,6 +3300,7 @@ export default function App() {
             isOpen={examBattleHub.open}
             onClose={() => setExamBattleHub((prev) => ({ ...prev, open: false }))}
             initialSection={examBattleHub.section}
+            battlePoints={battlePointsState}
             onOpenExamArena={() => setIsExamArenaOpen(true)}
             onOpenFullMockOnet={() => setIsFullMockOnetOpen(true)}
             onOpenSmartExam={() => setIsSmartExamOpen(true)}
@@ -3271,10 +3355,22 @@ export default function App() {
         {isLiveQuizBattleOpen && (
           <LiveQuizBattleModal
             isOpen={isLiveQuizBattleOpen}
-            onClose={() => setIsLiveQuizBattleOpen(false)}
+            onClose={() => {
+              setIsLiveQuizBattleOpen(false);
+              setDeepLinkLivePin(undefined);
+            }}
             currentStudentName={profile.name}
             isTeacher={isAdmin && viewRoleMode === 'teacher'}
-            onRewardPoints={(pts, reason, opts) => addPoints(pts, reason, 'classroom', opts)}
+            initialRoomPin={deepLinkLivePin}
+            onRewardPoints={(pts, reason, opts) => {
+              handleAwardBattlePoints({
+                mode: opts?.mode || 'quick',
+                amount: pts,
+                reason,
+                roomCode: opts?.roomCode,
+                uniqueKey: opts?.uniqueKey,
+              });
+            }}
           />
         )}
 

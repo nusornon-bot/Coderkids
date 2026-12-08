@@ -1,10 +1,12 @@
-export type BattleArenaMode = 'coding' | 'onet' | 'team';
+export type BattleArenaMode = 'coding' | 'onet' | 'team' | 'liveQuiz';
 
 export interface JoinedBattleRoomRecord {
   mode: BattleArenaMode;
   roomCode: string;
   joinedAt: number;
   participantName?: string;
+  hasAnsweredFirstQuestion?: boolean;
+  firstQuestionAnsweredAt?: number;
 }
 
 export const JOINED_BATTLE_ROOMS_STORAGE_KEY = 'coderkids_battle_joined_rooms_v1';
@@ -59,8 +61,47 @@ export function hasJoinedBattleRoomInStorage(
 }
 
 /**
- * Records a joined Battle Room Code in LocalStorage so duplicate joins are blocked
- * to prevent score farming / cheating within the same room.
+ * Checks whether the student has already answered Question 1 for the given room.
+ */
+export function hasAnsweredFirstQuestionInBattleRoom(
+  mode: BattleArenaMode,
+  roomCode: string
+): boolean {
+  const normalized = normalizeBattleRoomCode(roomCode);
+  if (!normalized) return false;
+  const map = readJoinedRoomsMap();
+  const record = map[buildRecordKey(mode, normalized)];
+  if (!record) return false;
+  // Legacy records without explicit flag default to true; explicit false allows re-join
+  return record.hasAnsweredFirstQuestion !== false;
+}
+
+/**
+ * Determines whether a student can enter/re-enter the given room based on
+ * whether they have already answered the first question.
+ */
+export function canRejoinBattleRoomInStorage(
+  mode: BattleArenaMode,
+  roomCode: string
+): { allowed: boolean; hasAnsweredFirstQuestion: boolean } {
+  const normalized = normalizeBattleRoomCode(roomCode);
+  if (!normalized) {
+    return { allowed: true, hasAnsweredFirstQuestion: false };
+  }
+  const map = readJoinedRoomsMap();
+  const record = map[buildRecordKey(mode, normalized)];
+  if (!record) {
+    return { allowed: true, hasAnsweredFirstQuestion: false };
+  }
+  if (record.hasAnsweredFirstQuestion === false) {
+    return { allowed: true, hasAnsweredFirstQuestion: false };
+  }
+  return { allowed: false, hasAnsweredFirstQuestion: true };
+}
+
+/**
+ * Records a joined Battle Room Code in LocalStorage.
+ * New records start with hasAnsweredFirstQuestion: false so leaving before Question 1 allows re-entry.
  */
 export function markBattleRoomJoinedInStorage(
   mode: BattleArenaMode,
@@ -81,6 +122,7 @@ export function markBattleRoomJoinedInStorage(
     mode,
     roomCode: normalized,
     joinedAt: Date.now(),
+    hasAnsweredFirstQuestion: false,
     ...(participantName && participantName.trim()
       ? { participantName: participantName.trim().slice(0, 120) }
       : {}),
@@ -99,6 +141,41 @@ export function markBattleRoomJoinedInStorage(
   }
 
   return record;
+}
+
+/**
+ * Marks Question 1 as completed/answered for the room so the student can no longer
+ * leave and re-join this same room PIN.
+ */
+export function markBattleRoomFirstQuestionAnsweredInStorage(
+  mode: BattleArenaMode,
+  roomCode: string
+): JoinedBattleRoomRecord | null {
+  const normalized = normalizeBattleRoomCode(roomCode);
+  if (!normalized) return null;
+
+  const map = readJoinedRoomsMap();
+  const key = buildRecordKey(mode, normalized);
+  const existing = map[key];
+  const now = Date.now();
+
+  const updated: JoinedBattleRoomRecord = existing
+    ? {
+        ...existing,
+        hasAnsweredFirstQuestion: true,
+        firstQuestionAnsweredAt: existing.firstQuestionAnsweredAt || now,
+      }
+    : {
+        mode,
+        roomCode: normalized,
+        joinedAt: now,
+        hasAnsweredFirstQuestion: true,
+        firstQuestionAnsweredAt: now,
+      };
+
+  map[key] = updated;
+  writeJoinedRoomsMap(map);
+  return updated;
 }
 
 export function getJoinedBattleRoomsFromStorage(
@@ -148,9 +225,16 @@ export function clearBattleRoomJoinInStorage(
 
 export function getDuplicateJoinAlertMessage(
   roomCode?: string,
-  includeAntiCheatHint: boolean = true
+  includeAntiCheatHint: boolean = true,
+  options?: { afterFirstQuestion?: boolean }
 ): string {
   const normalized = roomCode ? normalizeBattleRoomCode(roomCode) : '';
+  if (options?.afterFirstQuestion) {
+    if (normalized) {
+      return `คุณได้ทำแบบทดสอบข้อแรกในห้องนี้แล้ว (รหัสห้อง ${normalized}) จึงไม่สามารถกลับเข้าห้องซ้ำได้ กรุณารอรหัสห้องใหม่จากคุณครู`;
+    }
+    return 'คุณได้ทำแบบทดสอบข้อแรกในห้องนี้แล้ว จึงไม่สามารถกลับเข้าห้องซ้ำได้ กรุณารอรหัสห้องใหม่จากคุณครู';
+  }
   if (!includeAntiCheatHint) {
     return 'คุณได้เข้าร่วมห้องนี้แล้ว';
   }

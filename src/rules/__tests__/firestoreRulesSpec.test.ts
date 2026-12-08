@@ -31,6 +31,13 @@ describe('Firestore Security Rules & Blueprint Invariants (Dirty Dozen Verificat
     expect(rulesContent).toContain('function isValidBattleQuestion(');
     expect(rulesContent).toContain('match /users/{userId}/progress/{progressDocId}');
     expect(rulesContent).toContain('function isValidUserProgressState(');
+    expect(rulesContent).toContain('match /users/{userId}/battleStats/{statsDocId}');
+    expect(rulesContent).toContain('function isValidUserBattleStats(');
+    expect(rulesContent).toContain('match /users/{userId}/examHistory/{attemptId}');
+    expect(rulesContent).toContain('function isValidExamHistoryAttempt(');
+    expect(rulesContent).toContain('match /teamBattleRooms/{roomCode}');
+    expect(rulesContent).toContain('match /buzzes/{buzzId}');
+    expect(rulesContent).toContain('match /attendance/{attendanceId}');
     expect(rulesContent).toContain('match /publicLeaderboard/{userId}');
     expect(rulesContent).toContain('function isValidPublicLeaderboardEntry(');
   });

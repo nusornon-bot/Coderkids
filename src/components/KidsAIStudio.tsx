@@ -6,12 +6,14 @@ import {
   Camera,
   CheckCircle2,
   Cpu,
+  Database,
   Download,
   Eraser,
   Eye,
   FlipHorizontal,
   ImagePlus,
   Layers,
+  Link2,
   Pencil,
   Play,
   Plus,
@@ -44,6 +46,7 @@ import {
   disposeTfjsModel,
   downloadTfjsModelJson,
   predictWithTfjsModel,
+  serializeTfjsModelToJson,
   trainTfjsKidsClassifier,
   type TfjsArchitectureMode,
   type TfjsExtendedPrediction,
@@ -66,6 +69,17 @@ import {
   drawCameraFilterOverlay,
   type CameraFilterId,
 } from '../utils/cameraPhotoFilters.ts';
+import {
+  clearKidsAiWorkspace,
+  loadKidsAiWorkspace,
+  saveKidsAiWorkspace,
+} from '../utils/kidsAiIndexedDb.ts';
+import {
+  clearAiBridgeModel,
+  computeConfusionMatrix,
+  publishAiModelToBridge,
+  type ConfusionMatrixResult,
+} from '../utils/aiModelBridge.ts';
 
 export interface KidsAIStudioProps {
   onAwardPoints?: (
@@ -125,10 +139,15 @@ export const KidsAIStudio: React.FC<KidsAIStudioProps> = ({
   const [isModelStale, setIsModelStale] = useState<boolean>(false);
   const [showLayerInspector, setShowLayerInspector] = useState<boolean>(false);
   const [isImportingModel, setIsImportingModel] = useState<boolean>(false);
+  const [confusionMatrix, setConfusionMatrix] = useState<ConfusionMatrixResult | null>(null);
+  const [isPublishingBridge, setIsPublishingBridge] = useState<boolean>(false);
+  const [workspaceRestoredNotice, setWorkspaceRestoredNotice] = useState<string | null>(null);
 
   const trainedModelRef = useRef<TfjsTrainedModel | null>(null);
   const activeTrainingModelRef = useRef<{ stopTraining: boolean } | null>(null);
   const modelUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const hasRestoredWorkspaceRef = useRef<boolean>(false);
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Testing & Prediction state
   const [selectedTestItemId, setSelectedTestItemId] = useState<string>(
@@ -234,10 +253,118 @@ export const KidsAIStudio: React.FC<KidsAIStudioProps> = ({
 
   useEffect(() => {
     return () => {
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+      }
       disposeTfjsModel(trainedModelRef.current);
       trainedModelRef.current = null;
     };
   }, []);
+
+  // Auto-restore Kids AI Studio workspace & trained TF.js model from IndexedDB on mount
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const snapshot = await loadKidsAiWorkspace();
+        if (cancelled) return;
+        if (snapshot && snapshot.classes.length >= 2) {
+          const validMission: MlMissionId =
+            snapshot.missionId === 'waste_sorting' ||
+            snapshot.missionId === 'fruits_veggies' ||
+            snapshot.missionId === 'custom_lab'
+              ? snapshot.missionId
+              : 'waste_sorting';
+          const missionAssets = buildMissionAssets(validMission);
+          setMissionId(validMission);
+          setClasses(snapshot.classes);
+          setSamples(snapshot.samples);
+          setTestGallery(missionAssets.testGallery);
+          setSelectedTestItemId(missionAssets.testGallery[0]?.id || '');
+          setArchitecture(snapshot.architecture === 'mlp' ? 'mlp' : 'cnn');
+          setEpochs(Math.max(5, Math.min(45, snapshot.epochs || 20)));
+          setLearningRate(snapshot.learningRate || 0.01);
+
+          if (snapshot.modelBundleJson) {
+            try {
+              const { trainedModel: restored } = await deserializeTfjsModelFromJson(
+                snapshot.modelBundleJson
+              );
+              if (!cancelled) {
+                replaceTrainedModel(restored);
+                setLiveEpochMetrics(restored.epochMetrics);
+                setIsModelStale(false);
+                const cm = await computeConfusionMatrix(restored);
+                if (!cancelled) setConfusionMatrix(cm);
+              } else {
+                disposeTfjsModel(restored);
+              }
+            } catch {
+              // Ignore corrupt cached model; samples & classes are still restored
+            }
+          }
+
+          if (!cancelled) {
+            setWorkspaceRestoredNotice(
+              snapshot.modelBundleJson
+                ? 'กู้คืนชุดข้อมูลและโมเดล AI ล่าสุดจากเครื่องอัตโนมัติแล้ว'
+                : 'กู้คืนชุดภาพฝึกสอนล่าสุดจากเครื่องอัตโนมัติแล้ว'
+            );
+            setTimeout(() => setWorkspaceRestoredNotice(null), 5000);
+          }
+        }
+      } finally {
+        hasRestoredWorkspaceRef.current = true;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [replaceTrainedModel]);
+
+  // Debounced auto-save to IndexedDB whenever dataset or trained model updates
+  useEffect(() => {
+    if (!hasRestoredWorkspaceRef.current || isTraining) return;
+    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+
+    autoSaveTimerRef.current = setTimeout(() => {
+      void (async () => {
+        try {
+          let modelBundleJson: string | null = null;
+          const activeModel = trainedModelRef.current;
+          if (activeModel && !isModelStale) {
+            modelBundleJson = await serializeTfjsModelToJson(activeModel, missionId);
+          }
+          await saveKidsAiWorkspace({
+            missionId,
+            classes,
+            samples,
+            architecture,
+            epochs,
+            learningRate,
+            modelBundleJson,
+            updatedAt: Date.now(),
+          });
+        } catch {
+          // Ignore silent persistence failures
+        }
+      })();
+    }, 650);
+
+    return () => {
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    };
+  }, [
+    missionId,
+    classes,
+    samples,
+    trainedModel,
+    isModelStale,
+    architecture,
+    epochs,
+    learningRate,
+    isTraining,
+  ]);
 
   const stopWebcamStream = useCallback(() => {
     setLiveWebcamAutoPredict(false);
@@ -293,6 +420,7 @@ export const KidsAIStudio: React.FC<KidsAIStudioProps> = ({
     setLiveEpochMetrics([]);
     setIsModelStale(false);
     setPrediction(null);
+    setConfusionMatrix(null);
     setVerifiedTestIds({});
     setStageTab('collect');
   };
@@ -310,9 +438,12 @@ export const KidsAIStudio: React.FC<KidsAIStudioProps> = ({
     setLiveEpochMetrics([]);
     setIsModelStale(false);
     setPrediction(null);
+    setConfusionMatrix(null);
     setVerifiedTestIds({});
     setErrorBanner(null);
     setExportSuccessMsg(null);
+    void clearKidsAiWorkspace();
+    void clearAiBridgeModel();
   };
 
   useEffect(() => {
@@ -347,6 +478,7 @@ export const KidsAIStudio: React.FC<KidsAIStudioProps> = ({
     setIsModelStale(false);
     setShowLayerInspector(false);
     setPrediction(null);
+    setConfusionMatrix(null);
     setCustomTestPreview(null);
     setVerifiedTestIds({});
     setErrorBanner(null);
@@ -354,8 +486,11 @@ export const KidsAIStudio: React.FC<KidsAIStudioProps> = ({
     setShowClearAllModal(false);
     setResetClassesOnClear(false);
 
+    void clearKidsAiWorkspace();
+    void clearAiBridgeModel();
+
     setExportSuccessMsg(
-      'ล้างข้อมูลฝึกสอน โมเดล และกราฟทั้งหมดเรียบร้อยแล้ว พร้อมเริ่มต้นโปรเจกต์จำแนกภาพใหม่ทันที'
+      'ล้างข้อมูลฝึกสอน โมเดล กราฟ และหน่วยความจำ IndexedDB ทั้งหมดเรียบร้อยแล้ว พร้อมเริ่มต้นโปรเจกต์ใหม่ทันที'
     );
     setTimeout(() => setExportSuccessMsg(null), 5000);
   };
@@ -784,6 +919,23 @@ export const KidsAIStudio: React.FC<KidsAIStudioProps> = ({
       replaceTrainedModel(trained);
       setIsTraining(false);
 
+      // Compute Confusion Matrix & auto-publish to AI -> Coding Bridge
+      try {
+        const cm = await computeConfusionMatrix(trained);
+        setConfusionMatrix(cm);
+        const bundleJson = await serializeTfjsModelToJson(trained, missionId);
+        await publishAiModelToBridge({
+          missionId,
+          missionTitle: missionConfig.title,
+          modelBundleJson: bundleJson,
+          classes: trained.classes,
+          trainingAccuracy: trained.trainingAccuracy,
+          architecture: trained.architecture,
+        });
+      } catch {
+        // Non-blocking evaluation/bridge publish
+      }
+
       confetti({
         particleCount: 65,
         spread: 60,
@@ -1031,6 +1183,13 @@ export const KidsAIStudio: React.FC<KidsAIStudioProps> = ({
       setCustomTestPreview(null);
       setStageTab('test');
 
+      try {
+        const cm = await computeConfusionMatrix(loadedModel);
+        setConfusionMatrix(cm);
+      } catch {
+        setConfusionMatrix(null);
+      }
+
       soundEffects.play('correct');
       setExportSuccessMsg(
         `นำเข้าโมเดล "${file.name.slice(0, 32)}" สำเร็จ (${
@@ -1046,6 +1205,31 @@ export const KidsAIStudio: React.FC<KidsAIStudioProps> = ({
       );
     } finally {
       setIsImportingModel(false);
+    }
+  };
+
+  const handlePublishToCodingBridge = async () => {
+    if (!trainedModel || isPublishingBridge) return;
+    soundEffects.play('click');
+    setIsPublishingBridge(true);
+    try {
+      const bundleJson = await serializeTfjsModelToJson(trainedModel, missionId);
+      await publishAiModelToBridge({
+        missionId,
+        missionTitle: missionConfig.title,
+        modelBundleJson: bundleJson,
+        classes: trainedModel.classes,
+        trainingAccuracy: trainedModel.trainingAccuracy,
+        architecture: trainedModel.architecture,
+      });
+      setExportSuccessMsg(
+        'ส่งโมเดล AI เชื่อมเข้า Coding Bridge เรียบร้อยแล้ว! เปิดใช้ใน Scratch Studio และ Micro:bit Simulator ได้ทันที'
+      );
+      setTimeout(() => setExportSuccessMsg(null), 5000);
+    } catch {
+      setErrorBanner('ไม่สามารถส่งโมเดลเข้า Coding Bridge ได้ในขณะนี้');
+    } finally {
+      setIsPublishingBridge(false);
     }
   };
 
@@ -1121,6 +1305,26 @@ export const KidsAIStudio: React.FC<KidsAIStudioProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Auto-Saved IndexedDB Restore Banner */}
+      {workspaceRestoredNotice && (
+        <div
+          role="status"
+          className="p-3.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 flex items-center justify-between gap-3 text-xs text-indigo-900 dark:text-indigo-100"
+        >
+          <div className="flex items-center gap-2">
+            <Database className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+            <span className="font-semibold">{workspaceRestoredNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setWorkspaceRestoredNotice(null)}
+            className="text-indigo-600 dark:text-indigo-300 hover:underline font-semibold shrink-0 cursor-pointer"
+          >
+            รับทราบ
+          </button>
+        </div>
+      )}
+
       {/* XP Award Toast Banner */}
       {xpToast && (
         <div
@@ -3062,6 +3266,20 @@ export const KidsAIStudio: React.FC<KidsAIStudioProps> = ({
                   </div>
                 )}
 
+                <button
+                  type="button"
+                  disabled={isPublishingBridge}
+                  onClick={() => void handlePublishToCodingBridge()}
+                  className="w-full py-2 px-3 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span>
+                    {isPublishingBridge
+                      ? 'กำลังส่งโมเดลเชื่อม Coding Bridge...'
+                      : 'เชื่อมโมเดลสู่ Scratch & Micro:bit (AI Bridge)'}
+                  </span>
+                </button>
+
                 {onExportToShowcase && (
                   <button
                     type="button"
@@ -3200,6 +3418,90 @@ export const KidsAIStudio: React.FC<KidsAIStudioProps> = ({
               </div>
             )}
           </div>
+
+          {/* Per-Class Accuracy & Confusion Matrix */}
+          {confusionMatrix && !isTraining && (
+            <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  ตารางประเมินความแม่นยำ (Confusion Matrix)
+                </h3>
+                <span className="font-mono text-xs font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
+                  รวม {confusionMatrix.overallAccuracyPercent}% ({confusionMatrix.totalEvaluated} ภาพ)
+                </span>
+              </div>
+
+              {/* Per-class recall bars */}
+              <div className="space-y-2">
+                {confusionMatrix.perClass.map((pc) => (
+                  <div key={pc.classId} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                        <span
+                          className="w-2.5 h-2.5 rounded-xs shrink-0"
+                          style={{ backgroundColor: pc.accentHex }}
+                        />
+                        <span>{pc.shortName}</span>
+                      </span>
+                      <span className="font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-300">
+                        ทายถูก {pc.correct}/{pc.total} ({pc.recallPercent}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{ width: `${pc.recallPercent}%`, backgroundColor: pc.accentHex }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* N x N Matrix Grid */}
+              <div className="overflow-x-auto pt-1">
+                <table className="w-full text-[11px] border-collapse">
+                  <thead>
+                    <tr className="text-slate-500 dark:text-slate-400">
+                      <th className="text-left py-1 pr-2 font-semibold">จริง \ ทำนาย</th>
+                      {confusionMatrix.classes.map((c) => (
+                        <th key={c.id} className="py-1 px-1.5 text-center font-semibold truncate max-w-[70px]">
+                          {c.shortName}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {confusionMatrix.classes.map((rowCls, rIdx) => (
+                      <tr key={rowCls.id} className="border-t border-slate-100 dark:border-slate-800">
+                        <td className="py-1.5 pr-2 font-semibold text-slate-700 dark:text-slate-200 truncate max-w-[85px]">
+                          {rowCls.shortName}
+                        </td>
+                        {confusionMatrix.classes.map((colCls, cIdx) => {
+                          const val = confusionMatrix.matrix[rIdx]?.[cIdx] || 0;
+                          const isDiag = rIdx === cIdx;
+                          return (
+                            <td key={colCls.id} className="p-1 text-center">
+                              <span
+                                className={`inline-flex items-center justify-center min-w-[28px] px-1.5 py-0.5 rounded-md font-mono font-bold tabular-nums ${
+                                  isDiag
+                                    ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                    : val > 0
+                                    ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                                    : 'bg-slate-50 dark:bg-slate-800 text-slate-400'
+                                }`}
+                              >
+                                {val}
+                              </span>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {/* Bite-Sized ML Concept Callouts (Education Guideline §5) */}
           <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 space-y-2.5">

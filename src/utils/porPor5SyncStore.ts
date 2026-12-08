@@ -6,6 +6,12 @@ import {
   saveProfileToGoogleSheet,
   TARGET_SPREADSHEET_ID,
 } from '../services/googleSheetsService.ts';
+import {
+  isCloudFirestoreReadyForUser,
+  listPorPor5RecordsFromFirestore,
+  savePorPor5RecordsToFirestore,
+} from '../services/firestoreService.ts';
+import type { LocalExamAttemptRecord } from './examHistoryStore.ts';
 
 export interface PorPor5StudentRecord {
   id: string;
@@ -199,6 +205,77 @@ export function recalculateFromModuleScores(
 }
 
 /**
+ * Computes authentic PorPor 5 scores from a student's completed modules, exam history,
+ * accumulated XP points, and classroom attendance count.
+ */
+export function computeAutoScoresFromTelemetry(params: {
+  baseRecord: PorPor5StudentRecord;
+  points?: number;
+  moduleProgress?: {
+    safety?: boolean;
+    thinking?: boolean;
+    codingLab?: boolean;
+    showcase?: boolean;
+  };
+  examHistory?: LocalExamAttemptRecord[];
+  attendanceCount?: number;
+}): PorPor5StudentRecord {
+  const { baseRecord } = params;
+  const pts = Math.max(0, params.points ?? baseRecord.points ?? 0);
+  const xpFactor = Math.min(1, pts / 300);
+  const exams = params.examHistory || [];
+  const avgExamPct =
+    exams.length > 0
+      ? exams.reduce((sum, e) => sum + (e.percent || 0), 0) / exams.length
+      : null;
+  const examBonusRatio = avgExamPct !== null ? Math.min(1, avgExamPct / 100) : xpFactor * 0.85;
+
+  const mp = params.moduleProgress || {};
+  const pdpaScore = mp.safety
+    ? Math.max(22, Math.min(25, Math.round(21 + examBonusRatio * 4)))
+    : Math.min(24, Math.round(14 + xpFactor * 6 + examBonusRatio * 4));
+  const logicScore = mp.thinking
+    ? Math.max(22, Math.min(25, Math.round(20 + examBonusRatio * 5)))
+    : Math.min(24, Math.round(13 + xpFactor * 6 + examBonusRatio * 5));
+  const codingScore = mp.codingLab
+    ? Math.max(26, Math.min(30, Math.round(25 + xpFactor * 5)))
+    : Math.min(28, Math.round(16 + xpFactor * 9 + examBonusRatio * 3));
+  const showcaseScore = mp.showcase
+    ? Math.max(18, Math.min(20, Math.round(17 + xpFactor * 3)))
+    : Math.min(19, Math.round(11 + xpFactor * 6));
+
+  const attendancePercent =
+    typeof params.attendanceCount === 'number' && params.attendanceCount > 0
+      ? Math.min(100, Math.max(baseRecord.attendancePercent, 85 + Math.min(15, params.attendanceCount * 3)))
+      : baseRecord.attendancePercent;
+
+  const completedModulesCount = [mp.safety, mp.thinking, mp.codingLab, mp.showcase].filter(Boolean).length;
+  const noteParts = [
+    `คำนวณอัตโนมัติจากผลงานจริง`,
+    `ผ่าน ${completedModulesCount}/4 โมดูล`,
+    `สะสม ${pts} XP`,
+  ];
+  if (avgExamPct !== null) {
+    noteParts.push(`เฉลี่ยสอบ ${Math.round(avgExamPct)}% (${exams.length} ครั้ง)`);
+  }
+
+  return recalculateFromModuleScores(
+    {
+      ...baseRecord,
+      points: Math.max(baseRecord.points, pts),
+    },
+    {
+      pdpaScore,
+      logicScore,
+      codingScore,
+      showcaseScore,
+      attendancePercent,
+      notes: noteParts.join(' • '),
+    }
+  );
+}
+
+/**
  * Derive a student's real PorPor 5 scores from their XP/points, moduleProgress, and activity logs
  */
 function buildRecordFromStudentData(params: {
@@ -320,8 +397,31 @@ export function savePorPor5Records(records: PorPor5StudentRecord[]) {
     window.dispatchEvent(new CustomEvent(PORPOR5_SYNC_EVENT, { detail: records }));
   } catch {}
 
-  // Also persist to server in background when verified Firebase teacher token is present
+  // Also persist to Cloud Firestore + server in background when verified token is present
   void (async () => {
+    if (isCloudFirestoreReadyForUser()) {
+      await savePorPor5RecordsToFirestore(
+        records.map((r) => ({
+          studentId: r.studentId,
+          name: r.name,
+          gradeRoom: r.fullGradeText,
+          pdpaScore: r.pdpaScore,
+          logicScore: r.logicScore,
+          codingScore: r.codingScore,
+          showcaseScore: r.showcaseScore,
+          totalScore: r.totalScore,
+          gradeLevel: r.gradeLevel,
+          status: r.status,
+          indicator1: r.indicator1,
+          indicator2: r.indicator2,
+          indicator3: r.indicator3,
+          indicator4: r.indicator4,
+          attendancePercent: r.attendancePercent,
+          notes: r.notes,
+        }))
+      );
+    }
+
     const authHeaders = await getFirebaseAuthHeaders();
     if (!authHeaders.Authorization) return;
     await fetch('/api/porpor5/save', {
@@ -561,6 +661,72 @@ export async function syncPorPor5RosterWithCloud(options: {
     const key = (r.studentId || r.name).trim().toLowerCase();
     mergedMap.set(key, r);
   }
+
+  // 0. Fetch directly from Cloud Firestore (/porpor5Records) when authenticated
+  try {
+    if (isCloudFirestoreReadyForUser()) {
+      const cloudRecords = await listPorPor5RecordsFromFirestore();
+      for (const rec of cloudRecords) {
+        if (!rec || (!rec.studentId && !rec.name)) continue;
+        const existingKey = findExistingKey(rec.studentId, rec.name);
+        if (existingKey) {
+          const prev = mergedMap.get(existingKey)!;
+          const next = recalculateFromModuleScores(
+            {
+              ...prev,
+              notes: rec.notes || prev.notes,
+            },
+            {
+              pdpaScore: rec.pdpaScore ?? prev.pdpaScore,
+              logicScore: rec.logicScore ?? prev.logicScore,
+              codingScore: rec.codingScore ?? prev.codingScore,
+              showcaseScore: rec.showcaseScore ?? prev.showcaseScore,
+              attendancePercent: rec.attendancePercent ?? prev.attendancePercent,
+              notes: rec.notes || prev.notes,
+            }
+          );
+          mergedMap.set(existingKey, {
+            ...next,
+            indicator1: rec.indicator1 ?? next.indicator1,
+            indicator2: rec.indicator2 ?? next.indicator2,
+            indicator3: rec.indicator3 ?? next.indicator3,
+            indicator4: rec.indicator4 ?? next.indicator4,
+          });
+        } else {
+          const key = String(rec.studentId || rec.name).trim().toLowerCase();
+          mergedMap.set(
+            key,
+            buildRecordFromStudentData({
+              id: `fs_${key}`,
+              studentId: rec.studentId || `CK-2569-${1000 + mergedMap.size}`,
+              name: rec.name,
+              nickname: '',
+              rawGrade: rec.gradeRoom || 'ป.5/1',
+              school: 'โรงเรียนอนุบาลนราธิวาส',
+              avatarEmoji: '🐱',
+              email: '',
+              points: 90,
+              isRealStudent: true,
+              isCurrentActiveUser: false,
+              sourceLabel: 'Cloud Firestore (ปพ.5)',
+              existingSaved: {
+                pdpaScore: rec.pdpaScore,
+                logicScore: rec.logicScore,
+                codingScore: rec.codingScore,
+                showcaseScore: rec.showcaseScore,
+                indicator1: rec.indicator1,
+                indicator2: rec.indicator2,
+                indicator3: rec.indicator3,
+                indicator4: rec.indicator4,
+                attendancePercent: rec.attendancePercent,
+                notes: rec.notes,
+              },
+            })
+          );
+        }
+      }
+    }
+  } catch {}
 
   // 1. Fetch from Server API (/api/porpor5/list)
   try {

@@ -1,8 +1,10 @@
 import express from 'express';
 import dotenv from 'dotenv';
-import path from 'path';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import {
   verifyFirebaseIdToken,
   isVerifiedTeacherToken,
@@ -391,6 +393,203 @@ app.post('/api/books/search-catalog', async (req, res) => {
   }
 });
 
+// ------------------ AI PROMPT LAB EVALUATION API (Real Gemini 4 Hydrogen) ------------------
+app.post('/api/prompt-lab/evaluate', async (req, res) => {
+  try {
+    const { role, task, style, constraint, missionTitle } = req.body || {};
+    const cleanRole = clampString(role, 200, '');
+    const cleanTask = clampString(task, 600, '');
+    const cleanStyle = clampString(style, 200, '');
+    const cleanConstraint = clampString(constraint, 300, '');
+    const cleanMission = clampString(missionTitle, 160, '');
+
+    if (!cleanTask && !cleanRole) {
+      return res.status(400).json({
+        success: false,
+        errorCode: 'INVALID_PROMPT',
+        error: 'กรุณาระบุบทบาท (Role) หรือคำสั่งงาน (Task) ก่อนส่งให้ AI ประเมินครับ',
+      });
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return res.status(503).json({
+        success: false,
+        errorCode: 'GEMINI_KEY_MISSING',
+        error: 'ยังไม่ได้ตั้งค่า GEMINI_API_KEY บนเซิร์ฟเวอร์ (กรุณาตั้งค่าที่ Settings > Secrets)',
+      });
+    }
+
+    if (Date.now() < geminiQuotaCooldownUntil) {
+      return res.status(429).json({
+        success: false,
+        errorCode: 'QUOTA_COOLDOWN',
+        error: 'ขณะนี้มีการเรียกใช้งาน AI จำนวนมาก กรุณารอสักครู่แล้วลองใหม่อีกครั้งครับ',
+      });
+    }
+
+    const ai = getGeminiClient(apiKey);
+    const composedPrompt = [
+      cleanMission ? `ภารกิจอ้างอิง: ${cleanMission}` : '',
+      `Role (บทบาท): ${cleanRole || '(ไม่ได้ระบุ)'}`,
+      `Task (คำสั่งหลัก): ${cleanTask || '(ไม่ได้ระบุ)'}`,
+      `Style / Audience (สไตล์/กลุ่มเป้าหมาย): ${cleanStyle || '(ไม่ได้ระบุ)'}`,
+      `Constraint (เงื่อนไข/ข้อจำกัด): ${cleanConstraint || '(ไม่ได้ระบุ)'}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('Gemini Prompt Lab timeout')), 14000)
+    );
+
+    const generatePromise = ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: `ช่วยตอบคำสั่ง Prompt ด้านล่างนี้ให้เด็กประถมอ่านเข้าใจง่าย และให้คะแนนคุณภาพการเขียน Prompt ทั้ง 4 องค์ประกอบ (คะแนนเต็มช่องละ 25 คะแนน รวม 100 คะแนน):\n\n${composedPrompt}`,
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        systemInstruction:
+          'คุณคือ "ครูพี่ AI Prompt Coach" สำหรับนักเรียนประถม (ป.4-ป.6) ทำหน้าที่ 2 อย่างในคำตอบเดียว: 1) แสดงผลลัพธ์คำตอบจริงตาม Role/Task/Style/Constraint ของนักเรียนอย่างสร้างสรรค์ ปลอดภัยต่อเด็ก และสุภาพ (aiReply ความยาวพอเหมาะ อ่านสนุก 4-7 บรรทัด) 2) ประเมินคุณภาพ Prompt ตามเกณฑ์ 4 ด้าน ด้านละ 0-25 คะแนน (roleScore, taskScore, styleScore, constraintScore) พร้อมจุดเด่น (strength) และคำแนะนำเพื่ออัปเกรด Prompt (improvementTip) ตอบเป็น JSON เท่านั้น',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            aiReply: {
+              type: Type.STRING,
+              description: 'ผลลัพธ์คำตอบจาก AI ตาม Prompt ที่นักเรียนออกแบบไว้ อ่านเข้าใจง่ายและปลอดภัยสำหรับเด็กประถม',
+            },
+            roleScore: {
+              type: Type.INTEGER,
+              description: 'คะแนนความชัดเจนของบทบาท (0-25)',
+            },
+            taskScore: {
+              type: Type.INTEGER,
+              description: 'คะแนนความชัดเจนของคำสั่งหลักและบริบท (0-25)',
+            },
+            styleScore: {
+              type: Type.INTEGER,
+              description: 'คะแนนการกำหนดสไตล์ น้ำเสียง และกลุ่มเป้าหมาย (0-25)',
+            },
+            constraintScore: {
+              type: Type.INTEGER,
+              description: 'คะแนนการกำหนดข้อจำกัด เงื่อนไข หรือรูปแบบคำตอบ (0-25)',
+            },
+            strength: {
+              type: Type.STRING,
+              description: 'จุดเด่นของ Prompt นี้อย่างเจาะจง 1-2 ประโยค',
+            },
+            improvementTip: {
+              type: Type.STRING,
+              description: 'คำแนะนำเจาะจงเพื่อปรับปรุง Prompt ให้ดียิ่งขึ้น 1-2 ประโยค',
+            },
+          },
+          required: [
+            'aiReply',
+            'roleScore',
+            'taskScore',
+            'styleScore',
+            'constraintScore',
+            'strength',
+            'improvementTip',
+          ],
+        },
+      },
+    });
+
+    const response = await Promise.race([generatePromise, timeoutPromise]);
+    const rawText = (response.text ?? '').trim();
+    const parsed = JSON.parse(rawText);
+
+    const clampRubric = (val: unknown) =>
+      Math.max(0, Math.min(25, Math.round(Number(val) || 0)));
+
+    const roleScore = clampRubric(parsed.roleScore);
+    const taskScore = clampRubric(parsed.taskScore);
+    const styleScore = clampRubric(parsed.styleScore);
+    const constraintScore = clampRubric(parsed.constraintScore);
+    const totalScore = roleScore + taskScore + styleScore + constraintScore;
+
+    return res.json({
+      success: true,
+      source: 'gemini',
+      aiReply: String(parsed.aiReply || '').trim(),
+      rubric: {
+        roleScore,
+        taskScore,
+        styleScore,
+        constraintScore,
+        totalScore,
+        strength: String(parsed.strength || 'วางโครงสร้างคำสั่งได้ดี'),
+        improvementTip: String(parsed.improvementTip || 'ลองเพิ่มตัวอย่างหรือข้อจำกัดด้านรูปแบบคำตอบให้ชัดเจนขึ้น'),
+      },
+    });
+  } catch (error: any) {
+    if (isQuotaOrRateLimitError(error)) {
+      geminiQuotaCooldownUntil = Date.now() + 60_000;
+      return res.status(429).json({
+        success: false,
+        errorCode: 'RATE_LIMITED',
+        error: 'โควตาการใช้งาน Gemini API เต็มชั่วคราว (429) กรุณารอ 1 นาทีแล้วลองใหม่ครับ',
+      });
+    }
+    return res.status(502).json({
+      success: false,
+      errorCode: 'GEMINI_UPSTREAM_ERROR',
+      error: error?.message || 'ไม่สามารถเชื่อมต่อ Gemini API ได้ในขณะนี้',
+    });
+  }
+});
+
+// ------------------ SERVER DISK PERSISTENCE SNAPSHOT ------------------
+const SERVER_STATE_FILE = path.join(os.tmpdir(), 'coderkids_server_state_v1.json');
+let diskPersistTimer: NodeJS.Timeout | null = null;
+
+function schedulePersistServerState(
+  logsRef: ClassroomAccessLog[],
+  studentsRef: RegisteredStudentData[],
+  porPor5Ref: Map<string, any>
+) {
+  if (diskPersistTimer) clearTimeout(diskPersistTimer);
+  diskPersistTimer = setTimeout(() => {
+    try {
+      const payload = JSON.stringify({
+        savedAt: new Date().toISOString(),
+        classroomAccessLogs: logsRef.slice(0, 500),
+        registeredStudentsList: studentsRef.slice(0, 500),
+        porPor5ServerRecords: Array.from(porPor5Ref.entries()).slice(0, 500),
+      });
+      const tmpPath = `${SERVER_STATE_FILE}.tmp`;
+      fs.writeFileSync(tmpPath, payload, 'utf-8');
+      fs.renameSync(tmpPath, SERVER_STATE_FILE);
+    } catch (err) {
+      console.warn('[Server Persistence] Could not persist snapshot:', (err as Error)?.message);
+    }
+  }, 150);
+}
+
+function loadPersistedServerState(): {
+  logs: ClassroomAccessLog[];
+  students: RegisteredStudentData[];
+  porPor5Entries: Array<[string, any]>;
+} {
+  try {
+    if (!fs.existsSync(SERVER_STATE_FILE)) {
+      return { logs: [], students: [], porPor5Entries: [] };
+    }
+    const raw = fs.readFileSync(SERVER_STATE_FILE, 'utf-8');
+    const parsed = JSON.parse(raw);
+    return {
+      logs: Array.isArray(parsed?.classroomAccessLogs) ? parsed.classroomAccessLogs.slice(0, 500) : [],
+      students: Array.isArray(parsed?.registeredStudentsList) ? parsed.registeredStudentsList.slice(0, 500) : [],
+      porPor5Entries: Array.isArray(parsed?.porPor5ServerRecords) ? parsed.porPor5ServerRecords.slice(0, 500) : [],
+    };
+  } catch {
+    return { logs: [], students: [], porPor5Entries: [] };
+  }
+}
+
+const initialPersistedState = loadPersistedServerState();
+
 // ------------------ CLASSROOM ACCESS LOGS API ------------------
 interface ClassroomAccessLog {
   timestamp: string;
@@ -405,7 +604,7 @@ interface ClassroomAccessLog {
   email: string;
 }
 
-const classroomAccessLogs: ClassroomAccessLog[] = [];
+const classroomAccessLogs: ClassroomAccessLog[] = [...initialPersistedState.logs];
 
 const TARGET_SPREADSHEET_ID = '1tWcZ4OaGZKOcX1PEvVNadyf9mM_igaKcF3ZV_b3L7Ng';
 let bridgeSheetsAccessToken: string = process.env.GOOGLE_SHEETS_ACCESS_TOKEN || '';
@@ -610,6 +809,7 @@ app.post('/api/logs/record', async (req, res) => {
         } catch {}
       }
     }
+    schedulePersistServerState(classroomAccessLogs, registeredStudentsList, porPor5ServerRecords);
     return res.json({ success: true, totalLogs: classroomAccessLogs.length, directSheetWrite });
   } catch (err: any) {
     console.error('Record log error:', err);
@@ -640,7 +840,7 @@ interface RegisteredStudentData {
   role?: string;
 }
 
-const registeredStudentsList: RegisteredStudentData[] = [];
+const registeredStudentsList: RegisteredStudentData[] = [...initialPersistedState.students];
 
 app.post('/api/students/register', async (req, res) => {
   try {
@@ -776,6 +976,7 @@ app.post('/api/students/register', async (req, res) => {
         } catch {}
       }
     }
+    schedulePersistServerState(classroomAccessLogs, registeredStudentsList, porPor5ServerRecords);
     return res.json({ success: true, totalStudents: registeredStudentsList.length, directSheetWrite });
   } catch (err: any) {
     console.error('Register student error:', err);
@@ -806,7 +1007,7 @@ app.get('/api/students/list', async (req, res) => {
 });
 
 // ------------------ SHARED POR-POR-5 (ปพ.5) GRADEBOOK SYNC API ------------------
-const porPor5ServerRecords = new Map<string, any>();
+const porPor5ServerRecords = new Map<string, any>(initialPersistedState.porPor5Entries);
 
 app.get('/api/porpor5/list', async (req, res) => {
   const teacher = await requireVerifiedTeacherExpress(req, res);
@@ -837,6 +1038,7 @@ app.post('/api/porpor5/save', async (req, res) => {
         });
       }
     }
+    schedulePersistServerState(classroomAccessLogs, registeredStudentsList, porPor5ServerRecords);
     return res.json({
       success: true,
       count: porPor5ServerRecords.size,

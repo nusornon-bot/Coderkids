@@ -15,18 +15,21 @@ import {
   RefreshCw,
   Users,
   ExternalLink,
+  Sparkles,
 } from 'lucide-react';
 import { UserProfile } from '../types/index.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
 import {
   PorPor5StudentRecord,
   PORPOR5_SYNC_EVENT,
+  computeAutoScoresFromTelemetry,
   getImmediatePorPor5Roster,
   syncPorPor5RosterWithCloud,
   recalculateFromIndicators,
   savePorPor5Records,
   parseGradeAndRoom,
 } from '../utils/porPor5SyncStore.ts';
+import { loadExamHistory } from '../utils/examHistoryStore.ts';
 import { TARGET_SPREADSHEET_ID } from '../services/googleSheetsService.ts';
 
 interface TeacherMasteryPortalProps {
@@ -373,6 +376,26 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
     setTimeout(() => setSavedSuccess(false), 3000);
   };
 
+  const handleAutoComputeFromTelemetry = () => {
+    const examHistory = loadExamHistory();
+    setStudents((prev) => {
+      const updated = prev.map((s) =>
+        computeAutoScoresFromTelemetry({
+          baseRecord: s,
+          points: s.isCurrentActiveUser ? (currentPoints ?? s.points) : s.points,
+          moduleProgress: s.isCurrentActiveUser ? moduleProgress : undefined,
+          examHistory: s.isCurrentActiveUser ? examHistory : undefined,
+        })
+      );
+      savePorPor5Records(updated);
+      return updated;
+    });
+    soundEffects.play('correct');
+    setSyncStatusMessage(
+      `คำนวณคะแนน ปพ.5 อัตโนมัติจากโมดูลที่เรียน, คะแนน XP และผลสอบจริง (${examHistory.length} ครั้ง) เรียบร้อยแล้ว`
+    );
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-2 sm:p-5 overflow-y-auto">
       <div className="w-full max-w-6xl rounded-3xl bg-slate-900 border border-indigo-500/30 text-white shadow-2xl flex flex-col my-auto overflow-hidden animate-in zoom-in-95 duration-200">
@@ -614,6 +637,14 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleAutoComputeFromTelemetry}
+                  className="px-3.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>คำนวณ ปพ.5 อัตโนมัติจากผลงานจริง</span>
+                </button>
                 <button
                   onClick={() => void handleSaveAndSync()}
                   className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm cursor-pointer"

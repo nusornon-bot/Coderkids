@@ -36,6 +36,7 @@ interface BattleClosedSummaryViewProps {
   currentParticipantId?: string;
   studentReward?: StudentClosedRoomReward | null;
   personalStats?: PostBattlePersonalStats | null;
+  battlePointsBalance?: number;
   removedCount?: number;
   isBusy?: boolean;
   onCloseRoomAndAwardXp?: () => void;
@@ -186,6 +187,7 @@ export const BattleClosedSummaryView: React.FC<BattleClosedSummaryViewProps> = (
   currentParticipantId,
   studentReward,
   personalStats,
+  battlePointsBalance,
   removedCount,
   isBusy = false,
   onCloseRoomAndAwardXp,
@@ -318,7 +320,7 @@ export const BattleClosedSummaryView: React.FC<BattleClosedSummaryViewProps> = (
                   ·
                 </span>
                 <span className={isClosed ? 'text-emerald-300' : 'text-sky-300'}>
-                  {isClosed ? 'ปิดห้องและแจกเหรียญ XP แล้ว' : 'สรุปผลหลังจบการแข่งขัน (Post-Battle Summary)'}
+                  {isClosed ? 'ปิดห้องและแจกแต้ม Battle XP แล้ว' : 'สรุปผลหลังจบการแข่งขัน (Post-Battle Summary)'}
                 </span>
                 {isClosed && summary.closedAtLabel && (
                   <>
@@ -334,7 +336,7 @@ export const BattleClosedSummaryView: React.FC<BattleClosedSummaryViewProps> = (
 
               <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight text-balance">
                 {isClosed
-                  ? 'สรุปผลคะแนนและมอบเหรียญ XP รางวัลเรียบร้อย'
+                  ? 'สรุปผลคะแนนและมอบแต้ม Battle XP รางวัลเรียบร้อย'
                   : 'สรุปผลคะแนนหลังจบการแข่งขัน'}
               </h2>
 
@@ -344,15 +346,15 @@ export const BattleClosedSummaryView: React.FC<BattleClosedSummaryViewProps> = (
                     ? isTeacher
                       ? `ปิดห้องและลบรายชื่อผู้เข้าร่วมอัตโนมัติแล้ว (${
                           typeof removedCount === 'number' ? removedCount : summary.totalParticipants
-                        } คน) พร้อมแจกเหรียญ XP รางวัลให้อันดับ 1–3 เรียบร้อย`
+                        } คน) พร้อมแจกแต้ม Battle XP รางวัลให้อันดับ 1–3 เรียบร้อย`
                       : `คุณครู ${summary.hostName} ปิดห้องประลองเรียบร้อยแล้ว ขอแสดงความยินดีกับผู้ชนะทั้ง 3 อันดับแรก!`
                     : `ปิดห้องเรียนรหัส ${summary.roomCode} เรียบร้อยแล้ว (ยังไม่มีนักเรียนเข้าร่วมในรอบนี้)`
                   : isTeacher
-                  ? 'ตรวจสอบกราฟคะแนนของนักเรียนทุกคนด้านล่าง แล้วกดปุ่มปิดห้อง Battle เพื่อแจกเหรียญ XP รางวัลให้อันดับ 1–3 อัตโนมัติ'
+                  ? 'ตรวจสอบกราฟคะแนนของนักเรียนทุกคนด้านล่าง แล้วกดปุ่มปิดห้อง Battle เพื่อแจกแต้ม Battle XP รางวัลให้อันดับ 1–3 อัตโนมัติ (แยกจากแต้มบทเรียนหลัก)'
                   : personalStats
                   ? `${personalStats.displayName} ตอบถูก ${personalStats.correctCount}/${personalStats.totalQuestions} ข้อ${
                       accuracyPct !== null ? ` (${accuracyPct}%)` : ''
-                    } ทำคะแนนได้ ${personalStats.score.toLocaleString()} คะแนน · รอคุณครูปิดห้องเพื่อรับเหรียญ XP รางวัลอัตโนมัติ`
+                    } ทำคะแนนได้ ${personalStats.score.toLocaleString()} คะแนน · รอคุณครูปิดห้องเพื่อรับแต้ม Battle XP รางวัลอัตโนมัติ`
                   : 'ตรวจสอบอันดับและกราฟคะแนนรวมของห้องเรียนด้านล่าง'}
               </p>
             </div>
@@ -395,12 +397,12 @@ export const BattleClosedSummaryView: React.FC<BattleClosedSummaryViewProps> = (
           </div>
           <div className="px-4 py-3.5">
             <div className="text-xs text-slate-400">
-              {isClosed ? 'เหรียญ XP ที่แจกอันดับ 1–3' : 'เหรียญ XP เตรียมแจกอันดับ 1–3'}
+              {isClosed ? 'แต้ม Battle XP ที่แจกอันดับ 1–3' : 'แต้ม Battle XP เตรียมแจกอันดับ 1–3'}
             </div>
             <div className="mt-1 flex items-center gap-1.5 text-xl font-black text-emerald-300 font-mono tabular-nums">
               <XpCoinSvg className="w-5 h-5 shrink-0" />
               <span>+{summary.topThreeXpAwarded.toLocaleString()}</span>
-              <span className="text-xs font-semibold text-slate-400">XP</span>
+              <span className="text-xs font-semibold text-slate-400">Battle XP</span>
             </div>
           </div>
         </div>
@@ -415,11 +417,11 @@ export const BattleClosedSummaryView: React.FC<BattleClosedSummaryViewProps> = (
             </div>
             <div className="min-w-0 space-y-1">
               <h3 className="text-sm sm:text-base font-extrabold text-white">
-                ปิดห้อง Battle และแจกเหรียญ XP รางวัลให้อันดับ 1–3 อัตโนมัติ
+                ปิดห้อง Battle และแจกแต้ม Battle XP รางวัลให้อันดับ 1–3 อัตโนมัติ
               </h3>
               <p className="text-xs text-slate-300 leading-relaxed">
-                เมื่อกดปุ่มนี้ ระบบจะบันทึกผู้ชนะอันดับ 1 (+150 XP) · อันดับ 2 (+100 XP) · อันดับ 3 (+60 XP) ลงฐานข้อมูล
-                ส่งเหรียญ XP เข้าโปรไฟล์นักเรียนทันที และเคลียร์รายชื่อผู้เข้าแข่งขันในห้องให้อัตโนมัติ
+                เมื่อกดปุ่มนี้ ระบบจะบันทึกผู้ชนะอันดับ 1 (+150 Battle XP) · อันดับ 2 (+100 Battle XP) · อันดับ 3 (+60 Battle XP)
+                ส่งเข้ากระเป๋าแต้ม Battle ของนักเรียนทันที (แยกจากแต้มบทเรียนหลัก) และเคลียร์รายชื่อผู้เข้าแข่งขันในห้องให้อัตโนมัติ
               </p>
             </div>
           </div>
@@ -481,18 +483,23 @@ export const BattleClosedSummaryView: React.FC<BattleClosedSummaryViewProps> = (
                 </span>
               </div>
               <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-                ระบบเพิ่มเหรียญรางวัล{' '}
+                ระบบเพิ่มแต้มสมรภูมิ{' '}
                 <strong className="text-amber-300 font-mono tabular-nums">
-                  +{studentReward.xpReward} XP
+                  +{studentReward.xpReward} Battle XP
                 </strong>{' '}
-                เข้าโปรไฟล์ของคุณอัตโนมัติเรียบร้อยแล้ว
+                เข้ากระเป๋าแต้ม Battle ของคุณอัตโนมัติเรียบร้อยแล้ว (แยกอิสระจากแต้มบทเรียนหลัก)
+                {typeof battlePointsBalance === 'number' && (
+                  <span className="ml-1.5 text-amber-200 font-semibold">
+                    · ยอด Battle สะสม: {battlePointsBalance.toLocaleString()} Battle XP
+                  </span>
+                )}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-950/90 border border-amber-400/40 shrink-0 self-start sm:self-center">
             <XpCoinSvg className="w-6 h-6" />
             <span className="text-lg font-black text-amber-300 font-mono tabular-nums">
-              +{studentReward.xpReward} XP
+              +{studentReward.xpReward} Battle XP
             </span>
           </div>
         </div>
@@ -504,10 +511,10 @@ export const BattleClosedSummaryView: React.FC<BattleClosedSummaryViewProps> = (
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <h3 className="text-lg font-bold text-white">
-                ทำเนียบผู้ชนะ 3 อันดับแรกและเหรียญ XP รางวัล
+                ทำเนียบผู้ชนะ 3 อันดับแรกและแต้ม Battle XP รางวัล
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
-                อันดับ 1 รับ +150 XP · อันดับ 2 รับ +100 XP · อันดับ 3 รับ +60 XP · ผู้เข้าร่วมรับ +20 XP
+                อันดับ 1 รับ +150 Battle XP · อันดับ 2 รับ +100 Battle XP · อันดับ 3 รับ +60 Battle XP · ผู้เข้าร่วมรับ +20 Battle XP (แยกจากแต้มระบบอื่นๆ)
               </p>
             </div>
             <div
@@ -517,7 +524,7 @@ export const BattleClosedSummaryView: React.FC<BattleClosedSummaryViewProps> = (
             >
               <Award className="w-4 h-4" />
               <span>
-                {isClosed ? 'แจกเหรียญ XP อัตโนมัติแล้ว' : 'พร้อมแจกเหรียญ XP เมื่อปิดห้อง'}
+                {isClosed ? 'แจกแต้ม Battle XP อัตโนมัติแล้ว' : 'พร้อมแจกแต้ม Battle XP เมื่อปิดห้อง'}
               </span>
             </div>
           </div>

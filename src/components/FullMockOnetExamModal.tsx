@@ -14,8 +14,19 @@ import {
   Volume2,
   X,
   XCircle,
+  AlertTriangle,
+  TrendingUp,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+} from 'recharts';
 import { ONET_EXAM_SETS } from './ExamArenaModal.tsx';
 import type { ExamQuestion } from '../data/onetTypes.ts';
 import {
@@ -23,6 +34,13 @@ import {
   getIndicatorRemedialLab,
   recordExamOutcomeInMistakeBank,
 } from '../utils/onetMistakeBank.ts';
+import {
+  EXAM_HISTORY_UPDATED_EVENT,
+  hydrateExamHistoryFromCloud,
+  loadExamHistory,
+  recordExamAttempt,
+  type LocalExamAttemptRecord,
+} from '../utils/examHistoryStore.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
 
 interface FullMockOnetExamModalProps {
@@ -62,6 +80,35 @@ export const FullMockOnetExamModal: React.FC<FullMockOnetExamModalProps> = ({
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
   const [hasStarted, setHasStarted] = useState<boolean>(false);
+  const [tabSwitchCount, setTabSwitchCount] = useState<number>(0);
+  const [showTabWarning, setShowTabWarning] = useState<boolean>(false);
+  const [examHistory, setExamHistory] = useState<LocalExamAttemptRecord[]>(() => loadExamHistory());
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setExamHistory(loadExamHistory());
+    void hydrateExamHistoryFromCloud().then((list) => setExamHistory(list));
+    const onHistoryUpdate = () => setExamHistory(loadExamHistory());
+    window.addEventListener(EXAM_HISTORY_UPDATED_EVENT, onHistoryUpdate);
+    return () => window.removeEventListener(EXAM_HISTORY_UPDATED_EVENT, onHistoryUpdate);
+  }, [isOpen]);
+
+  // Tab-Switch Focus Guard during active exam
+  useEffect(() => {
+    if (!isOpen || !hasStarted || isPaused || isSubmitted) return;
+    const handleFocusLeave = () => {
+      if (document.hidden || !document.hasFocus()) {
+        setTabSwitchCount((c) => c + 1);
+        setShowTabWarning(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleFocusLeave);
+    window.addEventListener('blur', handleFocusLeave);
+    return () => {
+      document.removeEventListener('visibilitychange', handleFocusLeave);
+      window.removeEventListener('blur', handleFocusLeave);
+    };
+  }, [isOpen, hasStarted, isPaused, isSubmitted]);
 
   useEffect(() => {
     if (!isOpen || !hasStarted || isPaused || isSubmitted) return;
@@ -104,6 +151,8 @@ export const FullMockOnetExamModal: React.FC<FullMockOnetExamModalProps> = ({
     setTimeLeftSeconds(MOCK_DURATION_SECONDS);
     setIsPaused(false);
     setIsSubmitted(false);
+    setTabSwitchCount(0);
+    setShowTabWarning(false);
     setHasStarted(true);
   };
 
@@ -140,6 +189,34 @@ export const FullMockOnetExamModal: React.FC<FullMockOnetExamModalProps> = ({
 
     const correctCount = outcomes.filter((o) => o.isCorrect).length;
     const percent = Math.round((correctCount / mockQuestions.length) * 100);
+    const byInd = new Map<string, { total: number; correct: number }>();
+    for (const o of outcomes) {
+      const prev = byInd.get(o.indicator) || { total: 0, correct: 0 };
+      prev.total += 1;
+      if (o.isCorrect) prev.correct += 1;
+      byInd.set(o.indicator, prev);
+    }
+    const indSummaryList = Array.from(byInd.entries())
+      .map(([ind, st]) => ({
+        ind,
+        pct: Math.round((st.correct / st.total) * 100),
+      }))
+      .sort((a, b) => a.pct - b.pct);
+
+    void recordExamAttempt({
+      examMode: 'mock_onet',
+      title: 'จำลองสอบ O-NET 30 ข้อ',
+      score: correctCount * 5,
+      maxScore: mockQuestions.length * 5,
+      percent,
+      correctCount,
+      totalQuestions: mockQuestions.length,
+      durationSeconds: Math.max(0, MOCK_DURATION_SECONDS - timeLeftSeconds),
+      tabSwitchCount,
+      weakestIndicator: indSummaryList[0] ? `${indSummaryList[0].ind} (${indSummaryList[0].pct}%)` : 'ผ่านเกณฑ์',
+      indicatorSummary: indSummaryList.map((i) => `${i.ind}:${i.pct}%`),
+    }).then(() => setExamHistory(loadExamHistory()));
+
     if (percent >= 70) {
       soundEffects.playSuccess();
       confetti({ particleCount: 90, spread: 75, origin: { y: 0.5 } });
@@ -311,6 +388,59 @@ export const FullMockOnetExamModal: React.FC<FullMockOnetExamModalProps> = ({
                 <span>เริ่มจับเวลาและเปิดกระดาษคำตอบ</span>
               </button>
             </div>
+
+            {(() => {
+              const mockAttempts = examHistory.filter((h) => h.examMode === 'mock_onet');
+              if (mockAttempts.length === 0) return null;
+              const chartData = mockAttempts.slice(-10).map((item, idx) => ({
+                name: `ครั้งที่ ${idx + 1}`,
+                percent: item.percent,
+                date: item.dateLabel,
+              }));
+              return (
+                <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200">
+                    <span className="inline-flex items-center gap-1.5">
+                      <TrendingUp className="w-4 h-4 text-indigo-600" />
+                      <span>สถิติคะแนนสอบจำลองย้อนหลัง ({mockAttempts.length} ครั้ง)</span>
+                    </span>
+                    <span className="font-mono text-emerald-600">
+                      สูงสุด {Math.max(...mockAttempts.map((a) => a.percent))}%
+                    </span>
+                  </div>
+                  <div className="h-44 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={chartData}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                        <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                        <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} unit="%" />
+                        <Tooltip />
+                        <Line type="monotone" dataKey="percent" stroke="#4f46e5" strokeWidth={2.5} dot={{ r: 4 }} />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
+        {/* Tab-Switch Focus Guard Banner */}
+        {hasStarted && !isSubmitted && showTabWarning && (
+          <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 flex items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">
+            <div className="flex items-center gap-2 font-bold">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                ตรวจพบการสลับหน้าต่างระหว่างทำข้อสอบจำลอง กรุณาตั้งสมาธิทำข้อสอบจนจบชุดนะครับ (สลับแล้ว {tabSwitchCount} ครั้ง)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowTabWarning(false)}
+              className="px-2.5 py-1 rounded-lg bg-amber-200/70 text-amber-950 font-bold cursor-pointer shrink-0"
+            >
+              รับทราบ
+            </button>
           </div>
         )}
 
@@ -540,6 +670,39 @@ export const FullMockOnetExamModal: React.FC<FullMockOnetExamModalProps> = ({
                 </button>
               </div>
             </div>
+
+            {(() => {
+              const mockAttempts = examHistory.filter((h) => h.examMode === 'mock_onet');
+              if (mockAttempts.length === 0) return null;
+              const chartData = mockAttempts.slice(-10).map((item, idx) => ({
+                name: `ครั้งที่ ${idx + 1}`,
+                percent: item.percent,
+              }));
+              return (
+                <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-800 dark:text-slate-200">
+                    <span className="inline-flex items-center gap-1.5">
+                      <TrendingUp className="w-4 h-4 text-indigo-600" />
+                      <span>กราฟพัฒนาการคะแนนสอบจำลอง ({mockAttempts.length} ครั้ง)</span>
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-500">
+                      บันทึกสลับแท็บ: {tabSwitchCount} ครั้ง
+                    </span>
+                  </div>
+                  <div className="h-44 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={chartData}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                        <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                        <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} unit="%" />
+                        <Tooltip />
+                        <Line type="monotone" dataKey="percent" stroke="#10b981" strokeWidth={2.5} dot={{ r: 4 }} />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Indicator Breakdown */}
             <div className="space-y-2.5">

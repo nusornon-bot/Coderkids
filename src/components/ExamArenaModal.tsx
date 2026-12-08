@@ -36,6 +36,7 @@ import {
   getPendingMistakeQuestionIds,
   recordExamOutcomeInMistakeBank,
 } from '../utils/onetMistakeBank.ts';
+import { recordExamAttempt } from '../utils/examHistoryStore.ts';
 
 export type { OnetExamSetId, ExamQuestion, ExamSetMeta };
 
@@ -3455,6 +3456,31 @@ export const ExamArenaModal: React.FC<ExamArenaModalProps> = ({
         setId: remedialQuestions ? 'remedial' : selectedSetId,
       })),
       source: 'examArena',
+    });
+
+    const indStats = new Map<string, { total: number; correct: number }>();
+    for (const q of currentQuestions) {
+      const prev = indStats.get(q.indicator) || { total: 0, correct: 0 };
+      prev.total += 1;
+      if (selectedAnswers[q.id] === q.correctIndex) prev.correct += 1;
+      indStats.set(q.indicator, prev);
+    }
+    const indSummary = Array.from(indStats.entries())
+      .map(([ind, st]) => ({ ind, pct: Math.round((st.correct / st.total) * 100) }))
+      .sort((a, b) => a.pct - b.pct);
+
+    void recordExamAttempt({
+      examMode: 'exam_arena',
+      title: remedialQuestions ? remedialTitle : currentSet.title,
+      score: points50,
+      maxScore: currentQuestions.length * 5,
+      percent,
+      correctCount: score,
+      totalQuestions: currentQuestions.length,
+      durationSeconds: Math.max(0, currentQuestions.length * 90 - timeLeftSeconds),
+      tabSwitchCount: 0,
+      weakestIndicator: indSummary[0] ? `${indSummary[0].ind} (${indSummary[0].pct}%)` : 'ผ่านเกณฑ์',
+      indicatorSummary: indSummary.map((i) => `${i.ind}:${i.pct}%`),
     });
 
     if (percent >= 70) {

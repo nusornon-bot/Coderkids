@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseRouteFromUrl } from '../urlRouter';
+import { parseDeepLinkAction, parseRouteFromUrl } from '../urlRouter';
 
 describe('urlRouter.parseRouteFromUrl', () => {
   it('parses valid main tab without sub-tab', () => {
@@ -38,5 +38,21 @@ describe('urlRouter.parseRouteFromUrl', () => {
     expect(parseRouteFromUrl('')).toBeNull();
     expect(parseRouteFromUrl('?tab=unknownModule')).toBeNull();
     expect(parseRouteFromUrl('?tab=bebrasArena')).toBeNull();
+  });
+});
+
+describe('urlRouter.parseDeepLinkAction', () => {
+  it('parses joinLiveQuiz, joinTeam, and qrCheckin query parameters', () => {
+    expect(parseDeepLinkAction('?joinLiveQuiz=code99')).toEqual({ joinLiveQuiz: 'CODE99' });
+    expect(parseDeepLinkAction('?joinTeam=team-42')).toEqual({ joinTeam: 'TEAM-42' });
+    expect(parseDeepLinkAction('?qrCheckin=COD-2026|CK-04101|กวินทร์|ป.4/1')).toEqual({
+      qrCheckin: {
+        roomCode: 'COD-2026',
+        studentId: 'CK-04101',
+        studentName: 'กวินทร์',
+        grade: 'ป.4/1',
+      },
+    });
+    expect(parseDeepLinkAction('?tab=dashboard')).toBeNull();
   });
 });

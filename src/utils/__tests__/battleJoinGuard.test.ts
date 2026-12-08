@@ -1,10 +1,13 @@
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import {
   JOINED_BATTLE_ROOMS_STORAGE_KEY,
+  canRejoinBattleRoomInStorage,
   clearBattleRoomJoinInStorage,
   getDuplicateJoinAlertMessage,
   getJoinedBattleRoomsFromStorage,
+  hasAnsweredFirstQuestionInBattleRoom,
   hasJoinedBattleRoomInStorage,
+  markBattleRoomFirstQuestionAnsweredInStorage,
   markBattleRoomJoinedInStorage,
   normalizeBattleRoomCode,
 } from '../battleJoinGuard.ts';
@@ -103,6 +106,9 @@ describe('battleJoinGuard (anti-duplicate classroom & team room join)', () => {
     expect(getDuplicateJoinAlertMessage('TEAM-401', false)).toBe('คุณได้เข้าร่วมห้องนี้แล้ว');
     expect(getDuplicateJoinAlertMessage('849201', true)).toContain('คุณได้เข้าร่วมห้องนี้แล้ว');
     expect(getDuplicateJoinAlertMessage('849201', true)).toContain('849201');
+    expect(
+      getDuplicateJoinAlertMessage('849201', true, { afterFirstQuestion: true })
+    ).toContain('ทำแบบทดสอบข้อแรก');
   });
 
   it('recovers gracefully if localStorage contains corrupted JSON', () => {
@@ -133,5 +139,37 @@ describe('battleJoinGuard (anti-duplicate classroom & team room join)', () => {
     clearBattleRoomJoinInStorage('team');
     expect(getJoinedBattleRoomsFromStorage('team')).toHaveLength(0);
     expect(hasJoinedBattleRoomInStorage('coding', '849201')).toBe(true);
+  });
+
+  it('allows leaving and re-joining before Question 1, and permanently locks the room after Question 1 is answered', () => {
+    // Join Coding Battle room before answering Q1
+    const joinedCoding = markBattleRoomJoinedInStorage('coding', '556677', 'น้องมะลิ');
+    expect(joinedCoding?.hasAnsweredFirstQuestion).toBe(false);
+    expect(hasAnsweredFirstQuestionInBattleRoom('coding', '556677')).toBe(false);
+    expect(canRejoinBattleRoomInStorage('coding', '556677')).toEqual({
+      allowed: true,
+      hasAnsweredFirstQuestion: false,
+    });
+
+    // Leave before Q1 -> clears join record so student can re-enter cleanly
+    clearBattleRoomJoinInStorage('coding', '556677');
+    expect(hasJoinedBattleRoomInStorage('coding', '556677')).toBe(false);
+    expect(canRejoinBattleRoomInStorage('coding', '556677').allowed).toBe(true);
+
+    // Re-enter Coding Battle room, then answer Q1 -> permanently locked for re-join
+    markBattleRoomJoinedInStorage('coding', '556677', 'น้องมะลิ');
+    const answered = markBattleRoomFirstQuestionAnsweredInStorage('coding', '556677');
+    expect(answered?.hasAnsweredFirstQuestion).toBe(true);
+    expect(hasAnsweredFirstQuestionInBattleRoom('coding', '556677')).toBe(true);
+    expect(canRejoinBattleRoomInStorage('coding', '556677')).toEqual({
+      allowed: false,
+      hasAnsweredFirstQuestion: true,
+    });
+
+    // O-NET Battle room with the same PIN stays isolated and unstarted
+    markBattleRoomJoinedInStorage('onet', '556677', 'น้องมะลิ');
+    expect(canRejoinBattleRoomInStorage('onet', '556677').allowed).toBe(true);
+    markBattleRoomFirstQuestionAnsweredInStorage('onet', '556677');
+    expect(canRejoinBattleRoomInStorage('onet', '556677').allowed).toBe(false);
   });
 });

@@ -14,6 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { soundEffects } from '../utils/soundEffects.ts';
+import type { LiveBattlePointsState } from '../utils/battlePointsStore.ts';
 
 export type ExamBattleHubSection = 'practice' | 'battle';
 
@@ -21,6 +22,7 @@ export interface ExamAndBattleHubModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialSection?: ExamBattleHubSection;
+  battlePoints?: LiveBattlePointsState;
   onOpenExamArena?: () => void;
   onOpenFullMockOnet?: () => void;
   onOpenSmartExam?: () => void;
@@ -38,6 +40,7 @@ interface HubItem {
   meta: string;
   desc: string;
   cta: string;
+  battlePointsBadge?: string;
   icon: React.ComponentType<{ className?: string }>;
   accentClass: string;
   onLaunch?: () => void;
@@ -47,6 +50,7 @@ export const ExamAndBattleHubModal: React.FC<ExamAndBattleHubModalProps> = ({
   isOpen,
   onClose,
   initialSection = 'practice',
+  battlePoints,
   onOpenExamArena,
   onOpenFullMockOnet,
   onOpenSmartExam,
@@ -141,8 +145,11 @@ export const ExamAndBattleHubModal: React.FC<ExamAndBattleHubModalProps> = ({
       id: 'onet_battle',
       title: 'Live Classroom O-NET Battle',
       meta: '60 วินาที/ข้อ · Game PIN · 200 ข้อ',
-      desc: 'แข่งขันตอบข้อสอบ O-NET ป.6 เชิงสถานการณ์แบบเรียลไทม์ทั้งห้องเรียน พร้อมจัดอันดับคะแนนสด',
+      desc: 'แข่งขันตอบข้อสอบ O-NET ป.6 เชิงสถานการณ์แบบเรียลไทม์ทั้งห้องเรียน พร้อมจัดอันดับคะแนนสด (แต้มแยกอิสระ)',
       cta: 'เปิดสนาม O-NET Battle',
+      battlePointsBadge: battlePoints
+        ? `${battlePoints.onetBattlePoints.toLocaleString()} Battle XP (แยกอิสระ)`
+        : undefined,
       icon: Trophy,
       accentClass: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
       onLaunch: onOpenOnetBattle,
@@ -151,8 +158,11 @@ export const ExamAndBattleHubModal: React.FC<ExamAndBattleHubModalProps> = ({
       id: 'coding_battle',
       title: 'Live Classroom Coding Battle',
       meta: '60 วินาที/ข้อ · Game PIN · 144 ข้อ',
-      desc: 'ประลองไหวพริบด้านอัลกอริทึม Scratch, Micro:bit และความปลอดภัยดิจิทัลพร้อมกันทั้งชั้นเรียน',
+      desc: 'ประลองไหวพริบด้านอัลกอริทึม Scratch, Micro:bit และความปลอดภัยดิจิทัลพร้อมกันทั้งชั้นเรียน (แต้มแยกอิสระ)',
       cta: 'เปิดสนาม Coding Battle',
+      battlePointsBadge: battlePoints
+        ? `${battlePoints.codingBattlePoints.toLocaleString()} Battle XP (แยกอิสระ)`
+        : undefined,
       icon: Swords,
       accentClass: 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400',
       onLaunch: onOpenClassroomBattle,
@@ -296,6 +306,12 @@ export const ExamAndBattleHubModal: React.FC<ExamAndBattleHubModalProps> = ({
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                     {item.desc}
                   </p>
+                  {item.battlePointsBadge && (
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 font-mono">
+                      <Trophy className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      <span>{item.battlePointsBadge}</span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between text-xs font-bold text-indigo-600 dark:text-indigo-400">

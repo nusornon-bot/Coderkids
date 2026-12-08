@@ -5,19 +5,16 @@ import {
   Users,
   Play,
   RotateCcw,
-  Sparkles,
   Volume2,
   VolumeX,
   Clock,
   CheckCircle2,
   XCircle,
   HelpCircle,
-  Share2,
-  Award,
   Flame,
   QrCode,
   ArrowRight,
-  ShieldAlert,
+  AlertTriangle,
   Cloud,
   CloudOff,
   RefreshCw,
@@ -25,12 +22,24 @@ import {
 import confetti from 'canvas-confetti';
 import { soundEffects } from '../utils/soundEffects.ts';
 import { getThailandDateKey } from '../utils/antiCheatGuard.ts';
+import { QrCodeDisplay } from './QrCodeDisplay.tsx';
+import {
+  canRejoinBattleRoomInStorage,
+  clearBattleRoomJoinInStorage,
+  getDuplicateJoinAlertMessage,
+  markBattleRoomFirstQuestionAnsweredInStorage,
+  markBattleRoomJoinedInStorage,
+  normalizeBattleRoomCode,
+} from '../utils/battleJoinGuard.ts';
 import {
   isCloudFirestoreReadyForUser,
   createOrUpdateLiveRoomInFirestore,
   getLiveRoomFromFirestore,
+  hasParticipantJoinedLiveRoomInFirestore,
   joinOrUpdateLiveParticipantInFirestore,
-  listLiveParticipantsFromFirestore,
+  removeUnstartedLiveParticipantFromFirestore,
+  subscribeLiveParticipantsInFirestore,
+  subscribeLiveRoomInFirestore,
 } from '../services/firestoreService.ts';
 
 interface QuizQuestion {
@@ -40,7 +49,7 @@ interface QuizQuestion {
   correctIndex: number;
   explanation: string;
   timeLimit: number;
-  category: 'scratch' | 'microbit' | 'algorithm' | 'safety';
+  category: 'scratch' | 'microbit' | 'algorithm' | 'safety' | 'ai';
 }
 
 const BATTLE_QUESTIONS: QuizQuestion[] = [
@@ -118,6 +127,47 @@ const BATTLE_QUESTIONS: QuizQuestion[] = [
     timeLimit: 15,
     category: 'algorithm',
   },
+  {
+    id: 'q7',
+    question: 'ใน Scratch หากต้องการส่งสัญญาณให้ตัวละครอื่นเริ่มทำงานพร้อมกัน ควรใช้คำสั่งกลุ่มใด?',
+    options: ['broadcast [message]', 'change x by 10', 'next costume', 'set pen color'],
+    correctIndex: 0,
+    explanation: 'คำสั่ง broadcast ช่วยส่งข้อความระหว่างตัวละคร (Sprite) เพื่อประสานงานฉากและเหตุการณ์ได้แม่นยำ',
+    timeLimit: 15,
+    category: 'scratch',
+  },
+  {
+    id: 'q8',
+    question: 'หาก AI จำแนกภาพได้แม่นยำเฉพาะฉากหลังสีขาว แต่ทายผิดเมื่อฉากหลังเปลี่ยนไป แสดงว่าโมเดลมีปัญหาใด?',
+    options: ['Overfitting / Data Bias', 'Syntax Error', 'Bandwidth Low', 'Hardware Fault'],
+    correctIndex: 0,
+    explanation: 'โมเดลจำผิดจากข้อมูลฝึกที่ไม่หลากหลาย เรียกว่า Data Bias หรือ Overfitting ควรเก็บภาพตัวอย่างหลายมุมและหลายพื้นหลัง',
+    timeLimit: 18,
+    category: 'ai',
+  },
+  {
+    id: 'q9',
+    question: 'รหัสเลขฐานสอง "01001" แปลงเป็นเลขฐานสิบได้ค่าเท่าใด?',
+    options: ['5', '7', '9', '11'],
+    correctIndex: 2,
+    explanation: '01001 มีเลข 1 ในตำแหน่งค่า 8 และค่า 1 รวมกันเป็น 8 + 1 = 9',
+    timeLimit: 18,
+    category: 'algorithm',
+  },
+  {
+    id: 'q10',
+    question: 'เว็บไซต์ธนาคารจริงของประเทศไทยควรใช้โดเมนแบบใดเพื่อความปลอดภัย?',
+    options: [
+      'http://promo-bank-free.xyz',
+      'https:// ลงท้ายด้วยชื่อธนาคารทางการ เช่น .co.th',
+      'ลิงก์ย่อสั้นๆ ที่ส่งต่อในแชทไม่รู้จัก',
+      'เว็บที่ขอรหัส OTP และรหัสผ่านเต็มหน้าจอทันที',
+    ],
+    correctIndex: 1,
+    explanation: 'ต้องสังเกตโปรโตคอล HTTPS และชื่อโดเมนทางการของหน่วยงานเสมอ ไม่กรอกรหัสผ่านจากลิงก์แปลกปลอม',
+    timeLimit: 15,
+    category: 'safety',
+  },
 ];
 
 interface Player {
@@ -151,6 +201,7 @@ interface LiveQuizBattleModalProps {
   currentStudentName: string;
   onRewardPoints?: (pts: number, reason: string, options?: any) => void;
   isTeacher?: boolean;
+  initialRoomPin?: string;
 }
 
 export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
@@ -159,22 +210,28 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
   currentStudentName,
   onRewardPoints,
   isTeacher = false,
+  initialRoomPin,
 }) => {
-  const [role, setRole] = useState<'player' | 'host'>('player');
-  const [roomPin, setRoomPin] = useState<string>('839201');
+  const [role, setRole] = useState<'player' | 'host'>(isTeacher ? 'host' : 'player');
+  const [roomPin, setRoomPin] = useState<string>(() =>
+    normalizeBattleRoomCode(initialRoomPin || '839201') || '839201'
+  );
   const [gameStage, setGameStage] = useState<'lobby' | 'question' | 'reveal' | 'podium'>('lobby');
   const [currentQIndex, setCurrentQIndex] = useState<number>(0);
   const [timeLeft, setTimeLeft] = useState<number>(15);
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
   const [myScore, setMyScore] = useState<number>(0);
   const [myStreak, setMyStreak] = useState<number>(0);
+  const [hasAnsweredQ1, setHasAnsweredQ1] = useState<boolean>(false);
   const [players, setPlayers] = useState<Player[]>(INITIAL_BOT_PLAYERS);
   const [isAnswerLocked, setIsAnswerLocked] = useState<boolean>(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
-  const [joinPinInput, setJoinPinInput] = useState<string>('');
+  const [joinPinInput, setJoinPinInput] = useState<string>(initialRoomPin ? normalizeBattleRoomCode(initialRoomPin) : '');
   const [isCloudRoomActive, setIsCloudRoomActive] = useState<boolean>(false);
   const [cloudNotice, setCloudNotice] = useState<string | null>(null);
   const [isSyncingRoom, setIsSyncingRoom] = useState<boolean>(false);
+  const [showQrModal, setShowQrModal] = useState<boolean>(false);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState<boolean>(false);
 
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -184,55 +241,54 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
     }
   }, [isTeacher, role]);
 
-  const currentQ = BATTLE_QUESTIONS[currentQIndex];
+  const currentQ = BATTLE_QUESTIONS[currentQIndex] || BATTLE_QUESTIONS[0];
 
-  const syncCloudParticipants = async (code: string) => {
-    if (!isCloudFirestoreReadyForUser()) return;
-    try {
-      const remoteList = await listLiveParticipantsFromFirestore(code);
-      if (remoteList.length > 0) {
-        setPlayers((prev) => {
-          const botKeep = prev.filter((p) => p.id.startsWith('p'));
-          const remotePlayers: Player[] = remoteList.map((r) => ({
-            id: `cloud_${r.userId}`,
-            name: r.displayName,
-            avatar: r.avatar || '🌟',
-            score: r.score,
-            streak: r.streak,
-            lastAnswerIndex: r.lastAnswerIndex >= 0 ? r.lastAnswerIndex : null,
-            lastAnswerTime: 0,
-          }));
-          return [...remotePlayers, ...botKeep.slice(0, Math.max(0, 4 - remotePlayers.length))];
-        });
-      }
-    } catch {
-      // Keep local standings if offline
+  // Auto-join when opened via deep link ?joinLiveQuiz=PIN
+  useEffect(() => {
+    if (isOpen && initialRoomPin && !isTeacher) {
+      setJoinPinInput(normalizeBattleRoomCode(initialRoomPin));
     }
-  };
+  }, [isOpen, initialRoomPin, isTeacher]);
 
-  // Poll Cloud Room state & participants every 4s when connected to a live Cloud room
+  // Real-time Firestore onSnapshot subscription for Live Quiz Room + Participants (replaces 4s polling)
   useEffect(() => {
     if (!isOpen || !isCloudRoomActive || !isCloudFirestoreReadyForUser()) return;
-    const poll = setInterval(async () => {
-      try {
-        if (role === 'player') {
-          const room = await getLiveRoomFromFirestore(roomPin);
-          if (room) {
-            if (room.stage !== gameStage) setGameStage(room.stage);
-            if (room.currentQuestionIndex !== currentQIndex && room.currentQuestionIndex < BATTLE_QUESTIONS.length) {
-              setCurrentQIndex(room.currentQuestionIndex);
-              setTimeLeft(BATTLE_QUESTIONS[room.currentQuestionIndex].timeLimit);
-              setSelectedAnswer(null);
-              setIsAnswerLocked(false);
-            }
-          }
+
+    const unsubRoom = subscribeLiveRoomInFirestore(roomPin, (room) => {
+      if (!room) return;
+      if (role === 'player') {
+        if (room.stage !== gameStage) setGameStage(room.stage);
+        if (
+          room.currentQuestionIndex !== currentQIndex &&
+          room.currentQuestionIndex >= 0 &&
+          room.currentQuestionIndex < BATTLE_QUESTIONS.length
+        ) {
+          setCurrentQIndex(room.currentQuestionIndex);
+          setTimeLeft(BATTLE_QUESTIONS[room.currentQuestionIndex].timeLimit);
+          setSelectedAnswer(null);
+          setIsAnswerLocked(false);
         }
-        await syncCloudParticipants(roomPin);
-      } catch {
-        // Ignore transient poll errors
       }
-    }, 4000);
-    return () => clearInterval(poll);
+    });
+
+    const unsubParticipants = subscribeLiveParticipantsInFirestore(roomPin, (remoteList) => {
+      // Only show real cloud participants (no fake bots mixed into live cloud rooms!)
+      const mapped: Player[] = remoteList.map((r) => ({
+        id: `cloud_${r.userId}`,
+        name: r.displayName,
+        avatar: r.avatar || '🌟',
+        score: r.score,
+        streak: r.streak,
+        lastAnswerIndex: r.lastAnswerIndex >= 0 ? r.lastAnswerIndex : null,
+        lastAnswerTime: 0,
+      }));
+      setPlayers(mapped);
+    });
+
+    return () => {
+      unsubRoom();
+      unsubParticipants();
+    };
   }, [isOpen, isCloudRoomActive, role, roomPin, gameStage, currentQIndex]);
 
   const handleCreateCloudRoom = async () => {
@@ -240,8 +296,11 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
     const newCode = `CK${Math.floor(1000 + Math.random() * 9000)}`;
     setRoomPin(newCode);
     setRole('host');
+    setPlayers([]);
+    setShowQrModal(true);
     if (!isCloudFirestoreReadyForUser()) {
       setIsCloudRoomActive(false);
+      setPlayers(INITIAL_BOT_PLAYERS);
       setCloudNotice(`สร้างห้องจำลอง PIN: ${newCode} แล้ว (เข้าสู่ระบบด้วยอีเมลที่ยืนยันแล้วเพื่อเปิดห้อง Cloud จริงข้ามเครื่อง)`);
       return;
     }
@@ -257,12 +316,13 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
       setIsCloudRoomActive(ok);
       setCloudNotice(
         ok
-          ? `เปิดห้องเรียนสด Cloud Room รหัส ${newCode} สำเร็จ! นักเรียนสามารถพิมพ์รหัสนี้เพื่อเข้าร่วมได้ทันที`
+          ? `เปิดห้องเรียนสด Cloud Room รหัส ${newCode} สำเร็จ! นักเรียนสามารถสแกน QR หรือกรอกรหัสนี้ได้ทันที`
           : `สร้างรหัสห้อง ${newCode} สำเร็จ (โหมดออฟไลน์)`
       );
       if (soundEnabled) soundEffects.play('correct');
     } catch {
       setIsCloudRoomActive(false);
+      setPlayers(INITIAL_BOT_PLAYERS);
       setCloudNotice(`เปิดห้องแบบออฟไลน์ PIN: ${newCode}`);
     } finally {
       setIsSyncingRoom(false);
@@ -270,26 +330,48 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
   };
 
   const handleJoinCloudRoom = async () => {
-    const clean = joinPinInput.trim().toUpperCase();
+    const clean = normalizeBattleRoomCode(joinPinInput);
     if (clean.length < 4) {
       setCloudNotice('กรุณากรอกรหัสห้องอย่างน้อย 4 ตัวอักษร (เช่น CK1234)');
       return;
     }
+
+    // Q1 Re-Join Guard check
+    const guardStatus = canRejoinBattleRoomInStorage('liveQuiz', clean);
+    if (!guardStatus.allowed) {
+      if (soundEnabled) soundEffects.play('error');
+      setCloudNotice(getDuplicateJoinAlertMessage(clean, true, { afterFirstQuestion: true }));
+      return;
+    }
+
     setRoomPin(clean);
     if (!isCloudFirestoreReadyForUser()) {
+      markBattleRoomJoinedInStorage('liveQuiz', clean, currentStudentName);
       setIsCloudRoomActive(false);
       setCloudNotice(`เข้าร่วมห้องจำลอง ${clean} เรียบร้อย! (เข้าสู่ระบบที่ยืนยันอีเมลเพื่อซิงค์คะแนนสดข้ามเครื่อง)`);
       return;
     }
+
     setIsSyncingRoom(true);
     try {
+      const alreadyAnsweredInCloud = await hasParticipantJoinedLiveRoomInFirestore(clean);
+      if (alreadyAnsweredInCloud) {
+        markBattleRoomFirstQuestionAnsweredInStorage('liveQuiz', clean);
+        if (soundEnabled) soundEffects.play('error');
+        setCloudNotice(getDuplicateJoinAlertMessage(clean, true, { afterFirstQuestion: true }));
+        return;
+      }
+
       const room = await getLiveRoomFromFirestore(clean);
       if (!room) {
         setCloudNotice(`ไม่พบห้องรหัส ${clean} ใน Cloud — กำลังเล่นในโหมดฝึกซ้อมเดี่ยวแทน`);
         setIsCloudRoomActive(false);
+        setPlayers(INITIAL_BOT_PLAYERS);
       } else {
         setMyScore(0);
         setMyStreak(0);
+        setHasAnsweredQ1(false);
+        markBattleRoomJoinedInStorage('liveQuiz', clean, currentStudentName);
         await joinOrUpdateLiveParticipantInFirestore({
           roomCode: clean,
           displayName: currentStudentName || 'ผู้เรียน Coder Kids',
@@ -297,12 +379,13 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
           score: 0,
           streak: 0,
           lastAnswerIndex: -1,
+          hasAnsweredFirstQuestion: false,
         });
         setIsCloudRoomActive(true);
+        setPlayers([]);
         setGameStage(room.stage);
         setCurrentQIndex(Math.min(room.currentQuestionIndex, BATTLE_QUESTIONS.length - 1));
         setCloudNotice(`เชื่อมต่อห้องเรียนสด "${room.title}" (โดย ${room.hostName}) สำเร็จ!`);
-        await syncCloudParticipants(clean);
         if (soundEnabled) soundEffects.play('correct');
       }
     } catch {
@@ -339,28 +422,29 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
     };
   }, [isOpen, gameStage, currentQIndex, soundEnabled]);
 
-  // Handle countdown finished or all players answered
   const handleTimeUp = () => {
     setIsAnswerLocked(true);
     setGameStage('reveal');
 
-    // Simulate bot answers
-    setPlayers((prev) =>
-      prev.map((p) => {
-        const isCorrect = Math.random() > 0.35; // 65% correct rate
-        const chosen = isCorrect
-          ? currentQ.correctIndex
-          : (currentQ.correctIndex + 1 + Math.floor(Math.random() * 3)) % 4;
-        const speedBonus = Math.floor(Math.random() * 300);
-        const pts = isCorrect ? 700 + speedBonus : 0;
-        return {
-          ...p,
-          score: p.score + pts,
-          streak: isCorrect ? p.streak + 1 : 0,
-          lastAnswerIndex: chosen,
-        };
-      })
-    );
+    // Only simulate bots when running offline solo practice (never pollute live Cloud classrooms)
+    if (!isCloudRoomActive) {
+      setPlayers((prev) =>
+        prev.map((p) => {
+          const isCorrect = Math.random() > 0.35;
+          const chosen = isCorrect
+            ? currentQ.correctIndex
+            : (currentQ.correctIndex + 1 + Math.floor(Math.random() * 3)) % 4;
+          const speedBonus = Math.floor(Math.random() * 300);
+          const pts = isCorrect ? 700 + speedBonus : 0;
+          return {
+            ...p,
+            score: p.score + pts,
+            streak: isCorrect ? p.streak + 1 : 0,
+            lastAnswerIndex: chosen,
+          };
+        })
+      );
+    }
 
     if (selectedAnswer === currentQ.correctIndex) {
       if (soundEnabled) soundEffects.play('correct');
@@ -384,6 +468,12 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
     setMyScore(nextScore);
     setMyStreak(nextStreak);
 
+    // Once Question 1 is answered, lock out re-joining this room PIN
+    if (!hasAnsweredQ1) {
+      setHasAnsweredQ1(true);
+      markBattleRoomFirstQuestionAnsweredInStorage('liveQuiz', roomPin);
+    }
+
     if (isCloudRoomActive && isCloudFirestoreReadyForUser()) {
       void joinOrUpdateLiveParticipantInFirestore({
         roomCode: roomPin,
@@ -392,6 +482,7 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
         score: nextScore,
         streak: nextStreak,
         lastAnswerIndex: index,
+        hasAnsweredFirstQuestion: true,
       }).catch(() => {});
     }
   };
@@ -404,7 +495,9 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
     setIsAnswerLocked(false);
     setMyScore(0);
     setMyStreak(0);
-    setPlayers(INITIAL_BOT_PLAYERS.map((p) => ({ ...p, score: 0, streak: 0 })));
+    if (!isCloudRoomActive) {
+      setPlayers(INITIAL_BOT_PLAYERS.map((p) => ({ ...p, score: 0, streak: 0 })));
+    }
     if (soundEnabled) soundEffects.play('click');
 
     if (isCloudRoomActive && role === 'host' && isCloudFirestoreReadyForUser()) {
@@ -438,12 +531,13 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
         }).catch(() => {});
       }
     } else {
-      // Podium stage
       setGameStage('podium');
       if (soundEnabled) soundEffects.play('victory');
       confetti({ particleCount: 100, spread: 80, origin: { y: 0.6 } });
       if (onRewardPoints && myScore > 0) {
-        onRewardPoints(25, 'ชัยชนะในสมรภูมิสด Live Quiz Battle', {
+        onRewardPoints(25, 'รางวัลจบเกม Live Quiz Battle', {
+          mode: 'quick',
+          roomCode: roomPin,
           uniqueKey: `live_quiz_battle_${getThailandDateKey()}_${roomPin}`,
         });
       }
@@ -469,20 +563,53 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
     if (soundEnabled) soundEffects.play('click');
   };
 
+  const handleRequestClose = () => {
+    // Require warning confirmation whenever student is in active live quiz room before podium
+    if (role === 'player' && isCloudRoomActive && gameStage !== 'podium') {
+      setShowLeaveConfirm(true);
+      return;
+    }
+    onClose();
+  };
+
+  const handleConfirmLeaveRoom = async () => {
+    if (!hasAnsweredQ1 && selectedAnswer === null) {
+      clearBattleRoomJoinInStorage('liveQuiz', roomPin);
+      if (isCloudRoomActive && isCloudFirestoreReadyForUser()) {
+        await removeUnstartedLiveParticipantFromFirestore(roomPin);
+      }
+    } else {
+      markBattleRoomFirstQuestionAnsweredInStorage('liveQuiz', roomPin);
+    }
+    setShowLeaveConfirm(false);
+    onClose();
+  };
+
   if (!isOpen) return null;
 
-  // Compute standings for podium / leaderboard
-  const allLeaderboard = [
-    {
-      id: 'me',
-      name: currentStudentName || 'คุณ (นักเรียน)',
-      avatar: '🌟',
-      score: myScore,
-      streak: myStreak,
-      isMe: true,
-    },
-    ...players,
-  ].sort((a, b) => b.score - a.score);
+  const myParticipantRow: Player = {
+    id: 'me',
+    name: currentStudentName || 'คุณ (นักเรียน)',
+    avatar: '🌟',
+    score: myScore,
+    streak: myStreak,
+    lastAnswerIndex: selectedAnswer,
+    lastAnswerTime: 0,
+    isMe: true,
+  };
+
+  const dedupedRemotePlayers = players.filter(
+    (p) => p.name.trim().toLowerCase() !== (currentStudentName || '').trim().toLowerCase()
+  );
+
+  const allLeaderboard = (role === 'host' && isCloudRoomActive ? players : [myParticipantRow, ...dedupedRemotePlayers]).sort(
+    (a, b) => b.score - a.score
+  );
+
+  const shareUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}?joinLiveQuiz=${encodeURIComponent(roomPin)}`
+      : roomPin;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn">
@@ -499,16 +626,26 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
                   Live Quiz Battle ⚡
                 </h2>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                  ห้องสด Kahoot-Style
+                  Battle XP Pool
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                ประลองความรู้วิทยาการคำนวณแบบสดในชั้นเรียน พร้อมบอร์ดผู้นำแบบเรียลไทม์
+                ซิงก์เรียลไทม์ผ่าน Firestore • สะสมแต้มในคลังสมรภูมิแยกจาก XP บทเรียนหลัก
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowQrModal((prev) => !prev)}
+              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-indigo-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              title="แสดง QR Code ห้องประลอง"
+            >
+              <QrCode className="w-4 h-4" />
+              <span className="hidden sm:inline">QR ห้อง</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setSoundEnabled(!soundEnabled)}
@@ -520,7 +657,7 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleRequestClose}
               className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
@@ -536,7 +673,7 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
               <button
                 type="button"
                 onClick={() => setRole('player')}
-                className={`px-3 py-1 rounded-md font-bold transition-all ${
+                className={`px-3 py-1 rounded-md font-bold transition-all cursor-pointer ${
                   role === 'player' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -546,7 +683,7 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setRole('host')}
-                  className={`px-3 py-1 rounded-md font-bold transition-all ${
+                  className={`px-3 py-1 rounded-md font-bold transition-all cursor-pointer ${
                     role === 'host' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -561,17 +698,35 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
               <span className="text-slate-400">รหัส PIN:</span>
               <span className="font-mono font-black text-amber-400 tracking-wider text-sm">{roomPin}</span>
             </div>
-            {role === 'host' && (
-              <span className="text-slate-400 hidden sm:inline">นักเรียนเข้าร่วมแล้ว 5 คน</span>
+            {isCloudRoomActive && (
+              <span className="text-emerald-400 font-bold hidden sm:inline">
+                ผู้เล่นจริงในห้อง {players.length} คน
+              </span>
             )}
           </div>
         </div>
+
+        {/* Optional Scannable Room QR Drawer */}
+        {showQrModal && (
+          <div className="mx-5 mt-4 p-4 rounded-2xl bg-slate-950 border border-indigo-500/40 flex flex-col sm:flex-row items-center gap-4">
+            <QrCodeDisplay value={shareUrl} size={136} />
+            <div className="space-y-1.5 text-center sm:text-left">
+              <div className="text-sm font-black text-white">สแกน QR Code เพื่อเข้าห้องประลอง {roomPin}</div>
+              <p className="text-xs text-slate-400">
+                นักเรียนสแกนด้วยกล้องมือถือหรือสแกนเนอร์ในหน้า QR Pass เพื่อเปิดเข้าห้องรหัส {roomPin} ได้ทันที
+              </p>
+              <div className="text-[11px] font-mono text-indigo-300 break-all bg-slate-900 px-2.5 py-1.5 rounded-lg border border-slate-800">
+                {shareUrl}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Main Game Container */}
         <div className="p-4 sm:p-6 flex-1">
           {/* LOBBY STAGE */}
           {gameStage === 'lobby' && (
-            <div className="py-6 sm:py-10 max-w-xl mx-auto text-center space-y-6">
+            <div className="py-6 sm:py-8 max-w-xl mx-auto text-center space-y-6">
               <div className="w-20 h-20 mx-auto rounded-3xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center shadow-xl">
                 <Users className="w-10 h-10 text-white" />
               </div>
@@ -579,7 +734,7 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
               <div>
                 <h3 className="text-2xl font-black text-white">ห้องประลองสดพร้อมแล้ว!</h3>
                 <p className="text-sm text-slate-400 mt-1">
-                  ใช้รหัส 6 หลักนี้เพื่อเข้าร่วมจากอุปกรณ์มือถือ หรือกดปุ่มเริ่มประลองได้ทันที
+                  ใช้รหัสห้องนี้เข้าร่วมพร้อมกันทั้งชั้นเรียน (ครบ {BATTLE_QUESTIONS.length} คำถาม)
                 </p>
               </div>
 
@@ -598,11 +753,11 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
                     >
                       {isCloudRoomActive ? (
                         <>
-                          <Cloud className="w-3 h-3" /> Cloud Room สด
+                          <Cloud className="w-3 h-3" /> Real-Time Cloud Live
                         </>
                       ) : (
                         <>
-                          <CloudOff className="w-3 h-3" /> โหมดฝึกซ้อม / ออฟไลน์
+                          <CloudOff className="w-3 h-3" /> โหมดฝึกซ้อมเดี่ยว
                         </>
                       )}
                     </span>
@@ -619,10 +774,10 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
                       type="button"
                       disabled={isSyncingRoom}
                       onClick={() => void handleCreateCloudRoom()}
-                      className="w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${isSyncingRoom ? 'animate-spin' : ''}`} />
-                      <span>สร้างรหัสห้องเรียนสดใหม่ (Cloud Room)</span>
+                      <span>เปิดห้องเรียนสดใหม่ + สร้าง QR (Cloud Room)</span>
                     </button>
                   ) : (
                     <div className="flex items-center gap-2">
@@ -650,24 +805,21 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
                       {cloudNotice}
                     </p>
                   )}
-
-                  <div className="flex items-center justify-center gap-2 text-xs text-slate-400">
-                    <QrCode className="w-4 h-4 text-indigo-400" />
-                    <span>ครูเปิดห้องสดแล้วแชร์รหัส PIN ให้นักเรียนทั้งห้องเข้าพร้อมกันได้</span>
-                  </div>
                 </div>
               </div>
 
               {/* Joined Players */}
               <div className="space-y-2">
                 <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  ผู้เล่นในห้องล็อบบี้ ({players.length + 1} คน)
+                  ผู้เล่นในห้องล็อบบี้ ({isCloudRoomActive ? players.length : players.length + 1} คน)
                 </div>
                 <div className="flex flex-wrap justify-center gap-2">
-                  <span className="px-3 py-1.5 rounded-xl bg-indigo-500/20 border border-indigo-500/40 text-indigo-300 font-bold text-xs flex items-center gap-1.5">
-                    <span>🌟</span>
-                    <span>{currentStudentName || 'คุณ (นักเรียน)'}</span>
-                  </span>
+                  {role === 'player' && (
+                    <span className="px-3 py-1.5 rounded-xl bg-indigo-500/20 border border-indigo-500/40 text-indigo-300 font-bold text-xs flex items-center gap-1.5">
+                      <span>🌟</span>
+                      <span>{currentStudentName || 'คุณ (นักเรียน)'}</span>
+                    </span>
+                  )}
                   {players.map((p) => (
                     <span
                       key={p.id}
@@ -693,10 +845,9 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
             </div>
           )}
 
-          {/* QUESTION STAGE */}
+          {/* QUESTION & REVEAL STAGE */}
           {(gameStage === 'question' || gameStage === 'reveal') && (
             <div className="space-y-5">
-              {/* Top Progress bar */}
               <div className="flex items-center justify-between gap-4 text-xs font-bold text-slate-400">
                 <div className="flex items-center gap-2">
                   <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-white">
@@ -718,7 +869,6 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
                 </div>
               </div>
 
-              {/* Timer Bar */}
               <div className="relative w-full h-3 rounded-full bg-slate-800 overflow-hidden">
                 <div
                   className={`h-full transition-all duration-1000 ${
@@ -728,7 +878,6 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
                 />
               </div>
 
-              {/* Question Text Box */}
               <div className="p-6 sm:p-8 rounded-3xl bg-slate-950/80 border border-slate-800 text-center space-y-2 shadow-inner">
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-300 text-xs font-bold border border-indigo-500/30">
                   <Clock className="w-3.5 h-3.5" />
@@ -739,7 +888,6 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
                 </h3>
               </div>
 
-              {/* 4 Colored Answer Buttons (Kahoot-Style) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                 {currentQ.options.map((option, idx) => {
                   const color = ANSWER_COLORS[idx];
@@ -794,7 +942,6 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
                 })}
               </div>
 
-              {/* Reveal Explanation & Next Button */}
               {gameStage === 'reveal' && (
                 <div className="p-5 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3 animate-fadeIn">
                   <div className="flex items-start gap-3">
@@ -824,16 +971,18 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={handleNextQuestion}
-                      className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs sm:text-sm transition-all shadow-md active:scale-95 cursor-pointer flex items-center gap-2"
-                    >
-                      <span>
-                        {currentQIndex + 1 < BATTLE_QUESTIONS.length ? 'ข้อต่อไป' : 'ดูผลคะแนนโพเดียม 🏆'}
-                      </span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
+                    {(role === 'host' || !isCloudRoomActive) && (
+                      <button
+                        type="button"
+                        onClick={handleNextQuestion}
+                        className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs sm:text-sm transition-all shadow-md active:scale-95 cursor-pointer flex items-center gap-2"
+                      >
+                        <span>
+                          {currentQIndex + 1 < BATTLE_QUESTIONS.length ? 'ข้อต่อไป' : 'ดูผลคะแนนโพเดียม 🏆'}
+                        </span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -850,13 +999,11 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
                   <span>🎉</span>
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-400 mt-1">
-                  การประลองความรู้วิทยาการคำนวณจบลงแล้ว ยินดีกับผู้ทำคะแนนสูงสุด
+                  รางวัล Battle XP (+25 แต้มสมรภูมิ) จะถูกบันทึกแยกไว้ในคลังแต้มสมรภูมิของคุณ
                 </p>
               </div>
 
-              {/* 3-Step Podium */}
               <div className="grid grid-cols-3 gap-2 sm:gap-4 items-end pt-8 pb-4">
-                {/* 2nd place */}
                 {allLeaderboard[1] && (
                   <div className="space-y-2">
                     <div className="text-2xl sm:text-3xl">{allLeaderboard[1].avatar}</div>
@@ -873,7 +1020,6 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
                   </div>
                 )}
 
-                {/* 1st place */}
                 {allLeaderboard[0] && (
                   <div className="space-y-2">
                     <div className="text-3xl sm:text-4xl animate-bounce">{allLeaderboard[0].avatar}</div>
@@ -890,7 +1036,6 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
                   </div>
                 )}
 
-                {/* 3rd place */}
                 {allLeaderboard[2] && (
                   <div className="space-y-2">
                     <div className="text-2xl sm:text-3xl">{allLeaderboard[2].avatar}</div>
@@ -908,7 +1053,6 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
                 )}
               </div>
 
-              {/* Full Ranks */}
               <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 text-left space-y-2">
                 <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
                   ตารางคะแนนรวมทั้งหมด
@@ -962,6 +1106,44 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
           )}
         </div>
       </div>
+
+      {/* Leave Room Warning Confirmation Modal */}
+      {showLeaveConfirm && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-amber-500/40 p-6 space-y-4 shadow-2xl text-white">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-base font-black">ยืนยันการออกจากห้องประลอง?</h3>
+                <p className="text-xs text-slate-400">รหัสห้อง {roomPin}</p>
+              </div>
+            </div>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              {!hasAnsweredQ1 && selectedAnswer === null
+                ? 'คุณยังไม่ได้ตอบคำถามข้อแรก หากออกจากห้องตอนนี้ คุณยังสามารถกลับมาเข้าห้องเดิมใหม่อีกครั้งได้ครับ'
+                : 'คำเตือน: คุณได้ตอบคำถามข้อแรกไปแล้ว หากออกจากห้องตอนนี้ จะไม่สามารถกลับเข้าห้องรหัสเดิมซ้ำได้อีก เพื่อความยุติธรรมในการแข่งขัน'}
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowLeaveConfirm(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+              >
+                อยู่แข่งต่อ
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmLeaveRoom()}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer"
+              >
+                ยืนยันออกจากห้อง
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

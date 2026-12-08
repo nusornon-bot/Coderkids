@@ -11,17 +11,20 @@ import {
   RefreshCw,
   Save,
   ExternalLink,
+  Sparkles,
 } from 'lucide-react';
 import { UserProfile } from '../types/index.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
 import {
   PorPor5StudentRecord,
   PORPOR5_SYNC_EVENT,
+  computeAutoScoresFromTelemetry,
   getImmediatePorPor5Roster,
   syncPorPor5RosterWithCloud,
   recalculateFromModuleScores,
   savePorPor5Records,
 } from '../utils/porPor5SyncStore.ts';
+import { loadExamHistory } from '../utils/examHistoryStore.ts';
 
 interface TeacherAssessmentReportModalProps {
   isOpen: boolean;
@@ -186,6 +189,26 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
     await handleCloudSync(true);
     setSavedSuccess(true);
     setTimeout(() => setSavedSuccess(false), 3000);
+  };
+
+  const handleAutoComputeFromTelemetry = () => {
+    const examHistory = loadExamHistory();
+    setStudents((prev) => {
+      const updated = prev.map((s) =>
+        computeAutoScoresFromTelemetry({
+          baseRecord: s,
+          points: s.isCurrentActiveUser ? (currentPoints ?? s.points) : s.points,
+          moduleProgress: s.isCurrentActiveUser ? moduleProgress : undefined,
+          examHistory: s.isCurrentActiveUser ? examHistory : undefined,
+        })
+      );
+      savePorPor5Records(updated);
+      return updated;
+    });
+    soundEffects.play('correct');
+    setSyncMessage(
+      `คำนวณคะแนน ปพ.5 อัตโนมัติจากโมดูลที่ผ่าน, XP และประวัติการสอบจริง (${examHistory.length} ครั้ง) แล้ว`
+    );
   };
 
   // Export CSV function
@@ -356,6 +379,14 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
 
           {/* Sync / Export / Print Actions */}
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleAutoComputeFromTelemetry}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 text-xs font-bold transition-all cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+              <span>คำนวณ ปพ.5 อัตโนมัติจากผลงานจริง</span>
+            </button>
             <button
               type="button"
               onClick={() => void handleCloudSync(false)}

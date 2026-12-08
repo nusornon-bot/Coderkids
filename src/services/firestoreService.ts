@@ -666,6 +666,7 @@ export interface LiveQuizParticipantRecord {
   score: number;
   streak: number;
   lastAnswerIndex: number;
+  hasAnsweredFirstQuestion?: boolean;
   updatedAtMs?: number;
 }
 
@@ -1011,6 +1012,7 @@ export async function resetLiveRoomScoresInFirestore(
           score: 0,
           streak: 0,
           lastAnswerIndex: -1,
+          hasAnsweredFirstQuestion: false,
           updatedAt: serverTimestamp(),
         })
       )
@@ -1131,6 +1133,14 @@ export async function closeLiveRoomAndClearParticipantsInFirestore(
   }
 }
 
+function hasParticipantAnsweredFirstQuestionData(data: Record<string, unknown> | undefined): boolean {
+  if (!data) return false;
+  if (data.hasAnsweredFirstQuestion === true) return true;
+  if (typeof data.lastAnswerIndex === 'number' && data.lastAnswerIndex >= 0) return true;
+  if (typeof data.score === 'number' && data.score > 0) return true;
+  return false;
+}
+
 export async function hasParticipantJoinedLiveRoomInFirestore(
   roomCode: string
 ): Promise<boolean> {
@@ -1148,7 +1158,36 @@ export async function hasParticipantJoinedLiveRoomInFirestore(
     } catch {
       snap = await getDoc(ref);
     }
-    return snap.exists();
+    if (!snap.exists()) return false;
+    return hasParticipantAnsweredFirstQuestionData(snap.data() as Record<string, unknown>);
+  } catch {
+    return false;
+  }
+}
+
+export async function removeUnstartedLiveParticipantFromFirestore(
+  roomCode: string
+): Promise<boolean> {
+  const cleanCode = clampStr(roomCode, 12, '').toUpperCase();
+  if (!/^[a-zA-Z0-9_-]{4,12}$/.test(cleanCode)) {
+    return false;
+  }
+
+  const participantId = getLiveParticipantId();
+  try {
+    const ref = doc(db, 'liveRooms', cleanCode, 'participants', participantId);
+    let snap;
+    try {
+      snap = await getDocFromServer(ref);
+    } catch {
+      snap = await getDoc(ref);
+    }
+    if (!snap.exists()) return true;
+    if (hasParticipantAnsweredFirstQuestionData(snap.data() as Record<string, unknown>)) {
+      return false;
+    }
+    await deleteDoc(ref);
+    return true;
   } catch {
     return false;
   }
@@ -1162,6 +1201,7 @@ export async function joinOrUpdateLiveParticipantInFirestore(
     score: number;
     streak: number;
     lastAnswerIndex: number;
+    hasAnsweredFirstQuestion?: boolean;
   },
   options?: {
     preventDuplicateCreate?: boolean;
@@ -1182,7 +1222,7 @@ export async function joinOrUpdateLiveParticipantInFirestore(
     } catch {
       snap = await getDoc(ref);
     }
-    const mutableFields = {
+    const mutableFields: Record<string, unknown> = {
       displayName: clampStr(params.displayName, 120, 'ผู้เรียน') || 'ผู้เรียน',
       avatar: clampStr(params.avatar, 16, '🐱') || '🐱',
       score: Math.max(0, Math.min(100000, Math.round(params.score || 0))),
@@ -1190,10 +1230,18 @@ export async function joinOrUpdateLiveParticipantInFirestore(
       lastAnswerIndex: Math.max(-1, Math.min(10, Math.round(params.lastAnswerIndex ?? -1))),
       updatedAt: serverTimestamp(),
     };
+    if (typeof params.hasAnsweredFirstQuestion === 'boolean') {
+      mutableFields.hasAnsweredFirstQuestion = params.hasAnsweredFirstQuestion;
+    }
 
     if (snap.exists()) {
-      if (options?.preventDuplicateCreate) {
+      const existingData = snap.data() as Record<string, unknown>;
+      const existingAnsweredQ1 = hasParticipantAnsweredFirstQuestionData(existingData);
+      if (options?.preventDuplicateCreate && existingAnsweredQ1) {
         return false;
+      }
+      if (existingAnsweredQ1 && mutableFields.hasAnsweredFirstQuestion === false) {
+        mutableFields.hasAnsweredFirstQuestion = true;
       }
       await updateDoc(ref, mutableFields);
     } else {
@@ -2778,6 +2826,729 @@ export async function listPublicLeaderboardFromFirestore(): Promise<LeaderboardE
   }
 }
 
+// ---------------------------------------------------------------------------
+// Isolated Battle XP Wallet Cloud Sync (/users/{uid}/battleStats/state)
+// ---------------------------------------------------------------------------
+export interface CloudUserBattleStats {
+  uid: string;
+  totalBattlePoints: number;
+  codingBattlePoints: number;
+  onetBattlePoints: number;
+  teamBattlePoints: number;
+  quickBattlePoints: number;
+  unlockedRewardIds: string[];
+  claimedActivities: string[];
+  recentLogs: string[];
+}
 
+export async function loadBattlePointsFromFirestore(): Promise<CloudUserBattleStats | null> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return null;
 
+  const path = `users/${user.uid}/battleStats/state`;
+  try {
+    const snap = await getDoc(doc(db, 'users', user.uid, 'battleStats', 'state'));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    return {
+      uid: String(d.uid || user.uid),
+      totalBattlePoints: Math.max(0, Math.round(Number(d.totalBattlePoints || 0))),
+      codingBattlePoints: Math.max(0, Math.round(Number(d.codingBattlePoints || 0))),
+      onetBattlePoints: Math.max(0, Math.round(Number(d.onetBattlePoints || 0))),
+      teamBattlePoints: Math.max(0, Math.round(Number(d.teamBattlePoints || 0))),
+      quickBattlePoints: Math.max(0, Math.round(Number(d.quickBattlePoints || 0))),
+      unlockedRewardIds: Array.isArray(d.unlockedRewardIds) ? d.unlockedRewardIds.map(String) : [],
+      claimedActivities: Array.isArray(d.claimedActivities) ? d.claimedActivities.map(String) : [],
+      recentLogs: Array.isArray(d.recentLogs) ? d.recentLogs.map(String) : [],
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
 
+export async function saveBattlePointsToFirestore(params: {
+  totalBattlePoints: number;
+  codingBattlePoints: number;
+  onetBattlePoints: number;
+  teamBattlePoints: number;
+  quickBattlePoints: number;
+  unlockedRewardIds: string[];
+  claimedActivities: string[];
+  recentLogs: string[];
+}): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
+
+  const path = `users/${user.uid}/battleStats/state`;
+  try {
+    const ref = doc(db, 'users', user.uid, 'battleStats', 'state');
+    const existingSnap = await getDoc(ref);
+    const safeTotal = Math.max(0, Math.min(1_000_000, Math.round(params.totalBattlePoints || 0)));
+    const prevTotal = existingSnap.exists() ? Number(existingSnap.data()?.totalBattlePoints || 0) : 0;
+    const boundedTotal = existingSnap.exists()
+      ? Math.min(safeTotal, prevTotal + 1500)
+      : Math.min(5000, safeTotal);
+
+    const payload: Record<string, unknown> = {
+      uid: user.uid,
+      totalBattlePoints: boundedTotal,
+      codingBattlePoints: Math.max(0, Math.min(1_000_000, Math.round(params.codingBattlePoints || 0))),
+      onetBattlePoints: Math.max(0, Math.min(1_000_000, Math.round(params.onetBattlePoints || 0))),
+      teamBattlePoints: Math.max(0, Math.min(1_000_000, Math.round(params.teamBattlePoints || 0))),
+      quickBattlePoints: Math.max(0, Math.min(1_000_000, Math.round(params.quickBattlePoints || 0))),
+      unlockedRewardIds: (params.unlockedRewardIds || []).map((x) => clampStr(x, 80, '')).filter(Boolean).slice(0, 100),
+      claimedActivities: (params.claimedActivities || []).map((x) => clampStr(x, 120, '')).filter(Boolean).slice(-500),
+      recentLogs: (params.recentLogs || []).map((x) => clampStr(x, 240, '')).filter(Boolean).slice(0, 50),
+      createdAt: existingSnap.exists() ? existingSnap.data()?.createdAt || serverTimestamp() : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(ref, payload, { merge: false });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Mock O-NET & Exam Arena Cloud History (/users/{uid}/examHistory/{attemptId})
+// ---------------------------------------------------------------------------
+export interface CloudExamHistoryAttempt {
+  id: string;
+  uid: string;
+  examMode: 'mock_onet' | 'exam_arena';
+  title: string;
+  score: number;
+  maxScore: number;
+  percent: number;
+  correctCount: number;
+  totalQuestions: number;
+  durationSeconds: number;
+  tabSwitchCount: number;
+  weakestIndicator: string;
+  indicatorSummary: string[];
+  notes?: string;
+  createdAtMs: number;
+}
+
+export async function saveExamAttemptToFirestore(params: {
+  attemptId?: string;
+  examMode: 'mock_onet' | 'exam_arena';
+  title: string;
+  score: number;
+  maxScore: number;
+  percent: number;
+  correctCount: number;
+  totalQuestions: number;
+  durationSeconds: number;
+  tabSwitchCount: number;
+  weakestIndicator: string;
+  indicatorSummary?: string[];
+  notes?: string;
+}): Promise<string | null> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return null;
+
+  const attemptId =
+    params.attemptId && /^[a-zA-Z0-9_-]{1,128}$/.test(params.attemptId)
+      ? params.attemptId
+      : `exam_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const path = `users/${user.uid}/examHistory/${attemptId}`;
+  try {
+    const payload: Record<string, unknown> = {
+      uid: user.uid,
+      examMode: params.examMode === 'exam_arena' ? 'exam_arena' : 'mock_onet',
+      title: clampStr(params.title, 140, 'แบบทดสอบ O-NET วิทยาการคำนวณ') || 'แบบทดสอบ O-NET วิทยาการคำนวณ',
+      score: Math.max(0, Math.min(200, Math.round(params.score || 0))),
+      maxScore: Math.max(1, Math.min(200, Math.round(params.maxScore || 100))),
+      percent: Math.max(0, Math.min(100, Math.round(params.percent || 0))),
+      correctCount: Math.max(0, Math.min(200, Math.round(params.correctCount || 0))),
+      totalQuestions: Math.max(1, Math.min(200, Math.round(params.totalQuestions || 1))),
+      durationSeconds: Math.max(0, Math.min(86400, Math.round(params.durationSeconds || 0))),
+      tabSwitchCount: Math.max(0, Math.min(500, Math.round(params.tabSwitchCount || 0))),
+      weakestIndicator: clampStr(params.weakestIndicator, 120, ''),
+      indicatorSummary: (params.indicatorSummary || []).map((x) => clampStr(x, 120, '')).filter(Boolean).slice(0, 12),
+      ...(params.notes ? { notes: clampStr(params.notes, 300, '') } : {}),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'users', user.uid, 'examHistory', attemptId), payload, { merge: false });
+    return attemptId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function listExamHistoryFromFirestore(targetUid?: string): Promise<CloudExamHistoryAttempt[]> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return [];
+  const uid = targetUid && isSafeUid(targetUid) ? targetUid : user.uid;
+  const path = `users/${uid}/examHistory`;
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'examHistory'),
+      where('uid', '==', uid),
+      limit(40)
+    );
+    const snap = await getDocs(q);
+    const items: CloudExamHistoryAttempt[] = snap.docs.map((d) => {
+      const data = d.data();
+      const createdAtMs =
+        typeof data.createdAt?.toMillis === 'function' ? data.createdAt.toMillis() : Date.now();
+      return {
+        id: d.id,
+        uid: String(data.uid || uid),
+        examMode: data.examMode === 'exam_arena' ? 'exam_arena' : 'mock_onet',
+        title: String(data.title || 'แบบทดสอบ O-NET'),
+        score: Math.max(0, Math.round(Number(data.score || 0))),
+        maxScore: Math.max(1, Math.round(Number(data.maxScore || 100))),
+        percent: Math.max(0, Math.min(100, Math.round(Number(data.percent || 0)))),
+        correctCount: Math.max(0, Math.round(Number(data.correctCount || 0))),
+        totalQuestions: Math.max(1, Math.round(Number(data.totalQuestions || 1))),
+        durationSeconds: Math.max(0, Math.round(Number(data.durationSeconds || 0))),
+        tabSwitchCount: Math.max(0, Math.round(Number(data.tabSwitchCount || 0))),
+        weakestIndicator: String(data.weakestIndicator || ''),
+        indicatorSummary: Array.isArray(data.indicatorSummary) ? data.indicatorSummary.map(String) : [],
+        notes: typeof data.notes === 'string' ? data.notes : undefined,
+        createdAtMs,
+      };
+    });
+    items.sort((a, b) => a.createdAtMs - b.createdAtMs);
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Real-time Team Battle Arena & Student Buzzer (/teamBattleRooms/{roomCode})
+// ---------------------------------------------------------------------------
+export type TeamBattleColor = 'red' | 'blue' | 'green' | 'yellow';
+
+export interface TeamBattleRoomState {
+  roomCode: string;
+  hostUid: string;
+  hostName: string;
+  title: string;
+  stage: 'lobby' | 'question' | 'podium';
+  currentQuestionIndex: number;
+  currentPhase: 'answering' | 'buzzer' | 'locked' | 'revealed';
+  teamScores: Record<TeamBattleColor, number>;
+  activeBuzzTeamId: TeamBattleColor | '';
+  activeBuzzStudentName: string;
+  status: 'active' | 'closed';
+}
+
+export interface TeamBattleParticipantRecord {
+  roomCode: string;
+  userId: string;
+  displayName: string;
+  teamId: TeamBattleColor;
+  buzzCount: number;
+  hasAnsweredFirstQuestion: boolean;
+}
+
+export interface TeamBattleBuzzRecord {
+  id: string;
+  roomCode: string;
+  participantId: string;
+  displayName: string;
+  teamId: TeamBattleColor;
+  questionIndex: number;
+  buzzOrderMs: number;
+}
+
+function normalizeTeamCode(code: string): string {
+  return clampStr(code, 12, '').toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+}
+
+export async function createOrUpdateTeamBattleRoomInFirestore(params: {
+  roomCode: string;
+  hostName: string;
+  title: string;
+  stage: 'lobby' | 'question' | 'podium';
+  currentQuestionIndex: number;
+  currentPhase: 'answering' | 'buzzer' | 'locked' | 'revealed';
+  teamScores: Record<TeamBattleColor, number>;
+  activeBuzzTeamId?: TeamBattleColor | '';
+  activeBuzzStudentName?: string;
+  status?: 'active' | 'closed';
+}): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
+  const cleanCode = normalizeTeamCode(params.roomCode);
+  if (!/^[A-Z0-9_-]{4,12}$/.test(cleanCode)) return false;
+
+  const path = `teamBattleRooms/${cleanCode}`;
+  try {
+    const ref = doc(db, 'teamBattleRooms', cleanCode);
+    const snap = await getDoc(ref);
+    const safeScores = {
+      red: Math.max(0, Math.min(100000, Math.round(params.teamScores.red || 0))),
+      blue: Math.max(0, Math.min(100000, Math.round(params.teamScores.blue || 0))),
+      green: Math.max(0, Math.min(100000, Math.round(params.teamScores.green || 0))),
+      yellow: Math.max(0, Math.min(100000, Math.round(params.teamScores.yellow || 0))),
+    };
+    const mutable: Record<string, unknown> = {
+      hostName: clampStr(params.hostName, 120, 'คุณครู') || 'คุณครู',
+      title: clampStr(params.title, 140, 'Team Battle Arena') || 'Team Battle Arena',
+      stage: params.stage,
+      currentQuestionIndex: Math.max(0, Math.min(50, Math.round(params.currentQuestionIndex || 0))),
+      currentPhase: params.currentPhase,
+      teamScores: safeScores,
+      activeBuzzTeamId: params.activeBuzzTeamId || '',
+      activeBuzzStudentName: clampStr(params.activeBuzzStudentName, 120, ''),
+      status: params.status === 'closed' ? 'closed' : 'active',
+      updatedAt: serverTimestamp(),
+    };
+    if (snap.exists()) {
+      await updateDoc(ref, mutable);
+    } else {
+      await setDoc(ref, {
+        roomCode: cleanCode,
+        hostUid: user.uid,
+        ...mutable,
+        createdAt: serverTimestamp(),
+      }, { merge: false });
+    }
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function getTeamBattleRoomFromFirestore(roomCode: string): Promise<TeamBattleRoomState | null> {
+  const cleanCode = normalizeTeamCode(roomCode);
+  if (!/^[A-Z0-9_-]{4,12}$/.test(cleanCode)) return null;
+  const path = `teamBattleRooms/${cleanCode}`;
+  try {
+    const snap = await getDoc(doc(db, 'teamBattleRooms', cleanCode));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    return {
+      roomCode: cleanCode,
+      hostUid: String(d.hostUid || ''),
+      hostName: String(d.hostName || 'คุณครู'),
+      title: String(d.title || 'Team Battle Arena'),
+      stage: (d.stage as TeamBattleRoomState['stage']) || 'lobby',
+      currentQuestionIndex: Number(d.currentQuestionIndex || 0),
+      currentPhase: (d.currentPhase as TeamBattleRoomState['currentPhase']) || 'answering',
+      teamScores: {
+        red: Number(d.teamScores?.red || 0),
+        blue: Number(d.teamScores?.blue || 0),
+        green: Number(d.teamScores?.green || 0),
+        yellow: Number(d.teamScores?.yellow || 0),
+      },
+      activeBuzzTeamId: (d.activeBuzzTeamId as TeamBattleColor | '') || '',
+      activeBuzzStudentName: String(d.activeBuzzStudentName || ''),
+      status: d.status === 'closed' ? 'closed' : 'active',
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export function subscribeTeamBattleRoomInFirestore(
+  roomCode: string,
+  onUpdate: (room: TeamBattleRoomState | null) => void,
+  onError?: (error: unknown) => void
+): () => void {
+  const cleanCode = normalizeTeamCode(roomCode);
+  if (!/^[A-Z0-9_-]{4,12}$/.test(cleanCode)) {
+    onUpdate(null);
+    return () => {};
+  }
+  return onSnapshot(
+    doc(db, 'teamBattleRooms', cleanCode),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(null);
+        return;
+      }
+      const d = snap.data();
+      onUpdate({
+        roomCode: cleanCode,
+        hostUid: String(d.hostUid || ''),
+        hostName: String(d.hostName || 'คุณครู'),
+        title: String(d.title || 'Team Battle Arena'),
+        stage: (d.stage as TeamBattleRoomState['stage']) || 'lobby',
+        currentQuestionIndex: Number(d.currentQuestionIndex || 0),
+        currentPhase: (d.currentPhase as TeamBattleRoomState['currentPhase']) || 'answering',
+        teamScores: {
+          red: Number(d.teamScores?.red || 0),
+          blue: Number(d.teamScores?.blue || 0),
+          green: Number(d.teamScores?.green || 0),
+          yellow: Number(d.teamScores?.yellow || 0),
+        },
+        activeBuzzTeamId: (d.activeBuzzTeamId as TeamBattleColor | '') || '',
+        activeBuzzStudentName: String(d.activeBuzzStudentName || ''),
+        status: d.status === 'closed' ? 'closed' : 'active',
+      });
+    },
+    (err) => {
+      if (onError) onError(err);
+    }
+  );
+}
+
+export async function joinTeamBattleParticipantInFirestore(params: {
+  roomCode: string;
+  displayName: string;
+  teamId: TeamBattleColor;
+}): Promise<boolean> {
+  const cleanCode = normalizeTeamCode(params.roomCode);
+  if (!/^[A-Z0-9_-]{4,12}$/.test(cleanCode)) return false;
+  const participantId = getLiveParticipantId();
+  const path = `teamBattleRooms/${cleanCode}/participants/${participantId}`;
+  try {
+    const ref = doc(db, 'teamBattleRooms', cleanCode, 'participants', participantId);
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        displayName: clampStr(params.displayName, 120, 'ผู้เรียน') || 'ผู้เรียน',
+        teamId: params.teamId,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        roomCode: cleanCode,
+        userId: participantId,
+        displayName: clampStr(params.displayName, 120, 'ผู้เรียน') || 'ผู้เรียน',
+        teamId: params.teamId,
+        buzzCount: 0,
+        hasAnsweredFirstQuestion: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }, { merge: false });
+    }
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function removeUnstartedTeamParticipantFromFirestore(roomCode: string): Promise<boolean> {
+  const cleanCode = normalizeTeamCode(roomCode);
+  if (!/^[A-Z0-9_-]{4,12}$/.test(cleanCode)) return false;
+  const participantId = getLiveParticipantId();
+  try {
+    const ref = doc(db, 'teamBattleRooms', cleanCode, 'participants', participantId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return true;
+    const d = snap.data();
+    if (d.hasAnsweredFirstQuestion === true || Number(d.buzzCount || 0) > 0) return false;
+    await deleteDoc(ref);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function subscribeTeamBattleParticipantsInFirestore(
+  roomCode: string,
+  onUpdate: (participants: TeamBattleParticipantRecord[]) => void
+): () => void {
+  const cleanCode = normalizeTeamCode(roomCode);
+  if (!/^[A-Z0-9_-]{4,12}$/.test(cleanCode)) {
+    onUpdate([]);
+    return () => {};
+  }
+  const q = query(
+    collection(db, 'teamBattleRooms', cleanCode, 'participants'),
+    where('roomCode', '==', cleanCode),
+    limit(60)
+  );
+  return onSnapshot(q, (snap) => {
+    const items: TeamBattleParticipantRecord[] = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        roomCode: cleanCode,
+        userId: String(data.userId || d.id),
+        displayName: String(data.displayName || 'ผู้เรียน'),
+        teamId: (data.teamId as TeamBattleColor) || 'red',
+        buzzCount: Math.max(0, Number(data.buzzCount || 0)),
+        hasAnsweredFirstQuestion: Boolean(data.hasAnsweredFirstQuestion),
+      };
+    });
+    onUpdate(items);
+  });
+}
+
+export async function sendTeamBattleBuzzInFirestore(params: {
+  roomCode: string;
+  displayName: string;
+  teamId: TeamBattleColor;
+  questionIndex: number;
+}): Promise<boolean> {
+  const cleanCode = normalizeTeamCode(params.roomCode);
+  if (!/^[A-Z0-9_-]{4,12}$/.test(cleanCode)) return false;
+  const participantId = getLiveParticipantId();
+  const nowMs = Date.now();
+  const buzzId = `buzz_${nowMs}_${Math.random().toString(36).slice(2, 6)}`;
+  const path = `teamBattleRooms/${cleanCode}/buzzes/${buzzId}`;
+  try {
+    await setDoc(doc(db, 'teamBattleRooms', cleanCode, 'buzzes', buzzId), {
+      roomCode: cleanCode,
+      participantId,
+      displayName: clampStr(params.displayName, 120, 'ผู้เรียน') || 'ผู้เรียน',
+      teamId: params.teamId,
+      questionIndex: Math.max(0, Math.min(50, Math.round(params.questionIndex || 0))),
+      buzzOrderMs: nowMs,
+      createdAt: serverTimestamp(),
+    }, { merge: false });
+
+    const pRef = doc(db, 'teamBattleRooms', cleanCode, 'participants', participantId);
+    const pSnap = await getDoc(pRef);
+    if (pSnap.exists()) {
+      const prevCount = Number(pSnap.data()?.buzzCount || 0);
+      await updateDoc(pRef, {
+        buzzCount: Math.min(500, prevCount + 1),
+        hasAnsweredFirstQuestion: true,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeTeamBattleBuzzesInFirestore(
+  roomCode: string,
+  onUpdate: (buzzes: TeamBattleBuzzRecord[]) => void
+): () => void {
+  const cleanCode = normalizeTeamCode(roomCode);
+  if (!/^[A-Z0-9_-]{4,12}$/.test(cleanCode)) {
+    onUpdate([]);
+    return () => {};
+  }
+  const q = query(
+    collection(db, 'teamBattleRooms', cleanCode, 'buzzes'),
+    where('roomCode', '==', cleanCode),
+    limit(40)
+  );
+  return onSnapshot(q, (snap) => {
+    const list: TeamBattleBuzzRecord[] = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        roomCode: cleanCode,
+        participantId: String(data.participantId || ''),
+        displayName: String(data.displayName || 'ผู้เรียน'),
+        teamId: (data.teamId as TeamBattleColor) || 'red',
+        questionIndex: Number(data.questionIndex || 0),
+        buzzOrderMs: Number(data.buzzOrderMs || 0),
+      };
+    });
+    list.sort((a, b) => a.buzzOrderMs - b.buzzOrderMs);
+    onUpdate(list);
+  });
+}
+
+export async function clearTeamBattleBuzzesInFirestore(roomCode: string): Promise<void> {
+  const cleanCode = normalizeTeamCode(roomCode);
+  if (!/^[A-Z0-9_-]{4,12}$/.test(cleanCode)) return;
+  try {
+    const q = query(
+      collection(db, 'teamBattleRooms', cleanCode, 'buzzes'),
+      where('roomCode', '==', cleanCode),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+  } catch {
+    // Ignore if non-host
+  }
+}
+
+// ---------------------------------------------------------------------------
+// QR Pass & Classroom Attendance (/virtualClassrooms/{roomCode}/attendance)
+// ---------------------------------------------------------------------------
+export interface CloudClassroomAttendanceRecord {
+  id: string;
+  roomCode: string;
+  studentId: string;
+  studentName: string;
+  grade: string;
+  status: 'present' | 'late' | 'excused';
+  method: 'qr_scan' | 'manual_teacher';
+  bonusPoints: number;
+  recordedByUid: string;
+  sessionDate?: string;
+}
+
+export async function recordClassroomAttendanceInFirestore(params: {
+  roomCode: string;
+  studentId: string;
+  studentName: string;
+  grade: string;
+  status?: 'present' | 'late' | 'excused';
+  method?: 'qr_scan' | 'manual_teacher';
+  bonusPoints?: number;
+}): Promise<string | null> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return null;
+  const cleanRoom = normalizeVirtualRoomCode(params.roomCode);
+  if (!isValidVirtualRoomCode(cleanRoom)) return null;
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const safeStudentKey = clampStr(params.studentId, 40, 'stu').replace(/[^a-zA-Z0-9_-]/g, '');
+  const attendanceId = `att_${todayStr}_${safeStudentKey || user.uid.slice(0, 10)}`;
+  const path = `virtualClassrooms/${cleanRoom}/attendance/${attendanceId}`;
+  try {
+    await setDoc(
+      doc(db, 'virtualClassrooms', cleanRoom, 'attendance', attendanceId),
+      {
+        roomCode: cleanRoom,
+        studentId: clampStr(params.studentId, 64, 'CK-STU') || 'CK-STU',
+        studentName: clampStr(params.studentName, 120, 'นักเรียน') || 'นักเรียน',
+        grade: clampStr(params.grade, 40, 'ป.5/1') || 'ป.5/1',
+        status: params.status || 'present',
+        method: params.method || 'qr_scan',
+        bonusPoints: Math.max(0, Math.min(25, Math.round(params.bonusPoints ?? 10))),
+        recordedByUid: user.uid,
+        sessionDate: todayStr,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: false }
+    );
+    return attendanceId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function listClassroomAttendanceFromFirestore(
+  roomCode: string
+): Promise<CloudClassroomAttendanceRecord[]> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified) return [];
+  const cleanRoom = normalizeVirtualRoomCode(roomCode);
+  if (!isValidVirtualRoomCode(cleanRoom)) return [];
+  const path = `virtualClassrooms/${cleanRoom}/attendance`;
+  try {
+    const q = query(
+      collection(db, 'virtualClassrooms', cleanRoom, 'attendance'),
+      where('roomCode', '==', cleanRoom),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        roomCode: cleanRoom,
+        studentId: String(data.studentId || ''),
+        studentName: String(data.studentName || ''),
+        grade: String(data.grade || ''),
+        status: (data.status as 'present' | 'late' | 'excused') || 'present',
+        method: (data.method as 'qr_scan' | 'manual_teacher') || 'qr_scan',
+        bonusPoints: Number(data.bonusPoints || 0),
+        recordedByUid: String(data.recordedByUid || ''),
+        sessionDate: typeof data.sessionDate === 'string' ? data.sessionDate : undefined,
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Direct Firestore Persistence for Teacher PorPor5 (/porpor5Records)
+// ---------------------------------------------------------------------------
+export interface CloudPorPor5RecordInput {
+  studentId: string;
+  name: string;
+  gradeRoom: string;
+  pdpaScore: number;
+  logicScore: number;
+  codingScore: number;
+  showcaseScore: number;
+  totalScore: number;
+  gradeLevel?: string;
+  status: string;
+  indicator1?: number;
+  indicator2?: number;
+  indicator3?: number;
+  indicator4?: number;
+  attendancePercent?: number;
+  notes?: string;
+}
+
+export async function savePorPor5RecordsToFirestore(
+  records: CloudPorPor5RecordInput[]
+): Promise<number> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return 0;
+  let saved = 0;
+  for (const r of records.slice(0, 60)) {
+    const safeId = clampStr(r.studentId || r.name, 64, 'stu').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const docId = `pp5_${safeId}`.slice(0, 120);
+    const path = `porpor5Records/${docId}`;
+    try {
+      const ref = doc(db, 'porpor5Records', docId);
+      const snap = await getDoc(ref);
+      const normalizedStatus = ['ผ่านเกณฑ์', 'รอพัฒนา', 'ดีเยี่ยม', 'ปรับปรุง'].includes(r.status)
+        ? r.status
+        : 'ผ่านเกณฑ์';
+      const payload: Record<string, unknown> = {
+        studentId: clampStr(r.studentId, 64, docId) || docId,
+        name: clampStr(r.name, 120, 'นักเรียน') || 'นักเรียน',
+        gradeRoom: clampStr(r.gradeRoom, 40, 'ป.5/1') || 'ป.5/1',
+        pdpaScore: Math.max(0, Math.min(100, Math.round(r.pdpaScore || 0))),
+        logicScore: Math.max(0, Math.min(100, Math.round(r.logicScore || 0))),
+        codingScore: Math.max(0, Math.min(100, Math.round(r.codingScore || 0))),
+        showcaseScore: Math.max(0, Math.min(100, Math.round(r.showcaseScore || 0))),
+        totalScore: Math.max(0, Math.min(100, Math.round(r.totalScore || 0))),
+        gradeLevel: clampStr(r.gradeLevel, 40, ''),
+        status: normalizedStatus,
+        ...(typeof r.indicator1 === 'number' ? { indicator1: Math.max(1, Math.min(4, Math.round(r.indicator1))) } : {}),
+        ...(typeof r.indicator2 === 'number' ? { indicator2: Math.max(1, Math.min(4, Math.round(r.indicator2))) } : {}),
+        ...(typeof r.indicator3 === 'number' ? { indicator3: Math.max(1, Math.min(4, Math.round(r.indicator3))) } : {}),
+        ...(typeof r.indicator4 === 'number' ? { indicator4: Math.max(1, Math.min(4, Math.round(r.indicator4))) } : {}),
+        ...(typeof r.attendancePercent === 'number' ? { attendancePercent: Math.max(0, Math.min(100, Math.round(r.attendancePercent))) } : {}),
+        ...(r.notes ? { notes: clampStr(r.notes, 300, '') } : {}),
+        teacherUid: user.uid,
+        createdAt: snap.exists() ? snap.data()?.createdAt || serverTimestamp() : serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(ref, payload, { merge: false });
+      saved++;
+    } catch {
+      // Non-admin clients or partial validation skips safely
+      break;
+    }
+  }
+  return saved;
+}
+
+export async function listPorPor5RecordsFromFirestore(): Promise<CloudPorPor5RecordInput[]> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'porpor5Records'), limit(120)));
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        studentId: String(data.studentId || d.id),
+        name: String(data.name || ''),
+        gradeRoom: String(data.gradeRoom || 'ป.5/1'),
+        pdpaScore: Number(data.pdpaScore || 0),
+        logicScore: Number(data.logicScore || 0),
+        codingScore: Number(data.codingScore || 0),
+        showcaseScore: Number(data.showcaseScore || 0),
+        totalScore: Number(data.totalScore || 0),
+        gradeLevel: typeof data.gradeLevel === 'string' ? data.gradeLevel : undefined,
+        status: String(data.status || 'ผ่านเกณฑ์'),
+        indicator1: typeof data.indicator1 === 'number' ? data.indicator1 : undefined,
+        indicator2: typeof data.indicator2 === 'number' ? data.indicator2 : undefined,
+        indicator3: typeof data.indicator3 === 'number' ? data.indicator3 : undefined,
+        indicator4: typeof data.indicator4 === 'number' ? data.indicator4 : undefined,
+        attendancePercent: typeof data.attendancePercent === 'number' ? data.attendancePercent : undefined,
+        notes: typeof data.notes === 'string' ? data.notes : undefined,
+      };
+    });
+  } catch {
+    return [];
+  }
+}

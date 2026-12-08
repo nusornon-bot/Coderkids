@@ -121,6 +121,55 @@ const ASSIGNMENT_TOPICS = [
   'แบบฝึกทักษะแนวคิดเชิงคำนวณสากล Bebras Thailand',
 ];
 
+async function compressHomeworkImageFile(
+  file: File,
+  maxDim = 800,
+  quality = 0.75
+): Promise<string> {
+  const readFallback = () =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('read_failed'));
+      reader.readAsDataURL(file);
+    });
+
+  try {
+    const rawDataUrl = await readFallback();
+    if (typeof document === 'undefined' || typeof Image === 'undefined') return rawDataUrl;
+
+    return await new Promise<string>((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth || img.width || maxDim;
+          const h = img.naturalHeight || img.height || maxDim;
+          const scale = Math.min(1, maxDim / Math.max(w, h));
+          const targetW = Math.max(1, Math.round(w * scale));
+          const targetH = Math.max(1, Math.round(h * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(rawDataUrl);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          const compressed = canvas.toDataURL('image/jpeg', quality);
+          resolve(compressed.length < rawDataUrl.length ? compressed : rawDataUrl);
+        } catch {
+          resolve(rawDataUrl);
+        }
+      };
+      img.onerror = () => resolve(rawDataUrl);
+      img.src = rawDataUrl;
+    });
+  } catch {
+    return '';
+  }
+}
+
 export const HomeworkDropzone: React.FC<HomeworkDropzoneProps> = ({
   isOpen,
   onClose,
@@ -134,18 +183,19 @@ export const HomeworkDropzone: React.FC<HomeworkDropzoneProps> = ({
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) return parsed;
       } catch (e) {
         console.error('Error loading homework:', e);
       }
     }
-    return INITIAL_SUBMISSIONS;
+    return [];
   });
+  const [showReferenceSamples, setShowReferenceSamples] = useState(false);
 
   // Form states
   const [topic, setTopic] = useState(ASSIGNMENT_TOPICS[0]);
   const [title, setTitle] = useState('');
-  const [studentName, setStudentName] = useState(profile?.name || 'ด.ช. พณสร ไทยจินดา');
+  const [studentName, setStudentName] = useState(profile?.name || 'นักเรียนผู้เรียน');
   const [studentClass, setStudentClass] = useState(profile?.grade || 'ประถมศึกษาปีที่ 4/1');
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [projectUrl, setProjectUrl] = useState('');
@@ -225,15 +275,13 @@ export const HomeworkDropzone: React.FC<HomeworkDropzoneProps> = ({
     void refreshCloudSubmissions();
   }, [isOpen, activeTab]);
 
-  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setImagePreview(reader.result as string);
-        soundEffects.play('click');
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    const compressedDataUrl = await compressHomeworkImageFile(file, 800, 0.75);
+    if (compressedDataUrl) {
+      setImagePreview(compressedDataUrl);
+      soundEffects.play('click');
     }
   };
 
@@ -624,27 +672,68 @@ export const HomeworkDropzone: React.FC<HomeworkDropzoneProps> = ({
 
           {activeTab === 'portfolio' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white">
                     แฟ้มผลงานดิจิทัลของนักเรียน (Digital Portfolio)
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    แสดงรายการชิ้นงานที่ส่งแล้ว พร้อมคะแนนดาวและข้อเสนอแนะจากคุณครู
+                    แสดงรายการชิ้นงานที่คุณส่งจริง พร้อมคะแนนดาวและข้อเสนอแนะจากคุณครู
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('submit')}
-                  className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>ส่งงานเพิ่ม</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowReferenceSamples((v) => !v)}
+                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-all cursor-pointer"
+                  >
+                    {showReferenceSamples ? 'ซ่อนตัวอย่าง' : 'ดูตัวอย่างใบงานอ้างอิง'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('submit')}
+                    className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>ส่งงานเพิ่ม</span>
+                  </button>
+                </div>
               </div>
 
+              {submissions.length === 0 && !showReferenceSamples && (
+                <div className="p-8 rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 text-center space-y-3">
+                  <div className="w-12 h-12 rounded-2xl bg-teal-100 dark:bg-teal-950 text-teal-600 dark:text-teal-400 flex items-center justify-center mx-auto">
+                    <ImageIcon className="w-6 h-6" />
+                  </div>
+                  <div className="space-y-1">
+                    <h5 className="text-sm font-bold text-slate-800 dark:text-white">
+                      ยังไม่มีชิ้นงานที่ส่งในแฟ้มผลงานของคุณ
+                    </h5>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                      เริ่มต้นถ่ายรูปสมุดการบ้าน แคปหน้าจอ Scratch / Micro:bit หรือแนบลิงก์ชิ้นงานเพื่อสะสมแฟ้มผลงานและรับ +20 EXP
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('submit')}
+                      className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      📤 เริ่มส่งชิ้นงานแรก
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowReferenceSamples(true)}
+                      className="px-4 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+                    >
+                      ดูตัวอย่างใบงานอ้างอิง
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {submissions.map((sub) => (
+                {(submissions.length > 0 ? submissions : []).map((sub) => (
                   <div
                     key={sub.id}
                     className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/80 shadow-xs space-y-3 relative group"
@@ -729,12 +818,52 @@ export const HomeworkDropzone: React.FC<HomeworkDropzoneProps> = ({
                   </div>
                 ))}
               </div>
+
+              {showReferenceSamples && (
+                <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-amber-700 dark:text-amber-300">
+                      📌 ตัวอย่างใบงานและโครงงานอ้างอิง (อ่านประกอบแนวทางการส่งงาน)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowReferenceSamples(false)}
+                      className="text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 underline cursor-pointer"
+                    >
+                      ซ่อนตัวอย่าง
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {INITIAL_SUBMISSIONS.map((sub) => (
+                      <div
+                        key={`ref_${sub.id}`}
+                        className="p-4 rounded-2xl border border-dashed border-amber-300 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/20 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200">
+                            ตัวอย่าง • {sub.topic}
+                          </span>
+                          <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                            ⭐ {sub.gradeScore || 5}/5
+                          </span>
+                        </div>
+                        <h5 className="text-sm font-bold text-slate-900 dark:text-white">{sub.title}</h5>
+                        {sub.reflection && (
+                          <p className="text-xs text-slate-600 dark:text-slate-300 italic">
+                            &ldquo;{sub.reflection}&rdquo;
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           {isTeacher && activeTab === 'teacher' && (
             <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900/60 flex items-center justify-between">
+              <div className="p-4 rounded-2xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900/60 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h4 className="text-sm font-bold text-indigo-900 dark:text-indigo-200">
                     👨‍🏫 โต๊ะตรวจการบ้านของคุณครู (Teacher Grading Desk)
@@ -743,56 +872,91 @@ export const HomeworkDropzone: React.FC<HomeworkDropzoneProps> = ({
                     ตรวจผลงาน ให้คะแนนดาว 1-5 ดาว และเขียนคำติชมแบบ 2 Stars 1 Wish
                   </p>
                 </div>
-                <span className="text-xs font-bold px-3 py-1 bg-white dark:bg-slate-800 rounded-xl text-indigo-700 dark:text-indigo-300 shadow-xs">
-                  รอตรวจ: {submissions.filter((s) => s.status === 'pending').length} รายการ
-                </span>
-              </div>
-
-              <div className="space-y-3">
-                {submissions.map((sub) => (
-                  <div
-                    key={sub.id}
-                    className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/80 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowReferenceSamples((v) => !v)}
+                    className="text-xs font-bold px-3 py-1 bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-800 rounded-xl text-indigo-700 dark:text-indigo-300 cursor-pointer"
                   >
-                    <div className="space-y-1.5 flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
-                          {sub.topic}
-                        </span>
-                        <span className="text-xs font-bold text-slate-900 dark:text-white">
-                          {sub.studentName} ({sub.studentClass})
-                        </span>
-                        <span className="text-[10px] text-slate-400 font-mono">
-                          {sub.submittedAt}
-                        </span>
-                      </div>
-                      <h5 className="text-sm font-bold text-slate-800 dark:text-slate-100">
-                        {sub.title}
-                      </h5>
-                      {sub.reflection && (
-                        <p className="text-xs text-slate-500 line-clamp-1">
-                          สะท้อนคิด: {sub.reflection}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setViewingSubmission(sub);
-                          setGradingScore(sub.gradeScore || 5);
-                          setGradingFeedback(sub.teacherFeedback || 'ตรวจแล้ว ดีมากครับ');
-                        }}
-                        className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs active:scale-95 transition-all cursor-pointer flex items-center gap-1.5"
-                      >
-                        <Award className="w-4 h-4" />
-                        <span>{sub.status === 'graded' ? 'แก้ไขคะแนน' : 'ตรวจและให้คะแนน'}</span>
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                    {showReferenceSamples ? 'ซ่อนตัวอย่าง' : 'ดูตัวอย่างใบงานอ้างอิง'}
+                  </button>
+                  <span className="text-xs font-bold px-3 py-1 bg-white dark:bg-slate-800 rounded-xl text-indigo-700 dark:text-indigo-300 shadow-xs">
+                    รอตรวจ: {submissions.filter((s) => s.status === 'pending').length} รายการ
+                  </span>
+                </div>
               </div>
+
+              {submissions.length === 0 ? (
+                <div className="p-8 rounded-2xl border-2 border-dashed border-indigo-200 dark:border-indigo-800 text-center space-y-2 bg-indigo-50/30 dark:bg-indigo-950/10">
+                  <FileText className="w-8 h-8 text-indigo-400 mx-auto" />
+                  <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                    ยังไม่มีรายการการบ้านของนักเรียนที่ส่งเข้ามา
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    เมื่อนักเรียนส่งผลงานจากแท็บ &ldquo;ส่งงานใหม่&rdquo; หรือซิงก์จาก Cloud Firestore รายการจะปรากฏที่นี่ทันที
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {submissions.map((sub) => (
+                    <div
+                      key={sub.id}
+                      className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/80 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                    >
+                      <div className="space-y-1.5 flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                            {sub.topic}
+                          </span>
+                          <span className="text-xs font-bold text-slate-900 dark:text-white">
+                            {sub.studentName} ({sub.studentClass})
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-mono">
+                            {sub.submittedAt}
+                          </span>
+                        </div>
+                        <h5 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                          {sub.title}
+                        </h5>
+                        {sub.reflection && (
+                          <p className="text-xs text-slate-500 line-clamp-1">
+                            สะท้อนคิด: {sub.reflection}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setViewingSubmission(sub);
+                            setGradingScore(sub.gradeScore || 5);
+                            setGradingFeedback(sub.teacherFeedback || 'ตรวจแล้ว ดีมากครับ');
+                          }}
+                          className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs active:scale-95 transition-all cursor-pointer flex items-center gap-1.5"
+                        >
+                          <Award className="w-4 h-4" />
+                          <span>{sub.status === 'graded' ? 'แก้ไขคะแนน' : 'ตรวจและให้คะแนน'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {showReferenceSamples && (
+                <div className="p-4 rounded-2xl border border-dashed border-amber-300 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/20 space-y-2">
+                  <div className="text-xs font-bold text-amber-700 dark:text-amber-300">
+                    ตัวอย่างผลงานนักเรียนสำหรับสาธิตการให้คะแนน:
+                  </div>
+                  {INITIAL_SUBMISSIONS.map((sub) => (
+                    <div key={`tref_${sub.id}`} className="text-xs text-slate-700 dark:text-slate-300 flex items-center justify-between gap-2">
+                      <span>• {sub.title} ({sub.studentName})</span>
+                      <span className="font-mono text-amber-600">⭐ {sub.gradeScore || 5}/5</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>

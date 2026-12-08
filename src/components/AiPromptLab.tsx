@@ -25,16 +25,194 @@ interface AiPromptLabProps {
   onCelebrate: (type: 'badge' | 'module_completed' | 'points_milestone' | 'quiz_perfect', title: string, desc: string, icon: string) => void;
 }
 
+interface PromptEvalRubric {
+  roleScore: number;
+  taskScore: number;
+  styleScore: number;
+  constraintScore: number;
+  totalScore: number;
+  strength: string;
+  improvementTip: string;
+}
+
+interface PromptEvalResult {
+  aiReply: string;
+  rubric: PromptEvalRubric;
+}
+
+function renderScenarioForensicSvg(scenarioId: number, showClueOverlay: boolean) {
+  switch (scenarioId) {
+    case 1:
+      return (
+        <svg viewBox="0 0 360 150" className="w-full h-36 rounded-2xl bg-sky-50 border border-slate-200" role="img" aria-label="ภาพจำลองบุคคลในสวนสาธารณะพร้อมจุดสังเกตนิ้วมือและป้าย">
+          <rect x="0" y="95" width="360" height="55" fill="#bbf7d0" />
+          <circle cx="52" cy="34" r="16" fill="#fde047" />
+          {/* Park sign with garbled AI text */}
+          <rect x="230" y="34" width="102" height="44" rx="6" fill="#fef3c7" stroke="#b45309" strokeWidth="2" />
+          <rect x="276" y="78" width="10" height="32" fill="#92400e" />
+          <text x="281" y="54" textAnchor="middle" fill="#78350f" fontSize="10" fontWeight="bold" fontFamily="monospace">P@RK_X9#?</text>
+          <text x="281" y="68" textAnchor="middle" fill="#92400e" fontSize="9" fontFamily="monospace">W3LCoM~</text>
+          {/* Person figure + magnified 6-finger anomaly */}
+          <circle cx="115" cy="46" r="18" fill="#fed7aa" />
+          <rect x="97" y="64" width="36" height="44" rx="10" fill="#6366f1" />
+          {/* Hand zoomed circle */}
+          <circle cx="182" cy="72" r="30" fill="#fff7ed" stroke="#94a3b8" strokeWidth="2" />
+          <ellipse cx="182" cy="82" rx="11" ry="10" fill="#fdba74" />
+          {[168, 173, 178, 184, 189, 195].map((xPos, idx) => (
+            <rect key={idx} x={xPos} y="56" width="3.5" height="19" rx="1.5" fill="#fb923c" />
+          ))}
+          {showClueOverlay && (
+            <g>
+              <circle cx="182" cy="72" r="34" fill="none" stroke="#e11d48" strokeWidth="3" strokeDasharray="5 3" />
+              <rect x="224" y="28" width="114" height="56" rx="8" fill="none" stroke="#e11d48" strokeWidth="3" strokeDasharray="5 3" />
+              <text x="182" y="122" textAnchor="middle" fill="#be123c" fontSize="10" fontWeight="bold">จุดผิดปกติ: 6 นิ้ว + ป้ายตัวอักษรเพี้ยน</text>
+            </g>
+          )}
+        </svg>
+      );
+    case 2:
+      return (
+        <svg viewBox="0 0 360 150" className="w-full h-36 rounded-2xl bg-slate-100 border border-slate-200" role="img" aria-label="ภาพจำลองข้อความ SMS หลอกลวงกดลิงก์">
+          <rect x="65" y="14" width="230" height="122" rx="14" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2" />
+          <rect x="78" y="26" width="204" height="22" rx="6" fill="#0f172a" />
+          <text x="180" y="41" textAnchor="middle" fill="#f8fafc" fontSize="10" fontWeight="bold">SMS: BANK-BONUS999</text>
+          <text x="86" y="66" fill="#334155" fontSize="10" fontWeight="bold">ยินดีด้วย! รับเงิน 5,000 บาท ทันที</text>
+          <rect x="86" y="76" width="188" height="22" rx="5" fill="#fef2f2" stroke="#fca5a5" />
+          <text x="180" y="90" textAnchor="middle" fill="#b91c1c" fontSize="9.5" fontFamily="monospace">bank-bonus999.xyz/claim</text>
+          <text x="86" y="114" fill="#64748b" fontSize="9">กรอกรหัสผ่าน + OTP ภายใน 10 นาที</text>
+          {showClueOverlay && (
+            <g>
+              <rect x="82" y="72" width="196" height="30" rx="6" fill="none" stroke="#e11d48" strokeWidth="2.5" strokeDasharray="4 3" />
+              <text x="180" y="129" textAnchor="middle" fill="#be123c" fontSize="9.5" fontWeight="bold">สัญญาณอันตราย: โดเมน .xyz + ขอ OTP</text>
+            </g>
+          )}
+        </svg>
+      );
+    case 3:
+      return (
+        <svg viewBox="0 0 360 150" className="w-full h-36 rounded-2xl bg-emerald-50/70 border border-slate-200" role="img" aria-label="ภาพบอร์ด Micro:bit จริงพร้อมพินทองแดงและสายไฟ">
+          <rect x="95" y="20" width="170" height="110" rx="14" fill="#1e293b" stroke="#0f172a" strokeWidth="2" />
+          <text x="180" y="38" textAnchor="middle" fill="#38bdf8" fontSize="10" fontWeight="bold">BBC micro:bit V2</text>
+          {[0, 1, 2, 3, 4].map((r) =>
+            [0, 1, 2, 3, 4].map((c) => (
+              <circle key={`${r}-${c}`} cx={154 + c * 13} cy={50 + r * 10} r="2.6" fill={r === 2 && c === 2 ? '#ef4444' : '#475569'} />
+            ))
+          )}
+          {[0, 1, 2, 3, 4].map((p) => (
+            <rect key={p} x={112 + p * 30} y="112" width="16" height="18" rx="3" fill="#eab308" />
+          ))}
+          <path d="M 210 128 Q 250 140 285 118" fill="none" stroke="#ef4444" strokeWidth="3.5" />
+          <path d="M 240 128 Q 280 142 308 118" fill="none" stroke="#0f172a" strokeWidth="3.5" />
+          {showClueOverlay && (
+            <g>
+              <rect x="108" y="108" width="144" height="25" rx="6" fill="none" stroke="#059669" strokeWidth="2.5" strokeDasharray="4 3" />
+              <text x="180" y="14" textAnchor="middle" fill="#047857" fontSize="9.5" fontWeight="bold">ตรวจสอบจริง: โลโก้ชัด พินทองแดง 0-3V-GND ถูกต้อง</text>
+            </g>
+          )}
+        </svg>
+      );
+    case 4:
+      return (
+        <svg viewBox="0 0 360 150" className="w-full h-36 rounded-2xl bg-indigo-50 border border-slate-200" role="img" aria-label="ภาพจำลองคลิป Deepfake เสียงไม่ตรงปาก">
+          <rect x="36" y="16" width="136" height="118" rx="12" fill="#0f172a" />
+          <circle cx="104" cy="64" r="28" fill="#fed7aa" />
+          <circle cx="94" cy="58" r="3" fill="#1e293b" />
+          <circle cx="114" cy="58" r="3" fill="#1e293b" />
+          <ellipse cx="104" cy="76" rx="9" ry="4" fill="#e11d48" />
+          <rect x="190" y="26" width="140" height="96" rx="10" fill="#ffffff" stroke="#cbd5e1" />
+          <text x="202" y="46" fill="#334155" fontSize="10" fontWeight="bold">AI Voice Spectrum</text>
+          <polyline fill="none" stroke="#6366f1" strokeWidth="2.5" points="200,82 214,62 226,95 240,68 255,92 272,66 288,88 308,78 320,82" />
+          <text x="202" y="110" fill="#dc2626" fontSize="9.5" fontWeight="bold">Delay +380ms (ไม่ซิงค์)</text>
+          {showClueOverlay && (
+            <g>
+              <rect x="88" y="67" width="32" height="18" rx="6" fill="none" stroke="#e11d48" strokeWidth="2.5" />
+              <text x="180" y="144" textAnchor="middle" fill="#be123c" fontSize="9.5" fontWeight="bold">จุดสังเกต: ริมฝีปากขยับไม่ตรงคลื่นเสียง (Lip-Sync Error)</text>
+            </g>
+          )}
+        </svg>
+      );
+    case 5:
+      return (
+        <svg viewBox="0 0 360 150" className="w-full h-36 rounded-2xl bg-amber-50 border border-slate-200" role="img" aria-label="ภาพจำลองข่าวปลอมสัตว์ 3 หัวและรถยนต์ 5 ล้อ">
+          <rect x="0" y="106" width="360" height="44" fill="#cbd5e1" />
+          {/* 3-headed plastic-gloss creature */}
+          <ellipse cx="110" cy="88" rx="34" ry="20" fill="#7c3aed" />
+          {[78, 108, 138].map((hx, idx) => (
+            <circle key={idx} cx={hx} cy={52 - (idx === 1 ? 8 : 0)} r="12" fill="#8b5cf6" stroke="#ddd6fe" strokeWidth="2" />
+          ))}
+          {/* Distorted 5-wheel car */}
+          <rect x="205" y="72" width="122" height="30" rx="8" fill="#ef4444" />
+          {[218, 240, 265, 290, 314].map((wx, idx) => (
+            <circle key={idx} cx={wx} cy="104" r="9" fill="#0f172a" stroke="#94a3b8" strokeWidth="2" />
+          ))}
+          {showClueOverlay && (
+            <g>
+              <rect x="206" y="92" width="119" height="24" rx="8" fill="none" stroke="#e11d48" strokeWidth="2.5" strokeDasharray="4 3" />
+              <text x="180" y="22" textAnchor="middle" fill="#be123c" fontSize="10" fontWeight="bold">จุดผิดธรรมชาติ: พื้นผิวคล้าย 3D + รถมี 5 ล้อผิดฟิสิกส์</text>
+            </g>
+          )}
+        </svg>
+      );
+    case 6:
+      return (
+        <svg viewBox="0 0 360 150" className="w-full h-36 rounded-2xl bg-rose-50 border border-slate-200" role="img" aria-label="ภาพจำลองการปลอมเสียงทางโทรศัพท์">
+          <rect x="115" y="12" width="130" height="126" rx="16" fill="#0f172a" />
+          <circle cx="180" cy="48" r="18" fill="#475569" />
+          <text x="180" y="82" textAnchor="middle" fill="#f8fafc" fontSize="10" fontWeight="bold">สายเรียกเข้า: เสียงเพื่อน</text>
+          <text x="180" y="98" textAnchor="middle" fill="#fda4af" fontSize="9">"โอนบัญชีคนอื่นด่วน ห้ามบอกใคร!"</text>
+          <rect x="142" y="108" width="76" height="18" rx="9" fill="#e11d48" />
+          <text x="180" y="120" textAnchor="middle" fill="#ffffff" fontSize="8.5" fontWeight="bold">AI Voice Clone</text>
+          {showClueOverlay && (
+            <text x="180" y="146" textAnchor="middle" fill="#be123c" fontSize="9.5" fontWeight="bold">ต้องวางสายแล้วโทรเช็กเบอร์จริงหรือถามรหัสลับครอบครัว!</text>
+          )}
+        </svg>
+      );
+    case 7:
+      return (
+        <svg viewBox="0 0 360 150" className="w-full h-36 rounded-2xl bg-sky-900 border border-slate-700" role="img" aria-label="ภาพถ่ายดาวเทียมกรมอุตุนิยมวิทยาทางการ">
+          <circle cx="165" cy="76" r="56" fill="#0284c7" stroke="#38bdf8" strokeWidth="2" />
+          <path d="M 135 65 Q 155 45 182 60 Q 198 76 176 94 Q 145 90 135 65 Z" fill="#4ade80" opacity="0.85" />
+          <ellipse cx="180" cy="60" rx="28" ry="12" fill="#f8fafc" opacity="0.8" />
+          <rect x="236" y="24" width="106" height="44" rx="8" fill="#0f172a" stroke="#38bdf8" />
+          <text x="289" y="42" textAnchor="middle" fill="#7dd3fc" fontSize="9.5" fontWeight="bold">tmd.go.th</text>
+          <text x="289" y="57" textAnchor="middle" fill="#e2e8f0" fontSize="8.5">แหล่งอ้างอิง .go.th</text>
+          {showClueOverlay && (
+            <text x="180" y="142" textAnchor="middle" fill="#bae6fd" fontSize="9.5" fontWeight="bold">แหล่งทางการ (.go.th) มีเวลาและที่มาตรวจสอบได้ ✓</text>
+          )}
+        </svg>
+      );
+    default:
+      return (
+        <svg viewBox="0 0 360 150" className="w-full h-36 rounded-2xl bg-slate-100 border border-slate-200" role="img" aria-label="ภาพจำลองอีเมลปลอมขอรหัสผ่านบัญชีเกม">
+          <rect x="34" y="16" width="292" height="118" rx="12" fill="#ffffff" stroke="#cbd5e1" strokeWidth="2" />
+          <text x="50" y="38" fill="#475569" fontSize="9.5" fontWeight="bold">จาก: support-game-security99@gmail.com</text>
+          <line x1="48" y1="46" x2="310" y2="46" stroke="#e2e8f0" />
+          <text x="50" y="68" fill="#dc2626" fontSize="11" fontWeight="bold">ด่วน! บัญชีเกมถูกแฮ็ก ยืนยันรหัสผ่านใน 1 ชม.</text>
+          <rect x="50" y="84" width="150" height="28" rx="8" fill="#2563eb" />
+          <text x="125" y="102" textAnchor="middle" fill="#ffffff" fontSize="10" fontWeight="bold">คลิกรีเซ็ตรหัสผ่านที่นี่</text>
+          {showClueOverlay && (
+            <g>
+              <rect x="74" y="25" width="222" height="18" rx="4" fill="none" stroke="#e11d48" strokeWidth="2" />
+              <text x="180" y="128" textAnchor="middle" fill="#be123c" fontSize="9.5" fontWeight="bold">จุดจับโป๊ะ: ใช้อีเมล @gmail.com ฟรี + ขู่ให้รีบกดลิงก์</text>
+            </g>
+          )}
+        </svg>
+      );
+  }
+}
+
 export const AiPromptLab: React.FC<AiPromptLabProps> = ({ onBack, addPoints, onCelebrate }) => {
   const [activeTab, setActiveTab] = useState<'promptBuilder' | 'deepfakeBuster' | 'digitalFootprint'>('promptBuilder');
 
-  // 1. Prompt Builder State
+  // 1. Prompt Builder State (Real Gemini API evaluation)
   const [role, setRole] = useState<string>('นักวิทยาศาสตร์อวกาศใจดี');
   const [task, setTask] = useState<string>('อธิบายว่าทำไมดาวอังคารถึงมีสีแดงให้เด็ก ป.4 ฟัง');
   const [style, setStyle] = useState<string>('ภาษาเข้าใจง่าย มีมุกตลก และใช้อิโมจิ');
   const [constraint, setConstraint] = useState<string>('ความยาวไม่เกิน 3 ย่อหน้าสั้นๆ');
   const [copiedPrompt, setCopiedPrompt] = useState<boolean>(false);
-  const [hasGeneratedAiResponse, setHasGeneratedAiResponse] = useState<boolean>(true);
+  const [isEvaluatingPrompt, setIsEvaluatingPrompt] = useState<boolean>(false);
+  const [promptEvalError, setPromptEvalError] = useState<string | null>(null);
+  const [aiEvalResult, setAiEvalResult] = useState<PromptEvalResult | null>(null);
   const [promptBuilderClaimed, setPromptBuilderClaimed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('coderkids_ai_prompt_builder_claimed') === 'true';
@@ -54,30 +232,50 @@ export const AiPromptLab: React.FC<AiPromptLabProps> = ({ onBack, addPoints, onC
 
   const fullPrompt = `คุณคือ ${role} กรุณา ${task} โดยใช้รูปแบบ ${style} และมีเงื่อนไขคือ ${constraint}`;
 
-  const sampleAiResponses: Record<string, string> = {
-    'นักวิทยาศาสตร์อวกาศใจดี':
-      '🚀 สวัดดีครับนักบินอวกาศรุ่นเยาว์! รู้อะไรไหมว่าทำไมดาวอังคารถึงได้ฉายาว่า "ดาวเคราะห์สีแดง"?\n\n🪐 คำตอบคือ... ดาวอังคารไม่ได้ทาลิปสติกนะ! แต่บนพื้นผิวของมันเต็มไปด้วย "สนิมเหล็ก" (Iron Oxide) เหมือนกับตะปูเก่าๆ ที่ขึ้นสนิมบนโลกของเรานั่นเอง!\n\n💨 พายุทรายบนดาวอังคารจะพัดพาฝุ่นสนิมสีแดงส้มนี้ฟุ้งกระจายไปทั่วท้องฟ้า พอเรามองจากโลกผ่านกล้องโทรทรรศน์ จึงเห็นเป็นสีแดงเปล่งประกายสุดเท่ยังไงล่ะครับ! ✨',
-    'ติวเตอร์โค้ดดิ้งจิ๋ว':
-      '💻 ยินดีต้อนรับสู่โลกโค้ดดิ้งครับ! การเขียนโปรแกรมก็เหมือนกับการที่เราเขียนสูตรทำขนมเค้ก 🎂 ถ้าเราสั่งว่า "ใส่ไข่ -> ตีแป้ง -> อบ 20 นาที" คอมพิวเตอร์ก็จะทำตามคำสั่งนั้นเป๊ะๆ เลยครับ ลุยกันเลย! 🌟',
-    'เชฟขนมหวานสุดสร้างสรรค์':
-      '🧁 ว้าว! วันนี้เชฟขอชวนน้องๆ มาทำคัพเค้กช็อกโกแลตแบบไม่ต้องง้อเตาอบ แค่มีชามผสมกับไมโครเวฟ 1 นาที กลิ่นหอมฟุ้งทั้งบ้านเลยครับ! 🍫✨',
-    'นักประวัติศาสตร์ไดโนเสาร์':
-      '🦖 สวัสดีครับนักขุดฟอสซิลตัวน้อย! ย้อนกลับไปเมื่อ 66 ล้านปีก่อน โลกของเราไม่ได้มีสมาร์ตโฟน แต่เต็มไปด้วยเจ้าทีเร็กซ์และไทรเซอราทอปส์ผู้ยิ่งใหญ่!',
-    'หุ่นยนต์นักเล่านิทาน':
-      '📖 กาลครั้งหนึ่งนานมาแล้ว ในเมืองแห่งโค้ดดิ้ง มีหุ่นยนต์น้อยชื่อ "บิท" ที่หลงใหลการแก้ปัญหาเขาวงกตด้วยหัวใจอันกล้าหาญ...',
-    'โค้ชกีฬาอีสปอร์ต':
-      '🎮 เยี่ยมมากเลยครับทีม! การเล่นเกมอย่างสร้างสรรค์ต้องรู้จักแบ่งเวลา พักสายตาทุก 30 นาที และสื่อสารกับเพื่อนร่วมทีมด้วยความสุภาพเสมอ!',
-    'คุณหมอเทคโนโลยีดิจิทัล':
-      '🩺 สุขภาพดิจิทัลสำคัญมากนะครับ! อย่าลืมใช้กฎ 20-20-20: มองหน้าจอ 20 นาที ให้พักสายตามองไกล 20 ฟุต นาน 20 วินาที เพื่อถนอมดวงตา!',
-    'นักอนุรักษ์สิ่งแวดล้อม':
-      '🌱 รู้ไหมครับว่าต้นไม้เพียง 1 ต้นช่วยดูดซับก๊าซคาร์บอนไดออกไซด์ได้มากมาย เราสามารถใช้เซนเซอร์ Micro:bit วัดความชื้นดินเพื่อประหยัดน้ำได้อีกด้วย!',
-  };
+  const handleEvaluatePromptWithGemini = async () => {
+    if (isEvaluatingPrompt) return;
+    setIsEvaluatingPrompt(true);
+    setPromptEvalError(null);
 
-  const getSimulatedAiOutput = () => {
-    return (
-      sampleAiResponses[role] ||
-      `🤖 [AI ตอบกลับ]: สวัสดีครับ! ในฐานะ ${role} ยินดีช่วยเหลือน้องๆ ครับ!\n\nคำตอบสำหรับ "${task}" ในรูปแบบ ${style}:\n\nนี่คือข้อมูลที่น่าสนใจและสนุกสนาน เหมาะกับนักเรียนที่อยากค้นคว้าต่อในยุคดิจิทัลครับ!`
-    );
+    try {
+      const response = await fetch('/api/prompt-lab/evaluate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          role,
+          task,
+          style,
+          constraint,
+          missionTitle: 'Kids AI & Safe Prompting Lab',
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data?.success || !data?.aiReply || !data?.rubric) {
+        const msg =
+          data?.errorCode === 'GEMINI_KEY_MISSING'
+            ? 'ยังไม่ได้ตั้งค่า GEMINI_API_KEY บนเซิร์ฟเวอร์ — ให้คุณครูเปิด Settings > Secrets เพื่อเพิ่มคีย์ก่อนใช้งาน AI จริง'
+            : data?.error || `ไม่สามารถประเมิน Prompt ได้ในขณะนี้ (HTTP ${response.status})`;
+        setPromptEvalError(msg);
+        return;
+      }
+
+      setAiEvalResult({
+        aiReply: String(data.aiReply),
+        rubric: {
+          roleScore: Number(data.rubric.roleScore || 0),
+          taskScore: Number(data.rubric.taskScore || 0),
+          styleScore: Number(data.rubric.styleScore || 0),
+          constraintScore: Number(data.rubric.constraintScore || 0),
+          totalScore: Number(data.rubric.totalScore || 0),
+          strength: String(data.rubric.strength || ''),
+          improvementTip: String(data.rubric.improvementTip || ''),
+        },
+      });
+    } catch {
+      setPromptEvalError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ AI ได้ กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่ครับ');
+    } finally {
+      setIsEvaluatingPrompt(false);
+    }
   };
 
   // Scenarios for Deepfake Buster
@@ -431,31 +629,113 @@ export const AiPromptLab: React.FC<AiPromptLabProps> = ({ onBack, addPoints, onC
               </div>
             </div>
 
-            {/* AI Response Simulator */}
-            <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm">
-              <div className="flex items-center justify-between mb-4">
+            {/* Live Real Gemini Evaluator & Prompt Quality Rubric */}
+            <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-bold text-slate-900 flex items-center gap-2">
-                  <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                  ผลลัพธ์จำลองจาก AI (AI Output Simulator)
+                  <div className={`w-2.5 h-2.5 rounded-full ${isEvaluatingPrompt ? 'bg-amber-500 animate-ping' : 'bg-emerald-500 animate-pulse'}`} />
+                  ผลลัพธ์และเกณฑ์ประเมินจาก Gemini AI จริง
                 </div>
-                <AudioReaderButton textToRead={getSimulatedAiOutput()} size="sm" />
+                {aiEvalResult && (
+                  <AudioReaderButton textToRead={aiEvalResult.aiReply} size="sm" />
+                )}
               </div>
 
-              <div className="p-4 bg-purple-50/50 rounded-2xl border border-purple-100 text-xs text-slate-700 leading-relaxed whitespace-pre-line">
-                {getSimulatedAiOutput()}
-              </div>
+              <button
+                type="button"
+                disabled={isEvaluatingPrompt}
+                onClick={() => void handleEvaluatePromptWithGemini()}
+                className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 disabled:opacity-60 text-white font-bold text-xs sm:text-sm shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {isEvaluatingPrompt ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>กำลังส่ง Prompt ให้ Gemini AI ประเมินผล...</span>
+                  </>
+                ) : (
+                  <>
+                    <Zap className="w-4 h-4" />
+                    <span>ส่งให้ AI จริงประเมินผล (Gemini)</span>
+                  </>
+                )}
+              </button>
 
-              <div className="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between">
-                <span className="text-[11px] text-slate-500">ทดลองสร้างคำสั่งหลากหลายเพื่อดูผลลัพธ์</span>
+              {promptEvalError && (
+                <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2 leading-relaxed">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>{promptEvalError}</span>
+                </div>
+              )}
+
+              {!aiEvalResult && !promptEvalError && (
+                <div className="p-4 rounded-2xl bg-slate-50 border border-dashed border-slate-300 text-xs text-slate-500 text-center leading-relaxed">
+                  เลือก Role · Task · Style · Constraint ด้านซ้าย แล้วกดปุ่ม &quot;ส่งให้ AI จริงประเมินผล&quot; เพื่อดูคำตอบและคะแนน Rubric 4 ด้านเต็ม 100
+                </div>
+              )}
+
+              {aiEvalResult && (
+                <div className="space-y-4">
+                  <div className="p-4 bg-purple-50/70 rounded-2xl border border-purple-200 text-xs text-slate-800 leading-relaxed whitespace-pre-line">
+                    {aiEvalResult.aiReply}
+                  </div>
+
+                  {/* 4-Part Prompt Quality Rubric */}
+                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <Award className="w-4 h-4 text-amber-500" />
+                        คะแนนคุณภาพคำสั่ง (Prompt Rubric)
+                      </span>
+                      <span className="font-mono text-sm font-black text-indigo-700">
+                        {aiEvalResult.rubric.totalScore}/100
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5 text-[11px]">
+                      {[
+                        { label: 'บทบาท (Role)', val: aiEvalResult.rubric.roleScore, color: 'bg-purple-600' },
+                        { label: 'คำสั่งหลัก (Task)', val: aiEvalResult.rubric.taskScore, color: 'bg-indigo-600' },
+                        { label: 'รูปแบบ (Style)', val: aiEvalResult.rubric.styleScore, color: 'bg-sky-600' },
+                        { label: 'ข้อจำกัด (Constraint)', val: aiEvalResult.rubric.constraintScore, color: 'bg-amber-500' },
+                      ].map((bar) => (
+                        <div key={bar.label} className="space-y-1">
+                          <div className="flex justify-between font-semibold text-slate-700">
+                            <span>{bar.label}</span>
+                            <span className="font-mono">{bar.val}/25</span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${bar.color}`}
+                              style={{ width: `${Math.min(100, Math.round((bar.val / 25) * 100))}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-200 space-y-1 text-[11px] text-slate-700">
+                      <div>
+                        <strong className="text-emerald-700">✓ จุดเด่น:</strong> {aiEvalResult.rubric.strength}
+                      </div>
+                      <div>
+                        <strong className="text-indigo-700">💡 คำแนะนำอัปเกรด:</strong> {aiEvalResult.rubric.improvementTip}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
+                <span className="text-[11px] text-slate-500">ทดลองประเมิน Prompt เพื่อปลดล็อก XP</span>
                 <button
-                  disabled={promptBuilderClaimed}
+                  disabled={promptBuilderClaimed || !aiEvalResult}
                   onClick={() => {
-                    if (promptBuilderClaimed) return;
+                    if (promptBuilderClaimed || !aiEvalResult) return;
                     setPromptBuilderClaimed(true);
                     try {
                       localStorage.setItem('coderkids_ai_prompt_builder_claimed', 'true');
                     } catch {}
-                    addPoints(10, 'ฝึกผสมคำสั่ง AI Prompt Builder', 'thinking', {
+                    addPoints(10, 'ฝึกผสมคำสั่งและประเมินผล AI Prompt Builder', 'thinking', {
                       uniqueKey: 'ai_prompt_builder_complete',
                     });
                     onCelebrate('points_milestone', 'เก่งมาก!', 'คุณได้เรียนรู้โครงสร้างการสั่งงาน AI ยุคใหม่ (+10 แต้ม)', '💡');
@@ -463,10 +743,16 @@ export const AiPromptLab: React.FC<AiPromptLabProps> = ({ onBack, addPoints, onC
                   className={`text-xs font-bold px-3.5 py-1.5 rounded-xl shadow-sm transition-all ${
                     promptBuilderClaimed
                       ? 'bg-emerald-100 text-emerald-700 border border-emerald-200 cursor-not-allowed'
+                      : !aiEvalResult
+                      ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
                       : 'bg-purple-600 hover:bg-purple-700 text-white cursor-pointer'
                   }`}
                 >
-                  {promptBuilderClaimed ? 'รับแต้มสำเร็จแล้ว ✓' : 'สะสมแต้มสำเร็จ (+10 XP)'}
+                  {promptBuilderClaimed
+                    ? 'รับแต้มสำเร็จแล้ว ✓'
+                    : !aiEvalResult
+                    ? 'ส่งประเมิน AI ก่อนรับ XP'
+                    : 'สะสมแต้มสำเร็จ (+10 XP)'}
                 </button>
               </div>
             </div>
@@ -492,9 +778,17 @@ export const AiPromptLab: React.FC<AiPromptLabProps> = ({ onBack, addPoints, onC
             <h2 className="text-lg sm:text-xl font-bold text-slate-900 mb-2">
               {busterScenarios[currentScenarioIndex].title}
             </h2>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-6">
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-4">
               {busterScenarios[currentScenarioIndex].description}
             </p>
+
+            {/* Visual Forensic Scene SVG */}
+            <div className="mb-5">
+              {renderScenarioForensicSvg(
+                busterScenarios[currentScenarioIndex].id,
+                Boolean(revealedClues[currentScenarioIndex])
+              )}
+            </div>
 
             {/* Clue Revealer */}
             <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 mb-6">

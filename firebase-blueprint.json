@@ -325,7 +325,26 @@
         },
         "status": {
           "type": "string",
-          "enum": ["ผ่านเกณฑ์", "รอพัฒนา", "ดีเยี่ยม"]
+          "enum": ["ผ่านเกณฑ์", "รอพัฒนา", "ดีเยี่ยม", "ปรับปรุง"]
+        },
+        "indicator1": {
+          "type": "integer"
+        },
+        "indicator2": {
+          "type": "integer"
+        },
+        "indicator3": {
+          "type": "integer"
+        },
+        "indicator4": {
+          "type": "integer"
+        },
+        "attendancePercent": {
+          "type": "integer"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
         },
         "teacherUid": {
           "type": "string",
@@ -615,6 +634,10 @@
         },
         "lastAnswerIndex": {
           "type": "integer"
+        },
+        "hasAnsweredFirstQuestion": {
+          "type": "boolean",
+          "description": "Whether the participant has answered or completed Question 1 in this live room."
         },
         "createdAt": {
           "type": "string",
@@ -1352,6 +1375,242 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserBattleStats": {
+      "title": "UserBattleStats",
+      "description": "Isolated Battle XP ledger synced separately from main learning XP.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "totalBattlePoints": { "type": "integer" },
+        "codingBattlePoints": { "type": "integer" },
+        "onetBattlePoints": { "type": "integer" },
+        "teamBattlePoints": { "type": "integer" },
+        "quickBattlePoints": { "type": "integer" },
+        "unlockedRewardIds": { "type": "array" },
+        "claimedActivities": { "type": "array" },
+        "recentLogs": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "totalBattlePoints",
+        "codingBattlePoints",
+        "onetBattlePoints",
+        "teamBattlePoints",
+        "quickBattlePoints",
+        "unlockedRewardIds",
+        "claimedActivities",
+        "recentLogs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExamHistoryAttempt": {
+      "title": "ExamHistoryAttempt",
+      "description": "Saved Mock O-NET Exam or Exam Arena attempt with diagnostics and focus metrics.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "examMode": {
+          "type": "string",
+          "enum": ["mock_onet", "exam_arena"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "score": { "type": "integer" },
+        "maxScore": { "type": "integer" },
+        "percent": { "type": "integer" },
+        "correctCount": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "durationSeconds": { "type": "integer" },
+        "tabSwitchCount": { "type": "integer" },
+        "weakestIndicator": { "type": "string", "maxLength": 120 },
+        "indicatorSummary": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "examMode",
+        "title",
+        "score",
+        "maxScore",
+        "percent",
+        "correctCount",
+        "totalQuestions",
+        "durationSeconds",
+        "tabSwitchCount",
+        "weakestIndicator",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TeamBattleRoom": {
+      "title": "TeamBattleRoom",
+      "description": "Real-time Team Battle Arena room with live 4-team scores and synced Student Buzzer.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "stage": { "type": "string", "enum": ["lobby", "question", "podium"] },
+        "currentQuestionIndex": { "type": "integer" },
+        "currentPhase": { "type": "string", "enum": ["answering", "buzzer", "locked", "revealed"] },
+        "teamScores": { "type": "object" },
+        "activeBuzzTeamId": { "type": "string", "maxLength": 20 },
+        "activeBuzzStudentName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active", "closed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomCode",
+        "hostUid",
+        "hostName",
+        "title",
+        "stage",
+        "currentQuestionIndex",
+        "currentPhase",
+        "teamScores",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TeamBattleParticipant": {
+      "title": "TeamBattleParticipant",
+      "description": "Student participant enrolled in a TeamBattleRoom with Q1 anti-cheat flag.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "teamId": { "type": "string", "enum": ["red", "blue", "green", "yellow"] },
+        "buzzCount": { "type": "integer" },
+        "hasAnsweredFirstQuestion": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomCode",
+        "userId",
+        "displayName",
+        "teamId",
+        "buzzCount",
+        "hasAnsweredFirstQuestion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TeamBattleBuzz": {
+      "title": "TeamBattleBuzz",
+      "description": "Real-time student buzzer event inside a TeamBattleRoom.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "teamId": { "type": "string", "enum": ["red", "blue", "green", "yellow"] },
+        "questionIndex": { "type": "integer" },
+        "buzzOrderMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomCode",
+        "participantId",
+        "displayName",
+        "teamId",
+        "questionIndex",
+        "buzzOrderMs",
+        "createdAt"
+      ]
+    },
+    "VirtualClassroomAttendance": {
+      "title": "VirtualClassroomAttendance",
+      "description": "QR Pass and teacher-verified attendance check-in record for a VirtualClassroom.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "grade": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["present", "late", "excused"] },
+        "method": { "type": "string", "enum": ["qr_scan", "manual_teacher"] },
+        "bonusPoints": { "type": "integer" },
+        "recordedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sessionDate": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomCode",
+        "studentId",
+        "studentName",
+        "grade",
+        "status",
+        "method",
+        "bonusPoints",
+        "recordedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1435,9 +1694,33 @@
       "schema": { "$ref": "#/entities/VirtualClassroomMaterial" },
       "description": "Digital lesson materials curated by teachers for a VirtualClassroom."
     },
+    "/users/{userId}/battleStats/{statsDocId}": {
+      "schema": { "$ref": "#/entities/UserBattleStats" },
+      "description": "Isolated Battle XP ledger synced per user (doc ID: state)."
+    },
+    "/users/{userId}/examHistory/{attemptId}": {
+      "schema": { "$ref": "#/entities/ExamHistoryAttempt" },
+      "description": "Immutable Mock O-NET and Exam Arena attempt records owned by the user."
+    },
+    "/teamBattleRooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/TeamBattleRoom" },
+      "description": "Real-time Team Battle Arena room state and team scores."
+    },
+    "/teamBattleRooms/{roomCode}/participants/{participantId}": {
+      "schema": { "$ref": "#/entities/TeamBattleParticipant" },
+      "description": "Participants enrolled in a TeamBattleRoom."
+    },
+    "/teamBattleRooms/{roomCode}/buzzes/{buzzId}": {
+      "schema": { "$ref": "#/entities/TeamBattleBuzz" },
+      "description": "Real-time student buzzer events in a TeamBattleRoom."
+    },
     "/virtualClassrooms/{roomCode}/posts/{postId}": {
       "schema": { "$ref": "#/entities/VirtualClassroomPost" },
       "description": "Classroom Q&A feed posts inside a VirtualClassroom."
+    },
+    "/virtualClassrooms/{roomCode}/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/VirtualClassroomAttendance" },
+      "description": "Real QR Pass and teacher-verified attendance records inside a VirtualClassroom."
     }
   }
 }

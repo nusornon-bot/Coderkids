@@ -28,6 +28,9 @@ import {
   Sparkles,
   Power,
   Eraser,
+  LogOut,
+  AlertTriangle,
+  Trophy,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { AudioReaderButton } from './AudioReaderButton.tsx';
@@ -62,10 +65,17 @@ import {
   markClosedRoomRewardClaimed,
 } from '../utils/battleCloseSummary.ts';
 import {
-  hasJoinedBattleRoomInStorage,
+  canRejoinBattleRoomInStorage,
+  clearBattleRoomJoinInStorage,
+  markBattleRoomFirstQuestionAnsweredInStorage,
   markBattleRoomJoinedInStorage,
   getDuplicateJoinAlertMessage,
 } from '../utils/battleJoinGuard.ts';
+import {
+  awardLiveBattlePoints,
+  loadBattlePointsState,
+  type LiveBattleMode,
+} from '../utils/battlePointsStore.ts';
 import {
   LiveQuizParticipantRecord,
   closeLiveRoomAndClearParticipantsInFirestore,
@@ -75,6 +85,7 @@ import {
   hasParticipantJoinedLiveRoomInFirestore,
   isCloudFirestoreReadyForUser,
   joinOrUpdateLiveParticipantInFirestore,
+  removeUnstartedLiveParticipantFromFirestore,
   resetLiveRoomScoresInFirestore,
   subscribeLiveParticipantsInFirestore,
   subscribeLiveRoomInFirestore,
@@ -85,7 +96,14 @@ interface OnetBattleModalProps {
   onClose: () => void;
   studentName: string;
   isTeacher?: boolean;
-  addPoints: (amount: number, reason: string, category: 'thinking', options?: any) => void;
+  battlePoints?: number;
+  onAwardBattlePoints?: (params: {
+    mode: LiveBattleMode;
+    amount: number;
+    reason: string;
+    roomCode?: string;
+    uniqueKey?: string;
+  }) => boolean;
   onCelebrate: (
     type: 'badge' | 'module_completed' | 'points_milestone' | 'quiz_perfect',
     title: string,
@@ -187,9 +205,38 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
   onClose,
   studentName,
   isTeacher = false,
-  addPoints,
+  battlePoints,
+  onAwardBattlePoints,
   onCelebrate,
 }) => {
+  const [localBattlePoints, setLocalBattlePoints] = useState<number>(
+    () => battlePoints ?? loadBattlePointsState().onetBattlePoints
+  );
+  const displayedBattlePoints =
+    typeof battlePoints === 'number' ? battlePoints : localBattlePoints;
+
+  useEffect(() => {
+    if (typeof battlePoints === 'number') {
+      setLocalBattlePoints(battlePoints);
+    } else if (isOpen) {
+      setLocalBattlePoints(loadBattlePointsState().onetBattlePoints);
+    }
+  }, [battlePoints, isOpen]);
+
+  const awardOnetBattleXp = (
+    amount: number,
+    reason: string,
+    roomCode?: string,
+    uniqueKey?: string
+  ) => {
+    if (onAwardBattlePoints) {
+      onAwardBattlePoints({ mode: 'onet', amount, reason, roomCode, uniqueKey });
+    } else {
+      const res = awardLiveBattlePoints({ mode: 'onet', amount, reason, roomCode, uniqueKey });
+      setLocalBattlePoints(res.state.onetBattlePoints);
+    }
+  };
+
   const [activeView, setActiveView] = useState<'arena' | 'bank'>('arena');
   const [gameState, setGameState] = useState<
     'lobby' | 'playing' | 'roundResult' | 'podium' | 'closedSummary'
@@ -203,6 +250,9 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
   const [copiedPin, setCopiedPin] = useState<boolean>(false);
   const [isOpeningOrJoining, setIsOpeningOrJoining] = useState<boolean>(false);
   const [isClosingOrClearing, setIsClosingOrClearing] = useState<boolean>(false);
+  const [showLeaveRoomWarning, setShowLeaveRoomWarning] = useState<boolean>(false);
+  const [pendingCloseAfterLeave, setPendingCloseAfterLeave] = useState<boolean>(false);
+  const [isLeavingRoom, setIsLeavingRoom] = useState<boolean>(false);
   const [cloudParticipants, setCloudParticipants] = useState<LiveQuizParticipantRecord[]>([]);
   const [isScoreboardExpanded, setIsScoreboardExpanded] = useState<boolean>(false);
   const [closedSummary, setClosedSummary] = useState<BattleClosedSummaryData | null>(null);
@@ -365,17 +415,17 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
 
           if (reward && reward.xpReward > 0 && !hasClaimedClosedRoomReward(room.roomCode)) {
             markClosedRoomRewardClaimed(room.roomCode);
-            addPoints(
+            awardOnetBattleXp(
               reward.xpReward,
-              `รางวัลเหรียญ XP ${reward.medalTitle} (O-NET Battle ห้อง ${room.roomCode})`,
-              'thinking',
-              { uniqueKey: `battle_close_onet_${room.roomCode}`, allowLargeReward: true }
+              `รางวัล ${reward.medalTitle} (O-NET Battle ห้อง ${room.roomCode})`,
+              room.roomCode,
+              `battle_close_onet_${room.roomCode}`
             );
             if (reward.isTopThree) {
               onCelebrate(
                 'points_milestone',
                 `คว้า${reward.medalTitle} O-NET Battle!`,
-                `ได้รับเหรียญรางวัล +${reward.xpReward} XP จากห้องประลอง O-NET รหัส ${room.roomCode}`,
+                `ได้รับแต้มสมรภูมิ +${reward.xpReward} Battle XP (แยกจากแต้มบทเรียนหลัก) จากห้องประลอง O-NET รหัส ${room.roomCode}`,
                 reward.rank === 1 ? '🥇' : reward.rank === 2 ? '🥈' : '🥉'
               );
             }
@@ -664,7 +714,13 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
         }
       }
       setCloudParticipants((prev) =>
-        prev.map((p) => ({ ...p, score: 0, streak: 0, lastAnswerIndex: -1 }))
+        prev.map((p) => ({
+          ...p,
+          score: 0,
+          streak: 0,
+          lastAnswerIndex: -1,
+          hasAnsweredFirstQuestion: false,
+        }))
       );
       setScore(0);
       setCorrectCount(0);
@@ -805,10 +861,11 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
       return;
     }
 
-    if (hasJoinedBattleRoomInStorage('onet', enteredPin)) {
+    const localJoinCheck = canRejoinBattleRoomInStorage('onet', enteredPin);
+    if (!localJoinCheck.allowed) {
       setBankNotice({
         type: 'error',
-        text: getDuplicateJoinAlertMessage(enteredPin, true),
+        text: getDuplicateJoinAlertMessage(enteredPin, true, { afterFirstQuestion: true }),
       });
       return;
     }
@@ -917,10 +974,10 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
         () => false
       );
       if (alreadyJoinedInCloud) {
-        markBattleRoomJoinedInStorage('onet', enteredPin, playerNickname || studentName);
+        markBattleRoomFirstQuestionAnsweredInStorage('onet', enteredPin);
         setBankNotice({
           type: 'error',
-          text: getDuplicateJoinAlertMessage(enteredPin, true),
+          text: getDuplicateJoinAlertMessage(enteredPin, true, { afterFirstQuestion: true }),
         });
         return;
       }
@@ -935,6 +992,7 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
             score: 0,
             streak: 0,
             lastAnswerIndex: -1,
+            hasAnsweredFirstQuestion: false,
           },
           { preventDuplicateCreate: true }
         );
@@ -946,15 +1004,17 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
       }
 
       if (duplicateBlockedByCloud) {
-        markBattleRoomJoinedInStorage('onet', enteredPin, playerNickname || studentName);
+        markBattleRoomFirstQuestionAnsweredInStorage('onet', enteredPin);
         setBankNotice({
           type: 'error',
-          text: getDuplicateJoinAlertMessage(enteredPin, true),
+          text: getDuplicateJoinAlertMessage(enteredPin, true, { afterFirstQuestion: true }),
         });
         return;
       }
 
       markBattleRoomJoinedInStorage('onet', enteredPin, playerNickname || studentName);
+      setShowLeaveRoomWarning(false);
+      setPendingCloseAfterLeave(false);
       awardedXpRoomRef.current = null;
       setJoinedRoomCode(enteredPin);
       setJoinedHostName(hostName);
@@ -1024,6 +1084,11 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
       });
     }
 
+    // Mark Question 1 completed/answered so student cannot leave & re-enter this same room
+    if (!isTeacher && joinedRoomCode) {
+      markBattleRoomFirstQuestionAnsweredInStorage('onet', joinedRoomCode);
+    }
+
     const activeCode = isTeacher ? (isRoomOpenedByTeacher ? gamePin : '') : joinedRoomCode;
     if (activeCode) {
       joinOrUpdateLiveParticipantInFirestore({
@@ -1033,6 +1098,7 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
         score: nextScore,
         streak: nextStreak,
         lastAnswerIndex: index,
+        hasAnsweredFirstQuestion: true,
       }).catch(() => {});
     }
 
@@ -1061,17 +1127,17 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
         : joinedRoomCode || '__solo_student__';
       if (earnedXP > 0 && awardedXpRoomRef.current !== xpRoomKey) {
         awardedXpRoomRef.current = xpRoomKey;
-        addPoints(
+        awardOnetBattleXp(
           earnedXP,
           `ประลองสด O-NET Battle ${setLabelText} (${correctCount}/${activeQuestions.length} ข้อ, ${score} pts)`,
-          'thinking',
-          { uniqueKey: `battle_podium_onet_${xpRoomKey}`, allowLargeReward: true }
+          joinedRoomCode || (isRoomOpenedByTeacher ? gamePin : undefined),
+          `battle_podium_onet_${xpRoomKey}`
         );
       }
       onCelebrate(
         correctCount === activeQuestions.length ? 'quiz_perfect' : 'points_milestone',
         'แชมป์สังเวียน Live Classroom O-NET!',
-        `ตอบถูก ${correctCount}/${activeQuestions.length} ข้อ (${score} แต้ม) รับ +${earnedXP} XP`,
+        `ตอบถูก ${correctCount}/${activeQuestions.length} ข้อ (${score} แต้ม) · รับ +${earnedXP} Battle XP (แต้มแยกเฉพาะสมรภูมิ Battle)`,
         '🎓'
       );
     }
@@ -1186,10 +1252,60 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
     studentName,
   ]);
 
+  const isStudentInActiveJoinedRoom =
+    !isTeacher &&
+    Boolean(joinedRoomCode) &&
+    (gameState === 'playing' || gameState === 'roundResult');
+  const hasAnsweredFirstQuestion = currentRound > 0 || isAnswerSubmitted;
+
+  const handleRequestStudentLeaveRoom = (closeModalAfter: boolean) => {
+    setPendingCloseAfterLeave(closeModalAfter);
+    setShowLeaveRoomWarning(true);
+  };
+
+  const handleConfirmStudentLeaveRoom = async () => {
+    if (!joinedRoomCode) {
+      setShowLeaveRoomWarning(false);
+      if (pendingCloseAfterLeave) {
+        setPendingCloseAfterLeave(false);
+        onClose();
+      }
+      return;
+    }
+
+    const leavingCode = joinedRoomCode;
+    const canRejoin = !hasAnsweredFirstQuestion;
+    setIsLeavingRoom(true);
+    try {
+      if (canRejoin) {
+        clearBattleRoomJoinInStorage('onet', leavingCode);
+        await removeUnstartedLiveParticipantFromFirestore(leavingCode).catch(() => false);
+        resetStudentSession({
+          type: 'info',
+          text: `ออกจากห้อง O-NET รหัส ${leavingCode} แล้ว · เนื่องจากคุณยังไม่ได้ทำแบบทดสอบข้อแรก จึงสามารถกรอกรหัสห้องเดิมเพื่อกลับเข้ามาใหม่ได้`,
+        });
+      } else {
+        markBattleRoomFirstQuestionAnsweredInStorage('onet', leavingCode);
+        resetStudentSession({
+          type: 'error',
+          text: `ออกจากห้อง O-NET รหัส ${leavingCode} แล้ว · เนื่องจากคุณได้ทำแบบทดสอบข้อแรกไปแล้ว จึงไม่สามารถกลับเข้าห้องนี้ซ้ำได้`,
+        });
+      }
+      setShowLeaveRoomWarning(false);
+      const shouldClose = pendingCloseAfterLeave;
+      setPendingCloseAfterLeave(false);
+      if (shouldClose) {
+        onClose();
+      }
+    } finally {
+      setIsLeavingRoom(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto">
       <div
-        className={`bg-slate-900 text-white rounded-3xl border border-amber-500/25 shadow-2xl transition-all duration-300 w-full my-auto max-h-[94vh] overflow-y-auto ${
+        className={`relative bg-slate-900 text-white rounded-3xl border border-amber-500/25 shadow-2xl transition-all duration-300 w-full my-auto max-h-[94vh] overflow-y-auto ${
           isTeacher && isProjectorMode
             ? 'max-w-6xl min-h-[85vh] p-6 sm:p-8'
             : !isTeacher && gameState === 'lobby'
@@ -1214,6 +1330,19 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {!isTeacher && (
+              <div
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-400/35 text-emerald-300 text-xs font-bold"
+                title="แต้มสะสมเฉพาะ Live Classroom O-NET Battle (แยกออกจากแต้มของระบบอื่นๆ)"
+              >
+                <Trophy className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>แต้ม Battle:</span>
+                <span className="font-mono font-black text-white tabular-nums">
+                  {displayedBattlePoints.toLocaleString()}
+                </span>
+                <span className="text-[10px] text-emerald-200/80 hidden sm:inline">(แยกอิสระ)</span>
+              </div>
+            )}
             {!isTeacher &&
               (joinedRoomCode || (gameState === 'closedSummary' && closedSummary?.roomCode)) && (
               <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-300 text-xs font-bold">
@@ -1223,6 +1352,16 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
                   {joinedRoomCode || closedSummary?.roomCode}
                 </span>
               </div>
+            )}
+            {isStudentInActiveJoinedRoom && (
+              <button
+                type="button"
+                onClick={() => handleRequestStudentLeaveRoom(false)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-200 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>ออกจากห้อง</span>
+              </button>
             )}
             {/* Teacher-only controls: Question Bank switcher & Projector Mode */}
             {isTeacher &&
@@ -1261,7 +1400,7 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
                 disabled={isClosingOrClearing}
                 onClick={handleTeacherCloseRoom}
                 className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/45 text-amber-200 rounded-xl transition-colors flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40"
-                title="ปิดห้อง Battle แจกเหรียญ XP รางวัลให้อันดับ 1–3 อัตโนมัติ และลบรายชื่อผู้เข้าร่วม"
+                title="ปิดห้อง Battle แจกแต้ม Battle XP รางวัลให้อันดับ 1–3 อัตโนมัติ และลบรายชื่อผู้เข้าร่วม"
               >
                 <Power className="w-3.5 h-3.5" />
                 <span>ปิดห้อง &amp; แจก XP</span>
@@ -1285,6 +1424,10 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
             <button
               type="button"
               onClick={() => {
+                if (isStudentInActiveJoinedRoom) {
+                  handleRequestStudentLeaveRoom(true);
+                  return;
+                }
                 if (!isTeacher && (gameState === 'podium' || gameState === 'closedSummary')) {
                   resetStudentSession(null);
                 } else if (isTeacher && gameState === 'closedSummary') {
@@ -1747,6 +1890,7 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
             isTeacher={isTeacher}
             currentParticipantId={currentParticipantId}
             studentReward={closedStudentReward}
+            battlePointsBalance={!isTeacher ? displayedBattlePoints : undefined}
             removedCount={closedRemovedCount}
             isBusy={isOpeningOrJoining || isClosingOrClearing}
             onCreateNewRoom={isTeacher ? handleCreateBattleRoom : undefined}
@@ -1788,7 +1932,7 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
             <div className="space-y-1">
               <h4 className="text-lg font-black text-white">เข้าร่วมห้องประลอง O-NET สด</h4>
               <p className="text-xs text-slate-400">
-                กรอกรหัส Game PIN ที่คุณครูเปิดไว้หน้าห้องเรียนเพื่อเริ่มตะลุยข้อสอบ O-NET
+                กรอกรหัส Game PIN ที่คุณครูเปิดไว้หน้าห้องเรียนเพื่อเริ่มตะลุยข้อสอบ O-NET (แต้ม Battle แยกจากแต้มระบบอื่นๆ)
               </p>
             </div>
 
@@ -2456,6 +2600,7 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
             stage="live"
             isTeacher={isTeacher}
             currentParticipantId={currentParticipantId}
+            battlePointsBalance={!isTeacher ? displayedBattlePoints : undefined}
             personalStats={{
               displayName: playerNickname || studentName || 'ผู้เรียน',
               correctCount,
@@ -2482,6 +2627,90 @@ export const OnetBattleModal: React.FC<OnetBattleModalProps> = ({
               onClose();
             }}
           />
+        )}
+
+        {/* Leave Room Confirmation & Re-join Warning Dialog */}
+        {showLeaveRoomWarning && isStudentInActiveJoinedRoom && (
+          <div
+            className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-fade-in"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="onet-leave-room-warning-title"
+          >
+            <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-slate-700 shadow-2xl p-6 space-y-4">
+              <div className="flex items-start gap-3">
+                <div
+                  className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                    hasAnsweredFirstQuestion
+                      ? 'bg-rose-500/20 border border-rose-500/40 text-rose-300'
+                      : 'bg-amber-500/20 border border-amber-500/40 text-amber-300'
+                  }`}
+                >
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div className="space-y-1">
+                  <h4
+                    id="onet-leave-room-warning-title"
+                    className="text-base sm:text-lg font-extrabold text-white"
+                  >
+                    แจ้งเตือนก่อนออกจากห้องประลอง
+                  </h4>
+                  <p className="text-xs text-slate-400 font-mono">
+                    ห้อง Live Classroom O-NET Battle · PIN {joinedRoomCode}
+                  </p>
+                </div>
+              </div>
+
+              {hasAnsweredFirstQuestion ? (
+                <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-500/35 text-xs sm:text-sm text-rose-100 leading-relaxed space-y-1.5">
+                  <p className="font-bold text-rose-300">
+                    คุณได้ทำแบบทดสอบข้อแรกไปแล้ว!
+                  </p>
+                  <p>
+                    หากกดยืนยันออกจากห้องตอนนี้ ระบบจะบันทึกสิทธิ์ห้องรหัส{' '}
+                    <span className="font-mono font-bold text-white">{joinedRoomCode}</span>{' '}
+                    และคุณจะ<strong>ไม่สามารถกลับเข้าห้องนี้ซ้ำได้อีก</strong>
+                  </p>
+                </div>
+              ) : (
+                <div className="p-4 rounded-2xl bg-sky-500/15 border border-sky-500/35 text-xs sm:text-sm text-sky-100 leading-relaxed space-y-1.5">
+                  <p className="font-bold text-sky-300">
+                    คุณยังไม่ได้ทำแบบทดสอบข้อแรก (ข้อที่ 1)
+                  </p>
+                  <p>
+                    หากต้องการออกจากห้องตอนนี้ คุณยัง<strong>สามารถใช้รหัสห้อง {joinedRoomCode} กลับเข้ามาประลองอีกครั้งได้</strong>จนกว่าจะทำข้อแรกเสร็จ
+                  </p>
+                </div>
+              )}
+
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={isLeavingRoom}
+                  onClick={() => {
+                    setShowLeaveRoomWarning(false);
+                    setPendingCloseAfterLeave(false);
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs sm:text-sm font-bold transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  อยู่ต่อในห้องประลอง
+                </button>
+                <button
+                  type="button"
+                  disabled={isLeavingRoom}
+                  onClick={handleConfirmStudentLeaveRoom}
+                  className={`px-4 py-2.5 rounded-xl text-white text-xs sm:text-sm font-extrabold transition-colors inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 ${
+                    hasAnsweredFirstQuestion
+                      ? 'bg-rose-600 hover:bg-rose-500'
+                      : 'bg-amber-600 hover:bg-amber-500'
+                  }`}
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>{isLeavingRoom ? 'กำลังออกจากห้อง...' : 'ยืนยันออกจากห้อง'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </div>

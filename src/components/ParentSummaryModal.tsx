@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Award,
   Check,
   CheckCircle2,
   Compass,
@@ -8,12 +9,19 @@ import {
   HeartHandshake,
   MessageCircle,
   Printer,
+  Swords,
   TrendingUp,
   X,
 } from 'lucide-react';
 import type { PointTransaction, UserProfile } from '../types/index.ts';
 import type { ModuleProgressState } from '../utils/moduleProgressSummary.ts';
 import { loadMistakeBank } from '../utils/onetMistakeBank.ts';
+import { loadBattlePointsState } from '../utils/battlePointsStore.ts';
+import {
+  hydrateExamHistoryFromCloud,
+  loadExamHistory,
+  type LocalExamAttemptRecord,
+} from '../utils/examHistoryStore.ts';
 import {
   buildParentSummaryDigest,
   formatParentSummaryForLine,
@@ -38,17 +46,27 @@ export const ParentSummaryModal: React.FC<ParentSummaryModalProps> = ({
   transactions = [],
 }) => {
   const [copiedLine, setCopiedLine] = useState(false);
+  const [examHistory, setExamHistory] = useState<LocalExamAttemptRecord[]>(() => loadExamHistory());
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setExamHistory(loadExamHistory());
+    void hydrateExamHistoryFromCloud().then((list) => setExamHistory(list));
+  }, [isOpen]);
 
   const digest = useMemo(() => {
     const mistakeEntries = loadMistakeBank(profile.name);
+    const battlePointsState = loadBattlePointsState();
     return buildParentSummaryDigest({
       profile,
       points,
       moduleProgress,
       transactions,
       mistakeEntries,
+      battlePointsState,
+      examHistory,
     });
-  }, [profile, points, moduleProgress, transactions]);
+  }, [profile, points, moduleProgress, transactions, examHistory]);
 
   if (!isOpen) return null;
 
@@ -161,6 +179,38 @@ export const ParentSummaryModal: React.FC<ParentSummaryModalProps> = ({
               <div className="text-[11px] text-slate-500 dark:text-slate-400">คลังแก้ข้อผิด O-NET</div>
               <div className="text-sm font-black text-emerald-600 dark:text-emerald-400 font-mono tabular-nums mt-0.5">
                 แก้ได้ {digest.onetMasteredMistakes} · รอทวน {digest.onetPendingMistakes}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/60 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+                  <Swords className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">คะแนนสมรภูมิ Live Battle (แยกกระเป๋า)</div>
+                  <div className="text-sm font-black text-rose-600 dark:text-rose-400 font-mono tabular-nums">
+                    {digest.battlePointsTotal.toLocaleString()} Battle XP
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-900/60 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                  <Award className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">ประวัติสอบจำลอง O-NET 30 ข้อ</div>
+                  <div className="text-sm font-black text-indigo-700 dark:text-indigo-300 font-mono tabular-nums">
+                    {digest.mockOnetAttemptCount > 0 && digest.mockOnetBestPercent !== null
+                      ? `สูงสุด ${digest.mockOnetBestPercent}% · ล่าสุด ${digest.mockOnetLatestPercent}% (${digest.mockOnetAttemptCount} ครั้ง)`
+                      : 'ยังไม่ได้ทำแบบทดสอบจำลอง'}
+                  </div>
+                </div>
               </div>
             </div>
           </div>

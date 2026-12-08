@@ -1,4 +1,6 @@
 import type { PointTransaction, UserProfile } from '../types/index.ts';
+import type { LiveBattlePointsState } from './battlePointsStore.ts';
+import type { LocalExamAttemptRecord } from './examHistoryStore.ts';
 import { computeModuleCardStats, type ModuleProgressState } from './moduleProgressSummary.ts';
 import type { MistakeBankEntry } from './onetMistakeBank.ts';
 
@@ -19,6 +21,10 @@ export interface ParentSummaryDigest {
   school: string;
   streakDays: number;
   totalPoints: number;
+  battlePointsTotal: number;
+  mockOnetAttemptCount: number;
+  mockOnetBestPercent: number | null;
+  mockOnetLatestPercent: number | null;
   completedModulesCount: number;
   totalActivitiesCount: number;
   overallVerdict: string;
@@ -34,6 +40,8 @@ export function buildParentSummaryDigest(params: {
   moduleProgress: ModuleProgressState;
   transactions: PointTransaction[];
   mistakeEntries?: MistakeBankEntry[];
+  battlePointsState?: LiveBattlePointsState;
+  examHistory?: LocalExamAttemptRecord[];
 }): ParentSummaryDigest {
   const stats = computeModuleCardStats(params.moduleProgress, params.transactions);
   const completedModulesCount = stats.filter((s) => s.done).length;
@@ -41,6 +49,24 @@ export function buildParentSummaryDigest(params: {
   const mistakes = params.mistakeEntries || [];
   const onetPendingMistakes = mistakes.filter((m) => !m.mastered).length;
   const onetMasteredMistakes = mistakes.filter((m) => m.mastered).length;
+
+  const battle = params.battlePointsState;
+  const battlePointsTotal = battle
+    ? Math.max(
+        battle.totalBattlePoints,
+        battle.codingBattlePoints +
+          battle.onetBattlePoints +
+          battle.teamBattlePoints +
+          battle.quickBattlePoints
+      )
+    : 0;
+
+  const mockAttempts = (params.examHistory || []).filter((a) => a.examMode === 'mock_onet');
+  const mockOnetAttemptCount = mockAttempts.length;
+  const mockOnetLatestPercent =
+    mockAttempts.length > 0 ? mockAttempts[mockAttempts.length - 1].percent : null;
+  const mockOnetBestPercent =
+    mockAttempts.length > 0 ? Math.max(...mockAttempts.map((a) => a.percent)) : null;
 
   const domainTips: Record<string, { praise: string; growing: string; tip: string }> = {
     safety: {
@@ -110,6 +136,10 @@ export function buildParentSummaryDigest(params: {
     school: params.profile.school || 'โรงเรียนอนุบาลนราธิวาส',
     streakDays: Math.max(1, params.profile.streakDays || 1),
     totalPoints: Math.max(0, Math.round(params.points || 0)),
+    battlePointsTotal,
+    mockOnetAttemptCount,
+    mockOnetBestPercent,
+    mockOnetLatestPercent,
     completedModulesCount,
     totalActivitiesCount,
     overallVerdict,
@@ -127,6 +157,19 @@ export function formatParentSummaryForLine(digest: ParentSummaryDigest): string 
     `สถานศึกษา: ${digest.school}`,
     `ผลประเมินภาพรวม: ${digest.overallVerdict}`,
     `• ผ่านแล้ว ${digest.completedModulesCount}/4 โมดูล · สะสม ${digest.totalPoints.toLocaleString()} XP · เรียนต่อเนื่อง ${digest.streakDays} วัน`,
+  ];
+
+  if (digest.battlePointsTotal > 0) {
+    lines.push(`• คะแนนแข่งขัน Live Battle (กระเป๋าแยก): ${digest.battlePointsTotal.toLocaleString()} Battle XP`);
+  }
+
+  if (digest.mockOnetAttemptCount > 0 && digest.mockOnetBestPercent !== null) {
+    lines.push(
+      `• จำลองสอบ O-NET 30 ข้อ: ทำแล้ว ${digest.mockOnetAttemptCount} ครั้ง · สูงสุด ${digest.mockOnetBestPercent}% (ล่าสุด ${digest.mockOnetLatestPercent ?? digest.mockOnetBestPercent}%)`
+    );
+  }
+
+  lines.push(
     ``,
     `🌟 ข้อสังเกตสำหรับผู้ปกครอง:`,
     digest.headlinePraise,
@@ -134,8 +177,8 @@ export function formatParentSummaryForLine(digest: ParentSummaryDigest): string 
     `📌 สรุปทักษะรายด้าน:`,
     ...digest.domains.map(
       (d) => `- ${d.title}: ${d.statusLabel} (${d.completionPercent}%)\n  แนะนำที่บ้าน: ${d.homeTip}`
-    ),
-  ];
+    )
+  );
 
   if (digest.onetPendingMistakes > 0 || digest.onetMasteredMistakes > 0) {
     lines.push(

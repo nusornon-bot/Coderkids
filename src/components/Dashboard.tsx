@@ -76,6 +76,7 @@ import {
   resolveAssignmentLaunchAction,
 } from '../utils/classroomMissionBridge.ts';
 import { getMistakeBankSummary } from '../utils/onetMistakeBank.ts';
+import type { LiveBattlePointsState } from '../utils/battlePointsStore.ts';
 
 interface DashboardProps {
   onNavigate: (moduleKey: string, subSection?: string) => void;
@@ -128,6 +129,7 @@ interface DashboardProps {
   onOpenOnboarding?: () => void;
   onOpenParentSummary?: () => void;
   onOpenFullMockOnet?: () => void;
+  battlePoints?: LiveBattlePointsState;
 }
 
 export const getGoalDestination = (goalText: string, category?: string) => {
@@ -285,6 +287,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onOpenOnboarding,
   onOpenParentSummary,
   onOpenFullMockOnet,
+  battlePoints,
 }) => {
   const [activeCategory, setActiveCategory] = useState<
     'all' | 'curriculum' | 'labs' | 'onet' | 'stem' | 'progress' | 'teacher'
@@ -2049,8 +2052,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   Live Classroom Coding Battle
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  ประลองความเร็วแก้โจทย์โค้ดสดในห้องเรียน สุ่มจากคลัง Scratch &amp; Micro:bit 144 ข้อแบบเรียลไทม์
+                  ประลองความเร็วแก้โจทย์โค้ดสดในห้องเรียน สุ่มจากคลัง Scratch &amp; Micro:bit 144 ข้อแบบเรียลไทม์ (แต้มแยกอิสระ)
                 </p>
+                {battlePoints && (
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 font-mono">
+                    <Trophy className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                    <span>{battlePoints.codingBattlePoints.toLocaleString()} Battle XP (แยกอิสระ)</span>
+                  </div>
+                )}
               </div>
               <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-rose-600 dark:text-rose-400">
                 <span>เปิดห้องประลองโค้ดสด</span>
@@ -2075,8 +2084,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   Live Classroom O-NET Battle
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  ประลองข้อสอบ O-NET ป.6 สดในห้องเรียนด้วย Game PIN สุ่มจากคลัง 20 ชุด (200 ข้อ) เลือกหมวดและระดับความยากได้
+                  ประลองข้อสอบ O-NET ป.6 สดในห้องเรียนด้วย Game PIN สุ่มจากคลัง 20 ชุด (200 ข้อ) เลือกหมวดและระดับความยากได้ (แต้มแยกอิสระ)
                 </p>
+                {battlePoints && (
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 font-mono">
+                    <Trophy className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                    <span>{battlePoints.onetBattlePoints.toLocaleString()} Battle XP (แยกอิสระ)</span>
+                  </div>
+                )}
               </div>
               <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-amber-600 dark:text-amber-400">
                 <span>เปิดห้องประลอง O-NET สด</span>
@@ -2633,8 +2648,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       17. Live Classroom Battle
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                      แข่งขันแก้บั๊กและตอบโจทย์โค้ดดิ้งแบบจับเวลาในชั้นเรียน สะสมคะแนนโบนัสพิเศษ
+                      แข่งขันแก้บั๊กและตอบโจทย์โค้ดดิ้งแบบจับเวลาในชั้นเรียน (แต้ม Battle แยกอิสระ)
                     </p>
+                    {battlePoints && (
+                      <div className="mt-1.5 text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                        🏆 {battlePoints.codingBattlePoints.toLocaleString()} Battle XP
+                      </div>
+                    )}
                   </div>
                   <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-orange-600 dark:text-orange-400">
                     <span>เปิด Live Battle</span>
@@ -2660,8 +2680,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       17.5 Live Classroom O-NET Battle
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                      ประลองคลังข้อสอบ O-NET ป.6 สดในชั้นเรียนด้วย Game PIN สุ่มข้อสอบจาก 20 ชุดมาตรฐาน
+                      ประลองคลังข้อสอบ O-NET ป.6 สดในชั้นเรียนด้วย Game PIN (แต้ม Battle แยกอิสระ)
                     </p>
+                    {battlePoints && (
+                      <div className="mt-1.5 text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                        🏆 {battlePoints.onetBattlePoints.toLocaleString()} Battle XP
+                      </div>
+                    )}
                   </div>
                   <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-amber-600 dark:text-amber-400">
                     <span>เปิด O-NET Battle</span>

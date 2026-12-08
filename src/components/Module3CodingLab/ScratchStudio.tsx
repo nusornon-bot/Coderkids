@@ -23,6 +23,9 @@ import {
   FileCode2,
   Cloud,
   Upload,
+  Brain,
+  Camera,
+  Star,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { PythonExportModal } from './PythonExportModal.tsx';
@@ -32,6 +35,19 @@ import {
   ScratchPythonExportMode,
 } from '../../utils/pythonExport.ts';
 import { buildScratchDraft, type LabShowcaseDraft } from '../../utils/labExportBridge.ts';
+import {
+  AI_BRIDGE_UPDATED_EVENT,
+  loadAiBridgeMetadata,
+  loadAiBridgeModelBundle,
+  type AiBridgeMetadata,
+} from '../../utils/aiModelBridge.ts';
+import {
+  deserializeTfjsModelFromJson,
+  disposeTfjsModel,
+  predictWithTfjsModel,
+  type TfjsTrainedModel,
+} from '../../utils/tfjsKidsClassifier.ts';
+import { extractSampleFromCanvas, extractSampleFromImageFile } from '../../data/kidsMlDatasets.ts';
 
 interface ScratchStudioProps {
   onComplete: () => void;
@@ -125,6 +141,60 @@ export const ScratchStudio: React.FC<ScratchStudioProps> = ({
   const [isCloudModalOpen, setIsCloudModalOpen] = useState<boolean>(false);
   const [exportMode, setExportMode] = useState<ScratchPythonExportMode>('playground');
   const [exportIncludeComments, setExportIncludeComments] = useState<boolean>(false);
+
+  // Goal Target Sprite & Collision Detection
+  const [goalEnabled, setGoalEnabled] = useState<boolean>(true);
+  const [goalPos, setGoalPos] = useState<{ x: number; y: number }>({ x: 80, y: 40 });
+  const goalPosRef = useRef<{ x: number; y: number }>({ x: 80, y: 40 });
+  const [goalHitCount, setGoalHitCount] = useState<number>(0);
+
+  // Kids AI Studio Vision Bridge
+  const [bridgeMeta, setBridgeMeta] = useState<AiBridgeMetadata | null>(() => loadAiBridgeMetadata());
+  const bridgeModelRef = useRef<TfjsTrainedModel | null>(null);
+  const [aiVisionFeedback, setAiVisionFeedback] = useState<string>('');
+  const [isAiCamOpen, setIsAiCamOpen] = useState<boolean>(false);
+  const aiVideoRef = useRef<HTMLVideoElement | null>(null);
+  const aiStreamRef = useRef<MediaStream | null>(null);
+
+  useEffect(() => {
+    goalPosRef.current = goalPos;
+  }, [goalPos]);
+
+  const loadScratchAiBridgeModel = useCallback(async () => {
+    const meta = loadAiBridgeMetadata();
+    setBridgeMeta(meta);
+    if (!meta?.hasBundle) {
+      disposeTfjsModel(bridgeModelRef.current);
+      bridgeModelRef.current = null;
+      return;
+    }
+    try {
+      const bundle = await loadAiBridgeModelBundle();
+      if (!bundle) return;
+      const res = await deserializeTfjsModelFromJson(bundle);
+      disposeTfjsModel(bridgeModelRef.current);
+      bridgeModelRef.current = res.trainedModel;
+    } catch {
+      // ignore error
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadScratchAiBridgeModel();
+    const onBridgeUpdate = () => {
+      void loadScratchAiBridgeModel();
+    };
+    window.addEventListener(AI_BRIDGE_UPDATED_EVENT, onBridgeUpdate);
+    return () => {
+      window.removeEventListener(AI_BRIDGE_UPDATED_EVENT, onBridgeUpdate);
+      disposeTfjsModel(bridgeModelRef.current);
+      bridgeModelRef.current = null;
+      if (aiStreamRef.current) {
+        aiStreamRef.current.getTracks().forEach((t) => t.stop());
+        aiStreamRef.current = null;
+      }
+    };
+  }, [loadScratchAiBridgeModel]);
 
   const SCRATCH_PRESET_EXPLANATIONS: Record<string, { title: string; concept: string; explanation: string; tip: string }> = {
     square: {
@@ -692,6 +762,33 @@ export const ScratchStudio: React.FC<ScratchStudioProps> = ({
         ctx.stroke();
       });
 
+      // 4.5 Draw Goal Star Sprite if enabled
+      if (goalEnabled) {
+        const gx = centerX + goalPosRef.current.x;
+        const gy = centerY - goalPosRef.current.y;
+        ctx.save();
+        ctx.translate(gx, gy);
+        ctx.fillStyle = '#facc15';
+        ctx.strokeStyle = '#ca8a04';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let pt = 0; pt < 10; pt++) {
+          const radius = pt % 2 === 0 ? 13 : 6;
+          const ang = (pt * Math.PI) / 5 - Math.PI / 2;
+          const px = Math.cos(ang) * radius;
+          const py = Math.sin(ang) * radius;
+          if (pt === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#854d0e';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.fillText('GOAL', -14, 24);
+        ctx.restore();
+      }
+
       // 5. Draw Sprite (skip if hidden so drawing is 100% unobstructed)
       if (spriteHidden) return;
 
@@ -771,7 +868,27 @@ export const ScratchStudio: React.FC<ScratchStudioProps> = ({
 
       ctx.restore();
     },
-    []
+    [goalEnabled, goalPos]
+  );
+
+  const checkGoalCollision = useCallback(
+    (x: number, y: number) => {
+      if (!goalEnabled) return;
+      const dist = Math.hypot(x - goalPosRef.current.x, y - goalPosRef.current.y);
+      if (dist <= 28) {
+        setGoalHitCount((c) => c + 1);
+        setScore((prev) => prev + 10);
+        playChimeSound();
+        confetti({ particleCount: 35, spread: 55, origin: { y: 0.65 } });
+        const nextX = Math.round((Math.random() * 240 - 120) / 10) * 10;
+        const nextY = Math.round((Math.random() * 160 - 80) / 10) * 10;
+        const nextGoal = { x: nextX, y: nextY };
+        goalPosRef.current = nextGoal;
+        setGoalPos(nextGoal);
+        setSpeechBubble(`⭐ ชนเป้าหมาย GOAL แล้ว! +10 แต้ม`);
+      }
+    },
+    [goalEnabled]
   );
 
   const resetStage = () => {
@@ -857,6 +974,7 @@ export const ScratchStudio: React.FC<ScratchStudioProps> = ({
         const newPos = { x: curX, y: curY, dir: curDir, costume: (spritePosRef.current.costume + 1) % 2 };
         spritePosRef.current = newPos;
         setSpritePos(newPos);
+        checkGoalCollision(curX, curY);
         drawStage(penTrailsRef.current, newPos, penActive, curColor, curSize, isSpriteHiddenRef.current);
       } else if (block.code.startsWith('turn:')) {
         const deg = parseInt(block.code.split(':')[1], 10) || 45;
@@ -910,6 +1028,7 @@ export const ScratchStudio: React.FC<ScratchStudioProps> = ({
         const newPos = { x: curX, y: curY, dir: curDir, costume: spritePosRef.current.costume };
         spritePosRef.current = newPos;
         setSpritePos(newPos);
+        checkGoalCollision(curX, curY);
         drawStage(penTrailsRef.current, newPos, penActive, curColor, curSize, isSpriteHiddenRef.current);
       } else if (block.code.startsWith('say:')) {
         const text = block.code.split(':')[1] || '';
@@ -974,6 +1093,7 @@ export const ScratchStudio: React.FC<ScratchStudioProps> = ({
           const newPos = { x: curX, y: curY, dir: curDir, costume: s % 2 };
           spritePosRef.current = newPos;
           setSpritePos(newPos);
+          checkGoalCollision(curX, curY);
           drawStage(penTrailsRef.current, newPos, penActive, curColor, curSize, isSpriteHiddenRef.current);
           await new Promise((r) => setTimeout(r, 200));
         }
@@ -1038,6 +1158,7 @@ export const ScratchStudio: React.FC<ScratchStudioProps> = ({
               const newPos = { x: curX, y: curY, dir: curDir, costume: loopIdx % 2 };
               spritePosRef.current = newPos;
               setSpritePos(newPos);
+              checkGoalCollision(curX, curY);
               drawStage(penTrailsRef.current, newPos, penActive, curColor, curSize, isSpriteHiddenRef.current);
             }
           }
@@ -1076,6 +1197,7 @@ export const ScratchStudio: React.FC<ScratchStudioProps> = ({
             const newPos = { x: curX, y: curY, dir: Math.round(curDir), costume: s % 2 };
             spritePosRef.current = newPos;
             setSpritePos(newPos);
+            checkGoalCollision(curX, curY);
             drawStage(penTrailsRef.current, newPos, penActive, curColor, curSize, isSpriteHiddenRef.current);
             await new Promise((r) => setTimeout(r, Math.max(40, Math.min(240, 900 / count))));
           }
@@ -1832,6 +1954,165 @@ export const ScratchStudio: React.FC<ScratchStudioProps> = ({
                 ))}
               </div>
             )}
+          </div>
+
+          {/* Goal Target & AI Vision Bridge Controls */}
+          <div className="w-full max-w-[480px] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            {/* Goal Target Collision Card */}
+            <div className="p-3 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1">
+                  <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
+                  <span>เป้าหมาย ⭐ ({goalHitCount} ครั้ง)</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setGoalEnabled((v) => !v)}
+                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold cursor-pointer ${
+                    goalEnabled ? 'bg-amber-500 text-white' : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  {goalEnabled ? 'เปิดอยู่' : 'ปิด'}
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                <span>พิกัด ({goalPos.x}, {goalPos.y})</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextX = Math.round((Math.random() * 240 - 120) / 10) * 10;
+                    const nextY = Math.round((Math.random() * 160 - 80) / 10) * 10;
+                    const next = { x: nextX, y: nextY };
+                    goalPosRef.current = next;
+                    setGoalPos(next);
+                  }}
+                  className="px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-800 font-bold cursor-pointer"
+                >
+                  สุ่มย้าย ⭐
+                </button>
+              </div>
+            </div>
+
+            {/* Kids AI Studio Vision Sensor Trigger */}
+            <div className="p-3 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 space-y-2">
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-1">
+                  <Brain className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>AI Vision Bridge</span>
+                </span>
+                <span className="text-[10px] text-indigo-600 font-semibold">
+                  {bridgeMeta?.hasBundle ? 'พร้อมใช้' : 'ยังไม่เชื่อม'}
+                </span>
+              </div>
+
+              {bridgeMeta?.hasBundle ? (
+                <div className="flex flex-wrap gap-1.5">
+                  <label className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold cursor-pointer">
+                    <Upload className="w-3 h-3" />
+                    <span>ส่งภาพสั่งแมว</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!f) return;
+                        if (!bridgeModelRef.current) await loadScratchAiBridgeModel();
+                        if (!bridgeModelRef.current) return;
+                        const sample = await extractSampleFromImageFile(f);
+                        const pred = await predictWithTfjsModel(bridgeModelRef.current, {
+                          features: sample.features,
+                          dataUrl: sample.dataUrl,
+                        });
+                        const idx = Math.max(0, bridgeMeta.classes.findIndex((c) => c.id === pred.predictedClassId));
+                        const stepDir = idx === 0 ? 40 : idx === 1 ? -30 : 25;
+                        const nextX = Math.max(-210, Math.min(210, spritePosRef.current.x + stepDir));
+                        const nextPos = { ...spritePosRef.current, x: nextX, costume: (spritePosRef.current.costume + 1) % 2 };
+                        spritePosRef.current = nextPos;
+                        setSpritePos(nextPos);
+                        checkGoalCollision(nextPos.x, nextPos.y);
+                        setScore((s) => s + 5);
+                        setSpeechBubble(`🤖 AI เห็น "${pred.predictedClassName}" (${pred.confidence}%)!`);
+                        setAiVisionFeedback(`${pred.predictedClassName} (${pred.confidence}%)`);
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (isAiCamOpen) {
+                        if (aiStreamRef.current) {
+                          aiStreamRef.current.getTracks().forEach((t) => t.stop());
+                          aiStreamRef.current = null;
+                        }
+                        setIsAiCamOpen(false);
+                        return;
+                      }
+                      try {
+                        const s = await navigator.mediaDevices.getUserMedia({ video: true });
+                        aiStreamRef.current = s;
+                        setIsAiCamOpen(true);
+                        setTimeout(() => {
+                          if (aiVideoRef.current) {
+                            aiVideoRef.current.srcObject = s;
+                            void aiVideoRef.current.play();
+                          }
+                        }, 60);
+                      } catch {
+                        setAiVisionFeedback('เปิดกล้องไม่ได้');
+                      }
+                    }}
+                    className="px-2 py-1 rounded-lg bg-white border border-indigo-300 text-indigo-700 text-[10px] font-bold cursor-pointer"
+                  >
+                    <Camera className="w-3 h-3" />
+                  </button>
+                </div>
+              ) : (
+                <p className="text-[10px] text-slate-500">เทรนโมเดลใน Kids AI Studio เพื่อสั่งการตัวละครแมวด้วยภาพจริง</p>
+              )}
+
+              {aiVisionFeedback && (
+                <div className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                  ✓ {aiVisionFeedback}
+                </div>
+              )}
+
+              {isAiCamOpen && bridgeMeta?.hasBundle && (
+                <div className="space-y-1">
+                  <video ref={aiVideoRef} className="w-full h-24 object-cover rounded-lg bg-slate-900" muted playsInline />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const v = aiVideoRef.current;
+                      if (!v || !bridgeModelRef.current) return;
+                      const c = document.createElement('canvas');
+                      c.width = 96;
+                      c.height = 96;
+                      const cx = c.getContext('2d');
+                      if (!cx) return;
+                      cx.drawImage(v, 0, 0, 96, 96);
+                      const sample = extractSampleFromCanvas(c);
+                      const pred = await predictWithTfjsModel(bridgeModelRef.current, {
+                        features: sample.features,
+                        dataUrl: sample.dataUrl,
+                        canvasOrVideo: c,
+                      });
+                      const nextX = Math.max(-210, Math.min(210, spritePosRef.current.x + 30));
+                      const nextPos = { ...spritePosRef.current, x: nextX, costume: (spritePosRef.current.costume + 1) % 2 };
+                      spritePosRef.current = nextPos;
+                      setSpritePos(nextPos);
+                      checkGoalCollision(nextPos.x, nextPos.y);
+                      setSpeechBubble(`📸 AI เห็น "${pred.predictedClassName}" (${pred.confidence}%)`);
+                      setAiVisionFeedback(`${pred.predictedClassName} (${pred.confidence}%)`);
+                    }}
+                    className="w-full py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-bold cursor-pointer"
+                  >
+                    จับภาพสั่งงานแมว
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Dedicated Pen Color & Size Toolbar */}

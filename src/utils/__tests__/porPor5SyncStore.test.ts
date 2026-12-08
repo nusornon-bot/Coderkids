@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeAutoScoresFromTelemetry,
   computeGradeLevelFromTotal,
   indicatorFromScore,
   parseGradeAndRoom,
@@ -8,6 +9,7 @@ import {
   scoreFromIndicator,
   type PorPor5StudentRecord,
 } from '../porPor5SyncStore.ts';
+import type { LocalExamAttemptRecord } from '../examHistoryStore.ts';
 
 function makeBaseRecord(): PorPor5StudentRecord {
   return {
@@ -96,5 +98,41 @@ describe('porPor5SyncStore calculation helpers', () => {
     expect(failed.totalScore).toBe(40);
     expect(failed.gradeLevel).toBe('ควรปรับปรุง (1)');
     expect(failed.status).toBe('ปรับปรุง');
+  });
+
+  it('computes realistic PorPor 5 telemetry scores from completed modules, exams, and XP', () => {
+    const base = makeBaseRecord();
+    const exams: LocalExamAttemptRecord[] = [
+      {
+        id: 'ex1',
+        examMode: 'mock_onet',
+        title: 'Mock 1',
+        score: 27,
+        maxScore: 30,
+        percent: 90,
+        correctCount: 27,
+        totalQuestions: 30,
+        durationSeconds: 700,
+        tabSwitchCount: 0,
+        weakestIndicator: 'ไม่มี',
+        indicatorSummary: [],
+        createdAtMs: 1000,
+        dateLabel: 'วันนี้',
+      },
+    ];
+
+    const computed = computeAutoScoresFromTelemetry({
+      baseRecord: base,
+      points: 280,
+      moduleProgress: { safety: true, thinking: true, codingLab: true, showcase: true },
+      examHistory: exams,
+      attendanceCount: 5,
+    });
+
+    expect(computed.totalScore).toBeGreaterThanOrEqual(90);
+    expect(computed.gradeLevel).toBe('ดีเยี่ยม (4)');
+    expect(computed.attendancePercent).toBe(100);
+    expect(computed.notes).toContain('4/4 โมดูล');
+    expect(computed.notes).toContain('90%');
   });
 });

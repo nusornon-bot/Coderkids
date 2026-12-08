@@ -112,3 +112,66 @@ export function buildShareableLessonUrl(tab: string, sub?: string): string {
     return '';
   }
 }
+
+export interface DeepLinkAction {
+  joinLiveQuiz?: string;
+  joinTeam?: string;
+  qrCheckin?: {
+    roomCode?: string;
+    studentId?: string;
+    studentName?: string;
+    grade?: string;
+  };
+}
+
+export function parseDeepLinkAction(
+  search: string = typeof window !== 'undefined' ? window.location.search : ''
+): DeepLinkAction | null {
+  try {
+    const params = new URLSearchParams(search);
+    const joinLiveQuiz = params.get('joinLiveQuiz')?.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    const joinTeam = params.get('joinTeam')?.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    const rawQr = params.get('qrCheckin')?.trim();
+
+    if (joinLiveQuiz) {
+      return { joinLiveQuiz };
+    }
+    if (joinTeam) {
+      return { joinTeam };
+    }
+    if (rawQr) {
+      const parts = rawQr.split('|');
+      return {
+        qrCheckin: {
+          roomCode: (params.get('room') || parts[0] || 'COD-2026').trim().toUpperCase(),
+          studentId: (params.get('studentId') || parts[1] || '').trim(),
+          studentName: (params.get('studentName') || parts[2] || '').trim(),
+          grade: (params.get('grade') || parts[3] || '').trim(),
+        },
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearDeepLinkParamsFromUrl(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    let changed = false;
+    for (const key of ['joinLiveQuiz', 'joinTeam', 'qrCheckin', 'room', 'studentId', 'studentName', 'grade']) {
+      if (url.searchParams.has(key)) {
+        url.searchParams.delete(key);
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    const nextSearch = url.searchParams.toString();
+    window.history.replaceState(null, '', `${url.pathname}${nextSearch ? `?${nextSearch}` : ''}${url.hash}`);
+  } catch {
+    // Ignore restricted history frames
+  }
+}
+

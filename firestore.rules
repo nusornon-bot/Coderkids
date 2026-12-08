@@ -72,6 +72,17 @@ service cloud.firestore {
         get(/databases/$(database)/documents/virtualClassrooms/$(roomCode)).data.hostUid == request.auth.uid;
     }
 
+    function isActiveTeamBattleRoom(roomCode) {
+      return exists(/databases/$(database)/documents/teamBattleRooms/$(roomCode)) &&
+        get(/databases/$(database)/documents/teamBattleRooms/$(roomCode)).data.status == 'active';
+    }
+
+    function isTeamBattleRoomHost(roomCode) {
+      return isEmailVerified() &&
+        exists(/databases/$(database)/documents/teamBattleRooms/$(roomCode)) &&
+        get(/databases/$(database)/documents/teamBattleRooms/$(roomCode)).data.hostUid == request.auth.uid;
+    }
+
     function isOwner(userId) {
       return isEmailVerified() && request.auth.uid == userId;
     }
@@ -556,6 +567,7 @@ service cloud.firestore {
           'score',
           'streak',
           'lastAnswerIndex',
+          'hasAnsweredFirstQuestion',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -566,6 +578,7 @@ service cloud.firestore {
         data.score is int && data.score >= 0 && data.score <= 100000 &&
         data.streak is int && data.streak >= 0 && data.streak <= 100 &&
         data.lastAnswerIndex is int && data.lastAnswerIndex >= -1 && data.lastAnswerIndex <= 10 &&
+        (!('hasAnsweredFirstQuestion' in data) || data.hasAnsweredFirstQuestion is bool) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -596,6 +609,12 @@ service cloud.firestore {
           'totalScore',
           'gradeLevel',
           'status',
+          'indicator1',
+          'indicator2',
+          'indicator3',
+          'indicator4',
+          'attendancePercent',
+          'notes',
           'teacherUid',
           'createdAt',
           'updatedAt'
@@ -609,8 +628,263 @@ service cloud.firestore {
         data.showcaseScore is int && data.showcaseScore >= 0 && data.showcaseScore <= 100 &&
         data.totalScore is int && data.totalScore >= 0 && data.totalScore <= 100 &&
         (!('gradeLevel' in data) || (data.gradeLevel is string && data.gradeLevel.size() <= 40)) &&
-        data.status is string && data.status in ['ผ่านเกณฑ์', 'รอพัฒนา', 'ดีเยี่ยม'] &&
+        data.status is string && data.status in ['ผ่านเกณฑ์', 'รอพัฒนา', 'ดีเยี่ยม', 'ปรับปรุง'] &&
+        (!('indicator1' in data) || (data.indicator1 is int && data.indicator1 >= 1 && data.indicator1 <= 4)) &&
+        (!('indicator2' in data) || (data.indicator2 is int && data.indicator2 >= 1 && data.indicator2 <= 4)) &&
+        (!('indicator3' in data) || (data.indicator3 is int && data.indicator3 >= 1 && data.indicator3 <= 4)) &&
+        (!('indicator4' in data) || (data.indicator4 is int && data.indicator4 >= 1 && data.indicator4 <= 4)) &&
+        (!('attendancePercent' in data) || (data.attendancePercent is int && data.attendancePercent >= 0 && data.attendancePercent <= 100)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
         data.teacherUid is string && isValidId(data.teacherUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserBattleStats(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'totalBattlePoints',
+          'codingBattlePoints',
+          'onetBattlePoints',
+          'teamBattlePoints',
+          'quickBattlePoints',
+          'unlockedRewardIds',
+          'claimedActivities',
+          'recentLogs',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'totalBattlePoints',
+          'codingBattlePoints',
+          'onetBattlePoints',
+          'teamBattlePoints',
+          'quickBattlePoints',
+          'unlockedRewardIds',
+          'claimedActivities',
+          'recentLogs',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string && isValidId(data.uid) && data.uid == userId &&
+        data.totalBattlePoints is int && data.totalBattlePoints >= 0 && data.totalBattlePoints <= 1000000 &&
+        data.codingBattlePoints is int && data.codingBattlePoints >= 0 && data.codingBattlePoints <= 1000000 &&
+        data.onetBattlePoints is int && data.onetBattlePoints >= 0 && data.onetBattlePoints <= 1000000 &&
+        data.teamBattlePoints is int && data.teamBattlePoints >= 0 && data.teamBattlePoints <= 1000000 &&
+        data.quickBattlePoints is int && data.quickBattlePoints >= 0 && data.quickBattlePoints <= 1000000 &&
+        data.unlockedRewardIds is list && data.unlockedRewardIds.size() <= 100 &&
+        (data.unlockedRewardIds.size() == 0 || data.unlockedRewardIds[0] is string) &&
+        data.claimedActivities is list && data.claimedActivities.size() <= 500 &&
+        (data.claimedActivities.size() == 0 || data.claimedActivities[0] is string) &&
+        data.recentLogs is list && data.recentLogs.size() <= 50 &&
+        (data.recentLogs.size() == 0 || (data.recentLogs[0] is string && data.recentLogs[0].size() <= 240)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExamHistoryAttempt(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'examMode',
+          'title',
+          'score',
+          'maxScore',
+          'percent',
+          'correctCount',
+          'totalQuestions',
+          'durationSeconds',
+          'tabSwitchCount',
+          'weakestIndicator',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'examMode',
+          'title',
+          'score',
+          'maxScore',
+          'percent',
+          'correctCount',
+          'totalQuestions',
+          'durationSeconds',
+          'tabSwitchCount',
+          'weakestIndicator',
+          'indicatorSummary',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string && isValidId(data.uid) && data.uid == userId &&
+        data.examMode is string && data.examMode in ['mock_onet', 'exam_arena'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.score is int && data.score >= 0 && data.score <= 200 &&
+        data.maxScore is int && data.maxScore >= 1 && data.maxScore <= 200 &&
+        data.percent is int && data.percent >= 0 && data.percent <= 100 &&
+        data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 200 &&
+        data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 200 &&
+        data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 86400 &&
+        data.tabSwitchCount is int && data.tabSwitchCount >= 0 && data.tabSwitchCount <= 500 &&
+        data.weakestIndicator is string && data.weakestIndicator.size() <= 120 &&
+        (!('indicatorSummary' in data) || (
+          data.indicatorSummary is list &&
+          data.indicatorSummary.size() <= 12 &&
+          (data.indicatorSummary.size() == 0 || (data.indicatorSummary[0] is string && data.indicatorSummary[0].size() <= 120))
+        )) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeamScoresMap(scoresMap) {
+      return scoresMap is map &&
+        scoresMap.keys().hasAll(['red', 'blue', 'green', 'yellow']) &&
+        scoresMap.keys().hasOnly(['red', 'blue', 'green', 'yellow']) &&
+        scoresMap.red is int && scoresMap.red >= 0 && scoresMap.red <= 100000 &&
+        scoresMap.blue is int && scoresMap.blue >= 0 && scoresMap.blue <= 100000 &&
+        scoresMap.green is int && scoresMap.green >= 0 && scoresMap.green <= 100000 &&
+        scoresMap.yellow is int && scoresMap.yellow >= 0 && scoresMap.yellow <= 100000;
+    }
+
+    function isValidTeamBattleRoom(data, roomCode) {
+      return data.keys().hasAll([
+          'roomCode',
+          'hostUid',
+          'hostName',
+          'title',
+          'stage',
+          'currentQuestionIndex',
+          'currentPhase',
+          'teamScores',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'roomCode',
+          'hostUid',
+          'hostName',
+          'title',
+          'stage',
+          'currentQuestionIndex',
+          'currentPhase',
+          'teamScores',
+          'activeBuzzTeamId',
+          'activeBuzzStudentName',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.roomCode is string && isValidRoomCode(data.roomCode) && data.roomCode == roomCode &&
+        data.hostUid is string && isValidId(data.hostUid) &&
+        data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 120 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.stage is string && data.stage in ['lobby', 'question', 'podium'] &&
+        data.currentQuestionIndex is int && data.currentQuestionIndex >= 0 && data.currentQuestionIndex <= 50 &&
+        data.currentPhase is string && data.currentPhase in ['answering', 'buzzer', 'locked', 'revealed'] &&
+        isValidTeamScoresMap(data.teamScores) &&
+        (!('activeBuzzTeamId' in data) || (data.activeBuzzTeamId is string && data.activeBuzzTeamId in ['', 'red', 'blue', 'green', 'yellow'])) &&
+        (!('activeBuzzStudentName' in data) || (data.activeBuzzStudentName is string && data.activeBuzzStudentName.size() <= 120)) &&
+        data.status is string && data.status in ['active', 'closed'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeamBattleParticipant(data, roomCode, participantId) {
+      return data.keys().hasAll([
+          'roomCode',
+          'userId',
+          'displayName',
+          'teamId',
+          'buzzCount',
+          'hasAnsweredFirstQuestion',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'roomCode',
+          'userId',
+          'displayName',
+          'teamId',
+          'buzzCount',
+          'hasAnsweredFirstQuestion',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.roomCode is string && isValidRoomCode(data.roomCode) && data.roomCode == roomCode &&
+        data.userId is string && isValidId(data.userId) && data.userId == participantId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.teamId is string && data.teamId in ['red', 'blue', 'green', 'yellow'] &&
+        data.buzzCount is int && data.buzzCount >= 0 && data.buzzCount <= 500 &&
+        data.hasAnsweredFirstQuestion is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeamBattleBuzz(data, roomCode) {
+      return data.keys().hasAll([
+          'roomCode',
+          'participantId',
+          'displayName',
+          'teamId',
+          'questionIndex',
+          'buzzOrderMs',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'roomCode',
+          'participantId',
+          'displayName',
+          'teamId',
+          'questionIndex',
+          'buzzOrderMs',
+          'createdAt'
+        ]) &&
+        data.roomCode is string && isValidRoomCode(data.roomCode) && data.roomCode == roomCode &&
+        data.participantId is string && isValidId(data.participantId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.teamId is string && data.teamId in ['red', 'blue', 'green', 'yellow'] &&
+        data.questionIndex is int && data.questionIndex >= 0 && data.questionIndex <= 50 &&
+        data.buzzOrderMs is int && data.buzzOrderMs >= 0 && data.buzzOrderMs <= 99999999999999 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidVirtualClassroomAttendance(data, roomCode) {
+      return data.keys().hasAll([
+          'roomCode',
+          'studentId',
+          'studentName',
+          'grade',
+          'status',
+          'method',
+          'bonusPoints',
+          'recordedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'roomCode',
+          'studentId',
+          'studentName',
+          'grade',
+          'status',
+          'method',
+          'bonusPoints',
+          'recordedByUid',
+          'sessionDate',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.roomCode is string && isValidVirtualRoomCode(data.roomCode) && data.roomCode == roomCode &&
+        data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 64 &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 40 &&
+        data.status is string && data.status in ['present', 'late', 'excused'] &&
+        data.method is string && data.method in ['qr_scan', 'manual_teacher'] &&
+        data.bonusPoints is int && data.bonusPoints >= 0 && data.bonusPoints <= 100 &&
+        data.recordedByUid is string && isValidId(data.recordedByUid) &&
+        (!('sessionDate' in data) || (data.sessionDate is string && data.sessionDate.size() <= 20)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -1030,6 +1304,64 @@ service cloud.firestore {
       allow delete: if isValidId(userId) && isAdmin();
     }
 
+    // -------------------------------------------------------------------------
+    // Isolated Battle XP Wallet Subcollection (/users/{userId}/battleStats/state)
+    // -------------------------------------------------------------------------
+    match /users/{userId}/battleStats/{statsDocId} {
+      allow get: if isValidId(userId) && statsDocId == 'state' && (isOwner(userId) || isAdmin());
+      allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow create: if isValidId(userId) &&
+        statsDocId == 'state' &&
+        isOwner(userId) &&
+        isValidUserBattleStats(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          incoming().totalBattlePoints <= 5000
+        );
+      allow update: if isValidId(userId) &&
+        statsDocId == 'state' &&
+        isValidUserBattleStats(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().totalBattlePoints >= 0 &&
+            incoming().totalBattlePoints <= existing().totalBattlePoints + 1500 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalBattlePoints',
+              'codingBattlePoints',
+              'onetBattlePoints',
+              'teamBattlePoints',
+              'quickBattlePoints',
+              'unlockedRewardIds',
+              'claimedActivities',
+              'recentLogs',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Immutable Mock O-NET & Exam Arena History (/users/{userId}/examHistory/{attemptId})
+    // -------------------------------------------------------------------------
+    match /users/{userId}/examHistory/{attemptId} {
+      allow get: if isValidId(userId) && isValidId(attemptId) && (isOwner(userId) || isAdmin());
+      allow list: if isValidId(userId) && (isAdmin() || (isEmailVerified() && resource.data.uid == request.auth.uid));
+      allow create: if isValidId(userId) &&
+        isValidId(attemptId) &&
+        isOwner(userId) &&
+        isValidExamHistoryAttempt(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(userId) && isValidId(attemptId) && isAdmin();
+    }
+
     match /users/{userId}/private/{privateDocId} {
       allow get: if isValidId(userId) && isValidId(privateDocId) && (isOwner(userId) || isAdmin());
       allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -1409,7 +1741,12 @@ service cloud.firestore {
           isActiveLiveRoom(roomCode) && (
             isAdmin() ||
             isLiveRoomHost(roomCode) ||
-            (incoming().score == 0 && incoming().streak == 0 && incoming().lastAnswerIndex == -1)
+            (
+              incoming().score == 0 &&
+              incoming().streak == 0 &&
+              incoming().lastAnswerIndex == -1 &&
+              (!('hasAnsweredFirstQuestion' in incoming()) || incoming().hasAnsweredFirstQuestion == false)
+            )
           );
         allow update: if isValidRoomCode(roomCode) &&
           isValidId(participantId) &&
@@ -1427,19 +1764,32 @@ service cloud.firestore {
               incoming().score <= existing().score + 2000 &&
               incoming().streak >= 0 &&
               incoming().streak <= existing().streak + 1 &&
+              (
+                !('hasAnsweredFirstQuestion' in existing()) ||
+                existing().hasAnsweredFirstQuestion == false ||
+                ('hasAnsweredFirstQuestion' in incoming() && incoming().hasAnsweredFirstQuestion == true)
+              ) &&
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'displayName',
                 'avatar',
                 'score',
                 'streak',
                 'lastAnswerIndex',
+                'hasAnsweredFirstQuestion',
                 'updatedAt'
               ])
             )
           );
         allow delete: if isValidRoomCode(roomCode) && isValidId(participantId) && (
           isLiveRoomHost(roomCode) ||
-          isAdmin()
+          isAdmin() ||
+          (
+            (isOwner(participantId) || isGuestParticipantId(participantId)) &&
+            isActiveLiveRoom(roomCode) &&
+            existing().score == 0 &&
+            existing().lastAnswerIndex == -1 &&
+            (!('hasAnsweredFirstQuestion' in existing()) || existing().hasAnsweredFirstQuestion == false)
+          )
         );
       }
     }
@@ -1472,10 +1822,138 @@ service cloud.firestore {
           'totalScore',
           'gradeLevel',
           'status',
+          'indicator1',
+          'indicator2',
+          'indicator3',
+          'indicator4',
+          'attendancePercent',
+          'notes',
           'teacherUid',
           'updatedAt'
         ]);
       allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Live Team Battle Arena Rooms, Participants & Student Buzzer
+    // -------------------------------------------------------------------------
+    match /teamBattleRooms/{roomCode} {
+      allow get: if isValidRoomCode(roomCode) && (
+        isEmailVerified() ||
+        resource == null ||
+        existing().status in ['active', 'closed']
+      );
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.status == 'active');
+      allow create: if isValidRoomCode(roomCode) &&
+        isAdmin() &&
+        isValidTeamBattleRoom(incoming(), roomCode) &&
+        incoming().hostUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidRoomCode(roomCode) &&
+        isEmailVerified() &&
+        isValidTeamBattleRoom(incoming(), roomCode) &&
+        incoming().roomCode == existing().roomCode &&
+        incoming().hostUid == existing().hostUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().hostUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'hostName',
+              'title',
+              'stage',
+              'currentQuestionIndex',
+              'currentPhase',
+              'teamScores',
+              'activeBuzzTeamId',
+              'activeBuzzStudentName',
+              'status',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidRoomCode(roomCode) && (
+        (isEmailVerified() && existing().hostUid == request.auth.uid) ||
+        isAdmin()
+      );
+
+      match /participants/{participantId} {
+        allow get: if isValidRoomCode(roomCode) && isValidId(participantId) && (
+          isEmailVerified() ||
+          isGuestParticipantId(participantId)
+        ) && exists(/databases/$(database)/documents/teamBattleRooms/$(roomCode));
+        allow list: if isValidRoomCode(roomCode) && resource.data.roomCode == roomCode;
+        allow create: if isValidRoomCode(roomCode) &&
+          isValidId(participantId) &&
+          (isOwner(participantId) || isGuestParticipantId(participantId)) &&
+          isValidTeamBattleParticipant(incoming(), roomCode, participantId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isActiveTeamBattleRoom(roomCode) && (
+            isAdmin() ||
+            isTeamBattleRoomHost(roomCode) ||
+            (
+              incoming().buzzCount == 0 &&
+              incoming().hasAnsweredFirstQuestion == false
+            )
+          );
+        allow update: if isValidRoomCode(roomCode) &&
+          isValidId(participantId) &&
+          isValidTeamBattleParticipant(incoming(), roomCode, participantId) &&
+          incoming().roomCode == existing().roomCode &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            isTeamBattleRoomHost(roomCode) ||
+            (
+              (isOwner(participantId) || isGuestParticipantId(participantId)) &&
+              isActiveTeamBattleRoom(roomCode) &&
+              incoming().buzzCount >= existing().buzzCount &&
+              incoming().buzzCount <= existing().buzzCount + 1 &&
+              (
+                existing().hasAnsweredFirstQuestion == false ||
+                incoming().hasAnsweredFirstQuestion == true
+              ) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'displayName',
+                'teamId',
+                'buzzCount',
+                'hasAnsweredFirstQuestion',
+                'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isValidRoomCode(roomCode) && isValidId(participantId) && (
+          isTeamBattleRoomHost(roomCode) ||
+          isAdmin() ||
+          (
+            (isOwner(participantId) || isGuestParticipantId(participantId)) &&
+            isActiveTeamBattleRoom(roomCode) &&
+            existing().buzzCount == 0 &&
+            existing().hasAnsweredFirstQuestion == false
+          )
+        );
+      }
+
+      match /buzzes/{buzzId} {
+        allow get: if isValidRoomCode(roomCode) && isValidId(buzzId) &&
+          exists(/databases/$(database)/documents/teamBattleRooms/$(roomCode));
+        allow list: if isValidRoomCode(roomCode) && resource.data.roomCode == roomCode;
+        allow create: if isValidRoomCode(roomCode) &&
+          isValidId(buzzId) &&
+          isActiveTeamBattleRoom(roomCode) &&
+          isValidTeamBattleBuzz(incoming(), roomCode) &&
+          (isOwner(incoming().participantId) || isGuestParticipantId(incoming().participantId)) &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidRoomCode(roomCode) && isValidId(buzzId) && (
+          isTeamBattleRoomHost(roomCode) ||
+          isAdmin()
+        );
+      }
     }
 
     // -------------------------------------------------------------------------
@@ -1788,6 +2266,55 @@ service cloud.firestore {
           isAdmin() ||
           isVirtualRoomHost(roomCode) ||
           isOwner(existing().authorId)
+        );
+      }
+
+      match /attendance/{attendanceId} {
+        allow get: if isValidVirtualRoomCode(roomCode) && isValidId(attendanceId) && (
+          isAdmin() ||
+          isVirtualRoomHost(roomCode) ||
+          (isEmailVerified() && existing().recordedByUid == request.auth.uid)
+        );
+        allow list: if isValidVirtualRoomCode(roomCode) && resource.data.roomCode == roomCode && (
+          isAdmin() ||
+          (isEmailVerified() && resource.data.recordedByUid == request.auth.uid)
+        );
+        allow create: if isValidVirtualRoomCode(roomCode) &&
+          isValidId(attendanceId) &&
+          isActiveVirtualRoom(roomCode) &&
+          isValidVirtualClassroomAttendance(incoming(), roomCode) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            isVirtualRoomHost(roomCode) ||
+            (
+              isOwner(incoming().recordedByUid) &&
+              incoming().method == 'qr_scan' &&
+              incoming().status == 'present' &&
+              incoming().bonusPoints <= 25
+            )
+          );
+        allow update: if isValidVirtualRoomCode(roomCode) &&
+          isValidId(attendanceId) &&
+          (isAdmin() || isVirtualRoomHost(roomCode)) &&
+          isValidVirtualClassroomAttendance(incoming(), roomCode) &&
+          incoming().roomCode == existing().roomCode &&
+          incoming().recordedByUid == existing().recordedByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'studentId',
+            'studentName',
+            'grade',
+            'status',
+            'method',
+            'bonusPoints',
+            'sessionDate',
+            'updatedAt'
+          ]);
+        allow delete: if isValidVirtualRoomCode(roomCode) && isValidId(attendanceId) && (
+          isAdmin() ||
+          isVirtualRoomHost(roomCode)
         );
       }
     }

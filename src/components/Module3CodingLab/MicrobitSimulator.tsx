@@ -20,9 +20,32 @@ import {
   FileCode2,
   Cloud,
   Upload,
+  Usb,
+  Brain,
+  Plus,
+  Trash2,
+  Camera,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { downloadMicrobitHexFile } from '../../utils/hexExporter.ts';
+import {
+  buildMicrobitUniversalHexPayload,
+  flashMicrobitViaWebUsb,
+  isWebUsbSupported,
+} from '../../utils/microbitWebUsb.ts';
+import {
+  AI_BRIDGE_UPDATED_EVENT,
+  loadAiBridgeMetadata,
+  loadAiBridgeModelBundle,
+  type AiBridgeMetadata,
+} from '../../utils/aiModelBridge.ts';
+import {
+  deserializeTfjsModelFromJson,
+  disposeTfjsModel,
+  predictWithTfjsModel,
+  type TfjsTrainedModel,
+} from '../../utils/tfjsKidsClassifier.ts';
+import { extractSampleFromCanvas, extractSampleFromImageFile } from '../../data/kidsMlDatasets.ts';
 import { soundEffects } from '../../utils/soundEffects.ts';
 import { PythonExportModal } from './PythonExportModal.tsx';
 import { CloudStudioProjectModal } from './CloudStudioProjectModal.tsx';
@@ -31,6 +54,39 @@ import {
   MicrobitPythonExportMode,
 } from '../../utils/pythonExport.ts';
 import { buildMicrobitDraft, type LabShowcaseDraft } from '../../utils/labExportBridge.ts';
+
+type CustomBlockTrigger = 'on_start' | 'on_button_a' | 'on_button_b' | 'on_shake';
+type CustomBlockKind = 'show_heart' | 'show_smiley' | 'show_duck' | 'show_number' | 'play_tone' | 'pause_300' | 'clear_leds';
+
+interface CustomMicrobitBlock {
+  id: string;
+  kind: CustomBlockKind;
+  value?: number;
+}
+
+const CUSTOM_LED_ICONS: Record<'heart' | 'smiley' | 'duck', boolean[][]> = {
+  heart: [
+    [false, true, false, true, false],
+    [true, true, true, true, true],
+    [true, true, true, true, true],
+    [false, true, true, true, false],
+    [false, false, true, false, false],
+  ],
+  smiley: [
+    [false, true, false, true, false],
+    [false, true, false, true, false],
+    [false, false, false, false, false],
+    [true, false, false, false, true],
+    [false, true, true, true, false],
+  ],
+  duck: [
+    [false, true, true, false, false],
+    [true, true, true, false, false],
+    [false, true, true, true, true],
+    [false, true, true, true, false],
+    [false, false, true, false, false],
+  ],
+};
 
 interface PresetExplanationData {
   id: string;
@@ -329,6 +385,68 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
   const [exportMode, setExportMode] = useState<MicrobitPythonExportMode>('playground');
   const [exportIncludeComments, setExportIncludeComments] = useState(false);
   const [useCustomLedExport, setUseCustomLedExport] = useState(false);
+
+  // WebUSB Flashing state
+  const [usbStatus, setUsbStatus] = useState<{ percent: number; message: string; ok?: boolean } | null>(null);
+  const [isFlashingUsb, setIsFlashingUsb] = useState(false);
+
+  // Custom MakeCode Block Composer state
+  const [customTrigger, setCustomTrigger] = useState<CustomBlockTrigger>('on_start');
+  const [customBlocks, setCustomBlocks] = useState<CustomMicrobitBlock[]>([
+    { id: 'cb_1', kind: 'show_heart' },
+    { id: 'cb_2', kind: 'play_tone', value: 523 },
+    { id: 'cb_3', kind: 'pause_300' },
+    { id: 'cb_4', kind: 'show_smiley' },
+  ]);
+  const [isRunningCustomBlocks, setIsRunningCustomBlocks] = useState(false);
+
+  // Kids AI Studio Vision Bridge state
+  const [bridgeMeta, setBridgeMeta] = useState<AiBridgeMetadata | null>(() => loadAiBridgeMetadata());
+  const bridgeModelRef = React.useRef<TfjsTrainedModel | null>(null);
+  const [aiVisionResult, setAiVisionResult] = useState<{
+    className: string;
+    confidence: number;
+    classIdx: number;
+  } | null>(null);
+  const [isAiCameraOpen, setIsAiCameraOpen] = useState(false);
+  const aiVideoRef = React.useRef<HTMLVideoElement | null>(null);
+  const aiStreamRef = React.useRef<MediaStream | null>(null);
+
+  const loadBridgeModelIntoMemory = React.useCallback(async () => {
+    const meta = loadAiBridgeMetadata();
+    setBridgeMeta(meta);
+    if (!meta?.hasBundle) {
+      disposeTfjsModel(bridgeModelRef.current);
+      bridgeModelRef.current = null;
+      return;
+    }
+    try {
+      const bundle = await loadAiBridgeModelBundle();
+      if (!bundle) return;
+      const deserialized = await deserializeTfjsModelFromJson(bundle);
+      disposeTfjsModel(bridgeModelRef.current);
+      bridgeModelRef.current = deserialized.trainedModel;
+    } catch {
+      // Ignore deserialize error
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBridgeModelIntoMemory();
+    const handler = () => {
+      void loadBridgeModelIntoMemory();
+    };
+    window.addEventListener(AI_BRIDGE_UPDATED_EVENT, handler);
+    return () => {
+      window.removeEventListener(AI_BRIDGE_UPDATED_EVENT, handler);
+      disposeTfjsModel(bridgeModelRef.current);
+      bridgeModelRef.current = null;
+      if (aiStreamRef.current) {
+        aiStreamRef.current.getTracks().forEach((t) => t.stop());
+        aiStreamRef.current = null;
+      }
+    };
+  }, [loadBridgeModelIntoMemory]);
 
   const handleCopyCode = (code: string) => {
     try {
@@ -642,6 +760,173 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
     }
   };
 
+  // Run Custom MakeCode Block Sequence
+  const runCustomBlockSequence = async (triggerSource?: CustomBlockTrigger) => {
+    if (isRunningCustomBlocks || customBlocks.length === 0) return;
+    setIsRunningCustomBlocks(true);
+    const activeTriggerLabel = triggerSource || customTrigger;
+    setStatusMessage(`กำลังรันบล็อก (${activeTriggerLabel}) จำนวน ${customBlocks.length} คำสั่ง...`);
+
+    for (const blk of customBlocks) {
+      if (blk.kind === 'show_heart') {
+        setLeds(CUSTOM_LED_ICONS.heart);
+      } else if (blk.kind === 'show_smiley') {
+        setLeds(CUSTOM_LED_ICONS.smiley);
+      } else if (blk.kind === 'show_duck') {
+        setLeds(CUSTOM_LED_ICONS.duck);
+      } else if (blk.kind === 'show_number') {
+        displayDigit(blk.value ?? 7);
+      } else if (blk.kind === 'play_tone') {
+        playTone(blk.value ?? 523, 180);
+      } else if (blk.kind === 'clear_leds') {
+        setLeds(Array.from({ length: 5 }, () => Array(5).fill(false)));
+      }
+      await new Promise((r) => setTimeout(r, blk.kind === 'pause_300' ? 350 : 240));
+    }
+
+    setStatusMessage('รันชุดคำสั่งบล็อก MakeCode ที่ต่อเองเสร็จสมบูรณ์!');
+    setIsRunningCustomBlocks(false);
+  };
+
+  const buildCustomBlocksCodeSummary = () => {
+    const mapLine = (blk: CustomMicrobitBlock) => {
+      switch (blk.kind) {
+        case 'show_heart':
+          return 'basic.showIcon(IconNames.Heart);';
+        case 'show_smiley':
+          return 'basic.showIcon(IconNames.Happy);';
+        case 'show_duck':
+          return 'basic.showIcon(IconNames.Duck);';
+        case 'show_number':
+          return `basic.showNumber(${blk.value ?? 7});`;
+        case 'play_tone':
+          return `music.playTone(${blk.value ?? 523}, music.beat(BeatFraction.Half));`;
+        case 'pause_300':
+          return 'basic.pause(300);';
+        case 'clear_leds':
+          return 'basic.clearScreen();';
+      }
+    };
+    const body = customBlocks.map((b) => `    ${mapLine(b)}`).join('\n');
+    if (customTrigger === 'on_start') return body;
+    if (customTrigger === 'on_button_a') return `input.onButtonPressed(Button.A, () => {\n${body}\n});`;
+    if (customTrigger === 'on_button_b') return `input.onButtonPressed(Button.B, () => {\n${body}\n});`;
+    return `input.onGesture(Gesture.Shake, () => {\n${body}\n});`;
+  };
+
+  // WebUSB Flash Handler with safe .HEX download fallback
+  const handleDirectWebUsbFlash = async (title: string, rawCode: string) => {
+    if (isFlashingUsb) return;
+    setIsFlashingUsb(true);
+    setUsbStatus({ percent: 5, message: 'เตรียมไฟล์ Intel HEX สำหรับบอร์ด Micro:bit...' });
+
+    const hexPayload = buildMicrobitUniversalHexPayload({
+      title,
+      pythonCode: rawCode,
+      customBlocksSummary: `${customBlocks.length} custom blocks`,
+    });
+
+    const result = await flashMicrobitViaWebUsb({
+      title,
+      hexContent: hexPayload,
+      onProgress: (percent, stageLabel) => {
+        setUsbStatus({ percent, message: stageLabel });
+      },
+    });
+
+    setUsbStatus({
+      percent: result.ok ? 100 : 0,
+      message: result.message,
+      ok: result.ok,
+    });
+
+    if (result.ok) {
+      soundEffects.play('victory');
+      confetti({ particleCount: 40, spread: 60 });
+    } else {
+      downloadMicrobitHexFile({ name: title, sourceCode: rawCode });
+    }
+    setIsFlashingUsb(false);
+  };
+
+  // Kids AI Studio Vision Sensor Trigger
+  const applyAiPredictionToMicrobit = (predictedClassId: string, predictedClassName: string, confidence: number) => {
+    const classes = bridgeMeta?.classes || [];
+    const idx = Math.max(0, classes.findIndex((c) => c.id === predictedClassId));
+    const patterns = [CUSTOM_LED_ICONS.heart, CUSTOM_LED_ICONS.smiley, CUSTOM_LED_ICONS.duck];
+    const tones = [523.25, 659.25, 783.99];
+    setLeds(patterns[idx % patterns.length]);
+    playTone(tones[idx % tones.length], 220);
+    setAiVisionResult({ className: predictedClassName, confidence, classIdx: idx });
+    setStatusMessage(`AI Vision ตรวจพบ "${predictedClassName}" (${confidence}%) -> ส่งสัญญาณขึ้นจอ LED!`);
+  };
+
+  const handleAiImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!bridgeModelRef.current) {
+      await loadBridgeModelIntoMemory();
+    }
+    const model = bridgeModelRef.current;
+    if (!model) {
+      setStatusMessage('ยังไม่มีโมเดล AI จาก Kids AI Studio — กรุณาเทรนและกดเชื่อมโมเดลก่อนครับ');
+      return;
+    }
+    try {
+      const sample = await extractSampleFromImageFile(file);
+      const pred = await predictWithTfjsModel(model, {
+        features: sample.features,
+        dataUrl: sample.dataUrl,
+      });
+      applyAiPredictionToMicrobit(pred.predictedClassId, pred.predictedClassName, pred.confidence);
+    } catch {
+      setStatusMessage('ไม่สามารถประมวลผลภาพกับโมเดล AI ได้');
+    }
+  };
+
+  const handleToggleAiCamera = async () => {
+    if (isAiCameraOpen) {
+      if (aiStreamRef.current) {
+        aiStreamRef.current.getTracks().forEach((t) => t.stop());
+        aiStreamRef.current = null;
+      }
+      setIsAiCameraOpen(false);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      aiStreamRef.current = stream;
+      setIsAiCameraOpen(true);
+      setTimeout(() => {
+        if (aiVideoRef.current) {
+          aiVideoRef.current.srcObject = stream;
+          void aiVideoRef.current.play();
+        }
+      }, 60);
+    } catch {
+      setStatusMessage('ไม่สามารถเปิดกล้องได้ — กรุณาอัปโหลดรูปภาพแทนครับ');
+    }
+  };
+
+  const handleCaptureAiCameraAndRun = async () => {
+    const video = aiVideoRef.current;
+    if (!video || !bridgeModelRef.current) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = 96;
+    canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, 96, 96);
+    const sample = extractSampleFromCanvas(canvas);
+    const pred = await predictWithTfjsModel(bridgeModelRef.current, {
+      features: sample.features,
+      dataUrl: sample.dataUrl,
+      canvasOrVideo: canvas,
+    });
+    applyAiPredictionToMicrobit(pred.predictedClassId, pred.predictedClassName, pred.confidence);
+  };
+
   return (
     <div className="bg-white rounded-2xl border border-slate-200 p-6 md:p-8">
       {/* Header */}
@@ -914,6 +1199,22 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
                       <span>โหลด .HEX แฟลชบอร์ดจริง</span>
                     </button>
 
+                    {/* Direct WebUSB Flash button */}
+                    <button
+                      type="button"
+                      disabled={isFlashingUsb}
+                      onClick={() => void handleDirectWebUsbFlash(exp.name, exp.rawCode)}
+                      className="self-start sm:self-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white transition-colors text-[11px] font-sans font-bold cursor-pointer shadow-sm"
+                      title={
+                        isWebUsbSupported()
+                          ? 'แฟลชโค้ดเข้าสู่บอร์ด Micro:bit จริงผ่านสาย USB โดยตรง'
+                          : 'เบราว์เซอร์ไม่รองรับ WebUSB จะดาวน์โหลด .HEX ให้อัตโนมัติ'
+                      }
+                    >
+                      <Usb className="w-3.5 h-3.5" />
+                      <span>{isFlashingUsb ? 'กำลังแฟลช...' : 'Flash USB โดยตรง'}</span>
+                    </button>
+
                     {/* Copy Code button */}
                     <button
                       type="button"
@@ -1112,6 +1413,21 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
                   </div>
                 )}
 
+                {usbStatus && (
+                  <div
+                    className={`p-2.5 rounded-xl border text-[11px] font-sans flex items-center justify-between gap-2 ${
+                      usbStatus.ok
+                        ? 'bg-emerald-950/60 border-emerald-700 text-emerald-200'
+                        : 'bg-amber-950/50 border-amber-700 text-amber-200'
+                    }`}
+                  >
+                    <span>🔌 {usbStatus.message}</span>
+                    {usbStatus.percent > 0 && usbStatus.percent < 100 && (
+                      <span className="font-mono font-bold">{usbStatus.percent}%</span>
+                    )}
+                  </div>
+                )}
+
                 {onOpenMusicLab && (
                   <div className="pt-2 border-t border-slate-800">
                     <button
@@ -1127,6 +1443,189 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
               </div>
             );
           })()}
+        </div>
+      </div>
+
+      {/* Custom MakeCode Block Composer + AI Vision Sensor Bridge */}
+      <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Custom MakeCode Block Composer */}
+        <div className="lg:col-span-7 p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <Layers className="w-4 h-4 text-indigo-600" />
+                <span>ต่อบล็อกคำสั่ง MakeCode ด้วยตัวเอง (Custom Block Composer)</span>
+              </h4>
+              <p className="text-[11px] text-slate-500">
+                เลือกเหตุการณ์เริ่มต้นและเรียงคำสั่งให้บอร์ด Micro:bit ทำงานตามลำดับจริง
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isRunningCustomBlocks || customBlocks.length === 0}
+              onClick={() => void runCustomBlockSequence()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5 fill-white" />
+              <span>{isRunningCustomBlocks ? 'กำลังทำงาน...' : 'รันบล็อกที่ต่อเอง'}</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold text-slate-700">เมื่อเกิดเหตุการณ์:</span>
+            {(
+              [
+                { id: 'on_start', label: 'เริ่มโปรแกรม (On Start)' },
+                { id: 'on_button_a', label: 'กดปุ่ม A' },
+                { id: 'on_button_b', label: 'กดปุ่ม B' },
+                { id: 'on_shake', label: 'เขย่าบอร์ด' },
+              ] as const
+            ).map((tr) => (
+              <button
+                key={tr.id}
+                type="button"
+                onClick={() => setCustomTrigger(tr.id)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer border ${
+                  customTrigger === tr.id
+                    ? 'bg-sky-600 text-white border-sky-600'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {tr.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { kind: 'show_heart', label: '+ แสดงหัวใจ ❤️' },
+                { kind: 'show_smiley', label: '+ แสดงหน้ายิ้ม 😊' },
+                { kind: 'show_duck', label: '+ แสดงเป็ดน้อย 🦆' },
+                { kind: 'show_number', label: '+ แสดงตัวเลข 7', value: 7 },
+                { kind: 'play_tone', label: '+ เล่นเสียงโน้ต', value: 659 },
+                { kind: 'pause_300', label: '+ หน่วงเวลา 0.3s' },
+                { kind: 'clear_leds', label: '+ ล้างหน้าจอ' },
+              ] as Array<{ kind: CustomBlockKind; label: string; value?: number }>
+            ).map((opt) => (
+              <button
+                key={opt.kind}
+                type="button"
+                onClick={() =>
+                  setCustomBlocks((prev) => [
+                    ...prev,
+                    { id: `cb_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, kind: opt.kind, value: opt.value },
+                  ])
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 text-[11px] font-semibold text-slate-700 cursor-pointer"
+              >
+                <Plus className="w-3 h-3 text-indigo-500" />
+                <span>{opt.label.replace('+ ', '')}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded-xl bg-white border border-slate-200 min-h-[48px]">
+            {customBlocks.length === 0 ? (
+              <span className="text-[11px] text-slate-400">คลิกปุ่มด้านบนเพื่อเพิ่มบล็อกคำสั่ง...</span>
+            ) : (
+              customBlocks.map((blk, idx) => (
+                <div
+                  key={blk.id}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px] font-bold"
+                >
+                  <span className="text-indigo-400 font-mono">{idx + 1}.</span>
+                  <span>
+                    {blk.kind === 'show_heart' && 'แสดง ❤️'}
+                    {blk.kind === 'show_smiley' && 'แสดง 😊'}
+                    {blk.kind === 'show_duck' && 'แสดง 🦆'}
+                    {blk.kind === 'show_number' && `เลข ${blk.value ?? 7}`}
+                    {blk.kind === 'play_tone' && `โน้ต ${blk.value ?? 523}Hz`}
+                    {blk.kind === 'pause_300' && 'รอ 300ms'}
+                    {blk.kind === 'clear_leds' && 'ล้างจอ'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCustomBlocks((prev) => prev.filter((item) => item.id !== blk.id))}
+                    className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                    aria-label="ลบบล็อก"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+
+          <pre className="p-3 rounded-xl bg-slate-900 text-emerald-300 font-mono text-[11px] overflow-x-auto">
+            {buildCustomBlocksCodeSummary()}
+          </pre>
+        </div>
+
+        {/* Kids AI Studio Vision Sensor Bridge */}
+        <div className="lg:col-span-5 p-5 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-bold text-indigo-950 flex items-center gap-1.5">
+                <Brain className="w-4 h-4 text-indigo-600" />
+                <span>เซ็นเซอร์ AI Vision (เชื่อมจาก Kids AI Studio)</span>
+              </h4>
+              <p className="text-[11px] text-indigo-700">
+                ใช้โมเดล AI ที่นักเรียนเทรนเองมาสั่งงานไฟ LED และลำโพง Micro:bit
+              </p>
+            </div>
+          </div>
+
+          {bridgeMeta?.hasBundle ? (
+            <div className="space-y-2.5">
+              <div className="p-2.5 rounded-xl bg-white border border-indigo-200 text-xs">
+                <div className="font-bold text-slate-900">โมเดลที่เชื่อมต่อ: {bridgeMeta.missionTitle}</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  ความแม่นยำฝึกสอน {bridgeMeta.trainingAccuracy}% · {bridgeMeta.classes.length} คลาส (
+                  {bridgeMeta.classes.map((c) => c.shortName).join(', ')})
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <label className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>อัปโหลดภาพสั่งงาน AI</span>
+                  <input type="file" accept="image/*" onChange={handleAiImageUpload} className="hidden" />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void handleToggleAiCamera()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-indigo-300 text-indigo-700 text-xs font-bold cursor-pointer"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>{isAiCameraOpen ? 'ปิดกล้อง' : 'ใช้กล้องทายภาพ'}</span>
+                </button>
+              </div>
+
+              {isAiCameraOpen && (
+                <div className="space-y-2">
+                  <video ref={aiVideoRef} className="w-full h-36 object-cover rounded-xl bg-slate-900" muted playsInline />
+                  <button
+                    type="button"
+                    onClick={() => void handleCaptureAiCameraAndRun()}
+                    className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    📸 สแกนภาพนี้สั่งงาน Micro:bit
+                  </button>
+                </div>
+              )}
+
+              {aiVisionResult && (
+                <div className="p-2.5 rounded-xl bg-emerald-100 border border-emerald-300 text-xs text-emerald-950 font-bold">
+                  🤖 ทายผลได้: {aiVisionResult.className} ({aiVisionResult.confidence}%) → แสดงรูปแบบที่ {aiVisionResult.classIdx + 1} บนบอร์ดแล้ว!
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="p-3 rounded-xl bg-white/80 border border-indigo-200 text-[11px] text-slate-600 leading-relaxed">
+              ยังไม่ได้เชื่อมต่อโมเดลจาก <strong>Kids AI Studio</strong> — เปิดห้องเรียน AI Vision Studio เทรนโมเดลแยกภาพ แล้วกดปุ่ม &ldquo;เชื่อมโมเดลสู่ Scratch &amp; Micro:bit&rdquo; ได้เลยครับ
+            </div>
+          )}
         </div>
       </div>
 
