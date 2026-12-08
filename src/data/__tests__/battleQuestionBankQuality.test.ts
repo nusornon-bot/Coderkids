@@ -98,9 +98,9 @@ describe('Coding Battle Question Bank Quality (144 ข้อ)', () => {
   });
 });
 
-describe('O-NET Battle Question Bank Quality (200 ข้อ)', () => {
-  it('distributes correct answers evenly across A/B/C/D (50 each) with balanced option lengths', () => {
-    expect(BUILTIN_ONET_BATTLE_QUESTIONS).toHaveLength(200);
+describe('O-NET Battle Question Bank Quality (230 ข้อ)', () => {
+  it('distributes correct answers evenly across A/B/C/D (58/58/57/57) with balanced option lengths', () => {
+    expect(BUILTIN_ONET_BATTLE_QUESTIONS).toHaveLength(230);
     const counts = [0, 0, 0, 0];
     let strictLongestCorrectCount = 0;
 
@@ -128,8 +128,8 @@ describe('O-NET Battle Question Bank Quality (200 ข้อ)', () => {
       }
     }
 
-    expect(counts).toEqual([50, 50, 50, 50]);
-    expect(strictLongestCorrectCount).toBeLessThanOrEqual(70);
+    expect(counts).toEqual([58, 58, 57, 57]);
+    expect(strictLongestCorrectCount).toBeLessThanOrEqual(78);
   });
 });
 
@@ -177,6 +177,83 @@ describe('O-NET Exam Sets 11–20 (Must-Know Indicators & Scenario Synthesis)', 
 
     expect(globalCounts).toEqual([25, 25, 25, 25]);
     expect(maxStreak).toBeLessThanOrEqual(2);
+    for (const counts of Object.values(perSetCounts)) {
+      for (const c of counts) {
+        expect(c).toBeGreaterThanOrEqual(2);
+      }
+    }
+  });
+});
+
+describe('O-NET & Live Battle Digital Citizenship Sets 21–23 (30 ข้อ)', () => {
+  const dcQuestions = BUILTIN_ONET_BATTLE_QUESTIONS.filter(
+    (q) => q.setNumber >= 21 && q.setNumber <= 23
+  );
+
+  it('contains 30 unique Digital Citizenship questions across sets 21–23 (10 each) covering easy/medium/hard', () => {
+    expect(dcQuestions).toHaveLength(30);
+    const setCounts: Record<string, number> = {};
+    const difficultyBySet: Record<string, Set<string>> = {};
+
+    for (const q of dcQuestions) {
+      expect(q.category).toBe('safety');
+      expect(q.indicator).toBe('ว 4.2 ป.6/4');
+      expect(q.isMustKnow).toBe(true);
+      expect(new Set(q.options.map((o) => o.trim())).size).toBe(4);
+      setCounts[q.setId] = (setCounts[q.setId] || 0) + 1;
+      if (!difficultyBySet[q.setId]) difficultyBySet[q.setId] = new Set();
+      difficultyBySet[q.setId].add(q.difficulty);
+    }
+
+    expect(setCounts).toEqual({ set21: 10, set22: 10, set23: 10 });
+    expect(Array.from(difficultyBySet.set21)).toEqual(['easy']);
+    expect(Array.from(difficultyBySet.set22)).toEqual(['medium']);
+    expect(Array.from(difficultyBySet.set23)).toEqual(['hard']);
+  });
+
+  it('distributes correct answers [8, 8, 7, 7], >= 2 per choice per set, zero duplicate streaks, and balanced option lengths', () => {
+    const globalCounts = [0, 0, 0, 0];
+    const perSetCounts: Record<string, [number, number, number, number]> = {};
+    let maxStreak = 1;
+    let currentStreak = 1;
+    let strictLongestCorrectCount = 0;
+
+    dcQuestions.forEach((q, idx) => {
+      globalCounts[q.correctIndex] += 1;
+      if (!perSetCounts[q.setId]) {
+        perSetCounts[q.setId] = [0, 0, 0, 0];
+      }
+      perSetCounts[q.setId][q.correctIndex] += 1;
+
+      if (idx > 0 && dcQuestions[idx - 1].correctIndex === q.correctIndex) {
+        currentStreak += 1;
+        maxStreak = Math.max(maxStreak, currentStreak);
+      } else {
+        currentStreak = 1;
+      }
+
+      const lengths = q.options.map(countCodePoints);
+      const maxLen = Math.max(...lengths);
+      const minLen = Math.min(...lengths);
+      const ratio = maxLen / Math.max(1, minLen);
+      const diff = maxLen - minLen;
+      expect(
+        ratio <= 1.3 || diff <= 6,
+        `${q.id} has unbalanced option lengths: ${JSON.stringify(lengths)} (ratio=${ratio.toFixed(2)}, diff=${diff})`
+      ).toBe(true);
+
+      const correctLen = lengths[q.correctIndex];
+      const longestDistractor = Math.max(
+        ...lengths.filter((_, optIdx) => optIdx !== q.correctIndex)
+      );
+      if (correctLen > longestDistractor) {
+        strictLongestCorrectCount += 1;
+      }
+    });
+
+    expect(globalCounts).toEqual([8, 8, 7, 7]);
+    expect(maxStreak).toBeLessThanOrEqual(1);
+    expect(strictLongestCorrectCount).toBeLessThanOrEqual(10);
     for (const counts of Object.values(perSetCounts)) {
       for (const c of counts) {
         expect(c).toBeGreaterThanOrEqual(2);

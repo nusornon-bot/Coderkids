@@ -90,8 +90,8 @@ export const ExamAndBattleHubModal: React.FC<ExamAndBattleHubModalProps> = ({
   const practiceItems: HubItem[] = [
     {
       id: 'exam_arena',
-      title: 'คลังข้อสอบ O-NET ป.6 (20 ชุด · 200 ข้อ)',
-      meta: 'ว 4.2 ป.4/1, ป.6/1, ป.6/4 · เฉลยละเอียดทุกข้อ',
+      title: 'คลังข้อสอบ O-NET ป.6 (23 ชุด · 230 ข้อ)',
+      meta: 'ว 4.2 ป.4/1, ป.6/1, ป.6/4 & พลเมืองดิจิทัล · เฉลยละเอียดทุกข้อ',
       desc: 'ฝึกทำข้อสอบเชิงสถานการณ์ คิดวิเคราะห์ สังเคราะห์ พร้อมจับเวลาเสมือนจริงและสะสมคะแนน XP',
       cta: 'เริ่มทำข้อสอบ O-NET',
       icon: GraduationCap,
@@ -144,7 +144,7 @@ export const ExamAndBattleHubModal: React.FC<ExamAndBattleHubModalProps> = ({
     {
       id: 'onet_battle',
       title: 'Live Classroom O-NET Battle',
-      meta: '60 วินาที/ข้อ · Game PIN · 200 ข้อ',
+      meta: '60 วินาที/ข้อ · Game PIN · 230 ข้อ (รวมพลเมืองดิจิทัล 3 ชุด)',
       desc: 'แข่งขันตอบข้อสอบ O-NET ป.6 เชิงสถานการณ์แบบเรียลไทม์ทั้งห้องเรียน พร้อมจัดอันดับคะแนนสด (แต้มแยกอิสระ)',
       cta: 'เปิดสนาม O-NET Battle',
       battlePointsBadge: battlePoints

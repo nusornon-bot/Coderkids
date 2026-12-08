@@ -103,7 +103,7 @@ export const ONET_CATEGORY_META: Record<
     badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30',
   },
   safety: {
-    label: 'ความปลอดภัยไซเบอร์ & PDPA',
+    label: 'ความปลอดภัยไซเบอร์ & พลเมืองดิจิทัล',
     emoji: '🛡️',
     badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
   },
@@ -118,8 +118,8 @@ export function mapExamSetDifficulty(
 }
 
 /**
- * Converts ONET_EXAM_SETS (20 sets × 10 questions = 200 questions) into normalized battle items
- * with guaranteed unique IDs (`onet_set1_1` .. `onet_set20_10`).
+ * Converts ONET_EXAM_SETS (23 sets × 10 questions = 230 questions) into normalized battle items
+ * with guaranteed unique IDs (`onet_set1_1` .. `onet_set23_10`).
  */
 export function buildBuiltinOnetBattleQuestions(
   sets: ExamSetMeta[] = ONET_EXAM_SETS

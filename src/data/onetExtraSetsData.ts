@@ -13,6 +13,11 @@ import {
   SET_19_QUESTIONS,
   SET_20_QUESTIONS,
 } from './onetExtraSetsData16to20.ts';
+import {
+  SET_21_QUESTIONS,
+  SET_22_QUESTIONS,
+  SET_23_QUESTIONS,
+} from './onetExtraSetsData21to23.ts';
 
 export const EXTRA_ONET_EXAM_SETS: ExamSetMeta[] = [
   {
@@ -134,5 +139,41 @@ export const EXTRA_ONET_EXAM_SETS: ExamSetMeta[] = [
     difficulty: 'ท้าทาย O-NET & สสวท. (Advanced)',
     timeMinutes: 15,
     questions: SET_20_QUESTIONS,
+  },
+  {
+    id: 'set21',
+    setNumber: 21,
+    title: 'ชุดที่ 21: พลเมืองดิจิทัล 1 — สุขภาวะดิจิทัล รู้ทันคนแปลกหน้า & ผู้ยืนหยัดปกป้อง',
+    subtitle:
+      'ความเป็นพลเมืองดิจิทัล ว 4.2 ป.6/4 (กฎ 20-20-20, 60/60, Ergonomics, Online Grooming, Upstander & Stop-Block-Save-Tell)',
+    badgeText: 'ชุดที่ 21 • 10 ข้อ (50 คะแนน)',
+    focusIndicators: ['ว 4.2 ป.6/4 (ต้องรู้)', 'พลเมืองดิจิทัล (DQ 1–3)'],
+    difficulty: 'มาตรฐาน (Standard)',
+    timeMinutes: 15,
+    questions: SET_21_QUESTIONS,
+  },
+  {
+    id: 'set22',
+    setNumber: 22,
+    title: 'ชุดที่ 22: พลเมืองดิจิทัล 2 — ลิขสิทธิ์ Creative Commons การค้าดิจิทัล & รอยเท้าดิจิทัล',
+    subtitle:
+      'ความเป็นพลเมืองดิจิทัล ว 4.2 ป.6/4 (CC0/CC BY-NC/ND, กล่องสุ่มกาชา, โฆษณาแฝง, Dark Patterns, ตั้งค่าความเป็นส่วนตัว & กฎ T-H-I-N-K)',
+    badgeText: 'ชุดที่ 22 • 10 ข้อ (50 คะแนน)',
+    focusIndicators: ['ว 4.2 ป.6/4 (ต้องรู้)', 'พลเมืองดิจิทัล (DQ 4–6)'],
+    difficulty: 'เข้มข้น (Intermediate)',
+    timeMinutes: 15,
+    questions: SET_22_QUESTIONS,
+  },
+  {
+    id: 'set23',
+    setNumber: 23,
+    title: 'ชุดที่ 23: พลเมืองดิจิทัล 3 — จริยธรรม AI ข้อมูลหลอน พ.ร.บ. คอมพิวเตอร์ฯ & สายด่วน',
+    subtitle:
+      'ความเป็นพลเมืองดิจิทัล ว 4.2 ป.6/4 (AI Integrity, AI Hallucination, Deepfake, พ.ร.บ. คอมพิวเตอร์ฯ, การเก็บหลักฐาน & สายด่วน 1441)',
+    badgeText: 'ชุดที่ 23 • 10 ข้อ (50 คะแนน)',
+    focusIndicators: ['ว 4.2 ป.6/4 (ต้องรู้)', 'พลเมืองดิจิทัล (DQ 7–8)'],
+    difficulty: 'ท้าทาย O-NET & สสวท. (Advanced)',
+    timeMinutes: 15,
+    questions: SET_23_QUESTIONS,
   },
 ];
