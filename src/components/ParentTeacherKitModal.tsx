@@ -36,10 +36,10 @@ export const ParentTeacherKitModal: React.FC<ParentTeacherKitModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto animate-fadeIn">
-      <div className="relative w-full max-w-4xl bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-xs overflow-hidden animate-fadeIn">
+      <div className="relative w-full max-w-4xl max-h-[calc(100dvh-1.5rem)] sm:max-h-[90dvh] flex flex-col bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
         {/* Header */}
-        <div className="p-6 bg-gradient-to-r from-teal-900 via-indigo-900 to-slate-900 text-white flex items-center justify-between">
+        <div className="p-5 sm:p-6 bg-gradient-to-r from-teal-900 via-indigo-900 to-slate-900 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-2xl bg-teal-500/20 border border-white/10 flex items-center justify-center text-2xl shadow-inner">
               🖨️
@@ -66,7 +66,7 @@ export const ParentTeacherKitModal: React.FC<ParentTeacherKitModalProps> = ({
         </div>
 
         {/* Tab Toggle */}
-        <div className="flex items-center justify-between p-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
+        <div className="flex items-center justify-between p-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 shrink-0">
           <div className="flex items-center gap-2">
             <button
               onClick={() => {
@@ -108,7 +108,7 @@ export const ParentTeacherKitModal: React.FC<ParentTeacherKitModalProps> = ({
         </div>
 
         {/* Body Content */}
-        <div className="p-6 space-y-6 max-h-[70vh] overflow-y-auto">
+        <div className="p-5 sm:p-6 space-y-6 flex-1 min-h-0 overflow-y-auto overscroll-contain">
           {activeTab === 'worksheet' ? (
             <div className="space-y-6">
               {/* Topic Select */}

@@ -65,26 +65,35 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const unlockedBadgesCount = badges.filter((b) => b.unlocked).length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 max-w-2xl w-full p-6 sm:p-8 shadow-2xl my-8 space-y-6 text-slate-900 dark:text-slate-100">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm overflow-hidden"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 max-w-2xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl text-slate-900 dark:text-slate-100">
         {/* Modal Top Bar */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+        <div className="flex items-center justify-between px-5 py-4 sm:px-7 sm:py-5 border-b border-slate-100 dark:border-slate-800 shrink-0 bg-white dark:bg-slate-900">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
               <Award className="w-4 h-4" />
             </div>
-            <div>
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">โปรไฟล์ผู้เรียน (Student Profile)</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">ข้อมูลส่วนตัว เหรียญตราความสำเร็จ และระดับการเรียนรู้</p>
+            <div className="min-w-0">
+              <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">โปรไฟล์ผู้เรียน (Student Profile)</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">ข้อมูลส่วนตัว เหรียญตราความสำเร็จ และระดับการเรียนรู้</p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+            aria-label="ปิดหน้าต่างโปรไฟล์"
+            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer shrink-0 ml-2"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {/* Scrollable Modal Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 sm:px-7 sm:py-6 space-y-5">
 
         {/* Profile Card Header */}
         <div className="p-6 rounded-2xl bg-gradient-to-br from-indigo-900 via-slate-900 to-indigo-950 text-white relative overflow-hidden shadow-md">
@@ -322,15 +331,17 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           </div>
         </div>
 
+        </div>
+
         {/* Modal Close & Google Sheets CTA */}
-        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+        <div className="px-5 py-3.5 sm:px-7 sm:py-4 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 flex flex-wrap items-center justify-between gap-3">
           {onOpenProfileManagement && (
             <button
               onClick={() => {
                 onClose();
                 onOpenProfileManagement();
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100/90 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-semibold shadow-sm transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100/90 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-semibold shadow-sm transition-colors cursor-pointer"
             >
               <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
               <span>จัดการ &amp; ซิงก์สู่ Google Sheets</span>
@@ -338,7 +349,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           )}
           <button
             onClick={onClose}
-            className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors ml-auto"
+            className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-colors ml-auto cursor-pointer"
           >
             เรียบร้อย
           </button>
