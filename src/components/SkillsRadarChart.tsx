@@ -1,5 +1,4 @@
 import React, { useState, useMemo } from 'react';
-import * as d3 from 'd3';
 import { UserProfile } from '../types/index.ts';
 import {
   Shield,
@@ -158,9 +157,9 @@ export const SkillsRadarChart: React.FC<SkillsRadarChartProps> = ({
   const levels = [20, 40, 60, 80, 100];
   const angleSlice = (Math.PI * 2) / skillDefinitions.length;
 
-  // D3 Scale: Linear mapping 0-100 to 0-radius
+  // Linear mapping 0-100 to 0-radius
   const rScale = useMemo(() => {
-    return d3.scaleLinear().domain([0, 100]).range([0, radius]);
+    return (value: number) => (value / 100) * radius;
   }, [radius]);
 
   // Polar to Cartesian Helper Function

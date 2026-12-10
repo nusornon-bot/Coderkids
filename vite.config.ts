@@ -30,6 +30,7 @@ export default defineConfig(() => {
       target: 'es2022',
       minify: 'esbuild',
       cssMinify: true,
+      sourcemap: false,
       chunkSizeWarningLimit: 1200,
       rollupOptions: {
         output: {
@@ -44,7 +45,7 @@ export default defineConfig(() => {
               if (id.includes('firebase')) {
                 return 'vendor-firebase';
               }
-              if (id.includes('recharts') || id.includes('d3')) {
+              if (id.includes('recharts') || id.includes('d3-')) {
                 return 'vendor-charts';
               }
               if (id.includes('lucide-react')) {
