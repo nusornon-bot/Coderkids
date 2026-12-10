@@ -844,6 +844,9 @@ export const saveProfileToGoogleSheet = async (
   badges: any[] = [],
   userEmail: string = ''
 ): Promise<{ success: boolean; updatedRange?: string; sheetTitle: string; overwritten?: boolean; directSheetWrite?: boolean; message?: string }> => {
+  const safePoints = Math.max(0, Math.round(Number(points) || 0));
+  const safeCompletedCount = Math.max(0, Math.min(4, Math.round(Number(completedCount) || 0)));
+
   // 1. ส่งข้อมูลไปจัดเก็บที่ Express/Worker Server API เสมอ (พร้อม Relay เขียนลง Google Sheet หากครูเชื่อมต่อ Bridge Token หรือ GAS URL ไว้แล้ว)
   let relayedByServer = false;
   try {
@@ -860,7 +863,8 @@ export const saveProfileToGoogleSheet = async (
         school: profile.school,
         avatarId: profile.avatarId,
         avatarEmoji: profile.avatarEmoji,
-        points: points || 50,
+        points: safePoints,
+        completedModulesCount: safeCompletedCount,
         email: userEmail || profile.contactEmail || '',
         bio: profile.bio,
       }),
@@ -876,9 +880,18 @@ export const saveProfileToGoogleSheet = async (
     const cachedStudents = JSON.parse(localStorage.getItem('coderkids_registered_students') || '[]');
     const idx = cachedStudents.findIndex((s: any) => s.studentId === profile.studentId || s.name === profile.name);
     if (idx >= 0) {
-      cachedStudents[idx] = { ...cachedStudents[idx], ...profile, points };
+      cachedStudents[idx] = {
+        ...cachedStudents[idx],
+        ...profile,
+        points: safePoints,
+        completedModulesCount: safeCompletedCount,
+      };
     } else {
-      cachedStudents.push({ ...profile, points });
+      cachedStudents.push({
+        ...profile,
+        points: safePoints,
+        completedModulesCount: safeCompletedCount,
+      });
     }
     localStorage.setItem('coderkids_registered_students', JSON.stringify(cachedStudents));
   } catch {}
@@ -888,8 +901,8 @@ export const saveProfileToGoogleSheet = async (
     action: 'saveProfile',
     spreadsheetId,
     profile,
-    points: points || 50,
-    completedCount,
+    points: safePoints,
+    completedCount: safeCompletedCount,
     badges,
     userEmail: userEmail || profile.contactEmail || '',
   });
@@ -914,14 +927,14 @@ export const saveProfileToGoogleSheet = async (
   await ensureSheetHeaders(spreadsheetId, sheetTitle, STUDENTS_HEADERS, token);
 
   // 2. Prepare student profile row data matching exact columns of Students tab
-  const userLevel = Math.max(1, Math.floor(points / 75) + 1);
+  const userLevel = Math.max(1, Math.floor(safePoints / 75) + 1);
   const unlockedBadgesText = Array.isArray(badges)
     ? badges
         .filter((b) => (typeof b === 'object' && b !== null ? ('unlocked' in b ? b.unlocked : true) : Boolean(b)))
         .map((b) => (typeof b === 'object' && b !== null ? (b.title ? b.title.split('(')[0].trim() : b.name || '') : String(b)))
         .filter(Boolean)
-        .join(', ') || 'เริ่มต้นการเรียนรู้'
-    : 'เริ่มต้นการเรียนรู้';
+        .join(', ') || 'ยังไม่มีเหรียญตรา'
+    : 'ยังไม่มีเหรียญตรา';
 
   const nowThai = new Date().toLocaleString('th-TH', {
     timeZone: 'Asia/Bangkok',
@@ -940,7 +953,7 @@ export const saveProfileToGoogleSheet = async (
 
   // Columns: [เลขประจำตัว, วันที่อัปเดต, ชื่อ-นามสกุล, ระดับชั้น/ห้อง, โรงเรียน, อวตาร, ฉายาที่เลือก, คำแนะนำตัว (Bio), แต้มสะสม, เลเวล, ภารกิจที่สำเร็จ (จาก 4), เหรียญตราที่ปลดล็อก, อีเมลผู้ใช้งาน]
   const rowValues = [
-    profile.studentId || '10241',
+    profile.studentId || '',
     nowThai,
     displayName,
     profile.grade || 'ป.4/1',
@@ -948,9 +961,9 @@ export const saveProfileToGoogleSheet = async (
     `${profile.avatarEmoji || '🐱'} (${profile.avatarId || 'avatar_cat'})`,
     profile.selectedTitle || 'นักประดิษฐ์รุ่นเยาว์ (Junior Innovator)',
     displayBio,
-    points,
+    safePoints,
     `LV.${userLevel}`,
-    `${completedCount}/4`,
+    `${safeCompletedCount}/4`,
     unlockedBadgesText,
     userEmail || profile.contactEmail || auth.currentUser?.email || 'นักเรียน Coder Kids',
   ];
@@ -1095,8 +1108,161 @@ export const getAdminProfileData = (
   };
 };
 
+export interface CloudStudentTelemetryLike {
+  uid: string;
+  studentId?: string;
+  displayName: string;
+  nickname?: string;
+  avatarEmoji?: string;
+  grade?: string;
+  school?: string;
+  classroomCode?: string;
+  email?: string;
+  points: number;
+  completedModulesCount?: number;
+  streakDays?: number;
+  moduleProgress?: {
+    safety?: boolean;
+    thinking?: boolean;
+    codingLab?: boolean;
+    showcase?: boolean;
+  };
+  unlockedBadgesCount?: number;
+  updatedAtLabel?: string;
+}
+
 /**
- * Batch save / sync all student profiles to Google Sheet TAB "Students"
+ * Pure helper that merges local/server student profiles with live Cloud Firestore student telemetry
+ * for writing authentic points & module progress into the Google Sheet "Students" tab.
+ */
+export function mergeProfilesWithCloudTelemetryForSheet(
+  localProfiles: readonly UserProfile[],
+  cloudStudents: readonly CloudStudentTelemetryLike[]
+): Array<{ profile: UserProfile; badgesSummary: string[] }> {
+  const DEMO_IDS = new Set(['prof_1', 'prof_2', 'prof_3', 'guest_learner']);
+  const mergedList: Array<{ profile: UserProfile; badgesSummary: string[] }> = [];
+
+  const cleanNameKey = (name?: string) =>
+    (name || '').replace(/\([^)]+\)/g, '').trim().toLowerCase();
+
+  const findIndexByIdentity = (email?: string, studentId?: string, name?: string): number => {
+    const e = (email || '').trim().toLowerCase();
+    const sid = (studentId || '').trim().toLowerCase();
+    const n = cleanNameKey(name);
+    return mergedList.findIndex(({ profile: p }) => {
+      if (e && p.contactEmail && p.contactEmail.trim().toLowerCase() === e) return true;
+      if (sid && p.studentId && p.studentId.trim().toLowerCase() === sid) return true;
+      if (n && cleanNameKey(p.name) === n) return true;
+      return false;
+    });
+  };
+
+  for (const p of localProfiles) {
+    if (!p || !p.name || p.role === 'admin') continue;
+    const idx = findIndexByIdentity(p.contactEmail, p.studentId, p.name);
+    const normalized: UserProfile = {
+      ...p,
+      points: Math.max(0, Math.round(Number(p.points) || 0)),
+      completedModulesCount: Math.max(
+        0,
+        Math.min(4, Math.round(Number(p.completedModulesCount) || 0))
+      ),
+    };
+    if (idx >= 0) {
+      const prev = mergedList[idx].profile;
+      mergedList[idx] = {
+        profile: {
+          ...prev,
+          ...normalized,
+          studentId: normalized.studentId || prev.studentId,
+          contactEmail: normalized.contactEmail || prev.contactEmail,
+          points: Math.max(prev.points || 0, normalized.points || 0),
+          completedModulesCount: Math.max(
+            prev.completedModulesCount || 0,
+            normalized.completedModulesCount || 0
+          ),
+        },
+        badgesSummary: mergedList[idx].badgesSummary,
+      };
+    } else {
+      mergedList.push({ profile: normalized, badgesSummary: [] });
+    }
+  }
+
+  for (const stu of cloudStudents) {
+    if (!stu || !stu.displayName) continue;
+    const realCompleted = stu.moduleProgress
+      ? [
+          stu.moduleProgress.safety,
+          stu.moduleProgress.thinking,
+          stu.moduleProgress.codingLab,
+          stu.moduleProgress.showcase,
+        ].filter(Boolean).length
+      : Math.max(0, Math.min(4, Math.round(Number(stu.completedModulesCount) || 0)));
+    const realPoints = Math.max(0, Math.round(Number(stu.points) || 0));
+    const badgeSummary =
+      typeof stu.unlockedBadgesCount === 'number' && stu.unlockedBadgesCount > 0
+        ? [`ปลดล็อก ${stu.unlockedBadgesCount} เหรียญตรา`]
+        : [];
+
+    const idx = findIndexByIdentity(stu.email, stu.studentId, stu.displayName);
+    if (idx >= 0) {
+      const prev = mergedList[idx].profile;
+      mergedList[idx] = {
+        profile: {
+          ...prev,
+          name: stu.displayName || prev.name,
+          nickname: stu.nickname || prev.nickname,
+          studentId: stu.studentId || prev.studentId,
+          grade: stu.grade || prev.grade,
+          school: stu.school || prev.school,
+          avatarEmoji: stu.avatarEmoji || prev.avatarEmoji,
+          contactEmail: stu.email || prev.contactEmail,
+          streakDays: Math.max(prev.streakDays || 1, stu.streakDays || 1),
+          points: Math.max(prev.points || 0, realPoints),
+          completedModulesCount: Math.max(prev.completedModulesCount || 0, realCompleted),
+        },
+        badgesSummary:
+          badgeSummary.length > 0 ? badgeSummary : mergedList[idx].badgesSummary,
+      };
+    } else {
+      mergedList.push({
+        profile: {
+          id: `fs_stu_${stu.uid}`,
+          name: stu.displayName,
+          nickname: stu.nickname || '',
+          studentId: stu.studentId || '',
+          school: stu.school || 'โรงเรียนอนุบาลนราธิวาส',
+          grade: stu.grade || 'ประถมศึกษาปีที่ 4/1',
+          avatarId: 'avatar_cat',
+          avatarEmoji: stu.avatarEmoji || '🐱',
+          themeColor: 'indigo',
+          bio: 'ผู้เรียนโครงการ Coder Kids (ซิงก์จาก Cloud Firestore)',
+          motto: '',
+          codingLevel: realPoints >= 200 ? 'Advanced' : realPoints >= 100 ? 'Intermediate' : 'Beginner',
+          techInterests: ['Scratch Game', 'Micro:bit IoT', 'Algorithm & Logic'],
+          selectedTitle: 'นักประดิษฐ์รุ่นเยาว์ (Junior Innovator)',
+          contactEmail: stu.email || '',
+          joinedDate: new Date().toISOString().split('T')[0],
+          streakDays: Math.max(1, stu.streakDays || 1),
+          unlockedRewardIds: [],
+          points: realPoints,
+          completedModulesCount: realCompleted,
+          role: 'student',
+          enrolledClassroomCode: stu.classroomCode || 'COD-2026',
+        },
+        badgesSummary: badgeSummary,
+      });
+    }
+  }
+
+  const realOnly = mergedList.filter(({ profile }) => !DEMO_IDS.has(String(profile.id)));
+  return realOnly.length > 0 ? realOnly : mergedList;
+}
+
+/**
+ * Batch save / sync all real student profiles (including live Cloud Firestore students)
+ * to Google Sheet TAB "Students"
  */
 export const saveMultipleProfilesToGoogleSheet = async (
   spreadsheetId: string = TARGET_SPREADSHEET_ID,
@@ -1108,45 +1274,33 @@ export const saveMultipleProfilesToGoogleSheet = async (
     throw new Error('ยังไม่ได้เข้าสู่ระบบด้วย Google หรือเซสชันหมดอายุ กรุณาลงชื่อเข้าใช้ก่อนบันทึกหมู่');
   }
 
-  // รวมโปรไฟล์จาก Parameter, LocalStorage (coderkids_profile & coderkids_registered_students) และ Express server API
-  const allProfilesMap = new Map<string, UserProfile>();
+  const candidateProfiles: UserProfile[] = [];
 
-  // 1. Add active profile from localStorage first if available
-  try {
-    const activeRaw = localStorage.getItem('coderkids_profile');
-    if (activeRaw) {
-      const activeProf = JSON.parse(activeRaw) as UserProfile;
-      if (activeProf && activeProf.name && activeProf.role !== 'admin') {
-        const key = (activeProf.contactEmail || activeProf.studentId || activeProf.name).trim().toLowerCase();
-        allProfilesMap.set(key, activeProf);
-      }
-    }
-  } catch {}
-
-  // 2. Add passed profiles
+  // 1. Add passed profiles first (contains live active points/completedModulesCount from App.tsx)
   profiles.forEach((p) => {
     if (p && p.name && p.role !== 'admin') {
-      const key = (p.contactEmail || p.studentId || p.name).trim().toLowerCase();
-      allProfilesMap.set(key, p);
+      candidateProfiles.push(p);
     }
   });
 
-  // 3. Add cached registered students from localStorage
+  // 2. Add cached registered students from localStorage
   try {
     const cachedStudents = JSON.parse(localStorage.getItem('coderkids_registered_students') || '[]');
     if (Array.isArray(cachedStudents)) {
       cachedStudents.forEach((s: any) => {
         if (s && s.name && s.role !== 'admin') {
-          const key = (s.contactEmail || s.email || s.studentId || s.name).trim().toLowerCase();
-          if (!allProfilesMap.has(key)) {
-            allProfilesMap.set(key, s);
-          }
+          candidateProfiles.push({
+            ...s,
+            contactEmail: s.contactEmail || s.email || '',
+            points: Number(s.points) || 0,
+            completedModulesCount: Number(s.completedModulesCount) || 0,
+          });
         }
       });
     }
   } catch {}
 
-  // 4. Add students from backend API (/api/students/list)
+  // 3. Add students from backend API (/api/students/list)
   try {
     const authHeaders = await getFirebaseAuthHeaders();
     const sRes = await fetch('/api/students/list', { headers: authHeaders });
@@ -1154,63 +1308,69 @@ export const saveMultipleProfilesToGoogleSheet = async (
       const sData = await sRes.json();
       if (Array.isArray(sData.students)) {
         sData.students.forEach((s: any, idx: number) => {
-          const key = (s.email || s.studentId || s.name).trim().toLowerCase();
-          if (key && !allProfilesMap.has(key)) {
-            allProfilesMap.set(key, {
-              id: s.id || `stu_server_${idx}`,
-              name: s.name,
-              nickname: s.nickname || '',
-              studentId: s.studentId || `CK-2569-${1000 + idx}`,
-              school: s.school || 'โรงเรียนอนุบาลนราธิวาส',
-              grade: s.grade || 'ประถมศึกษาปีที่ 4/1',
-              avatarId: s.avatarId || 'avatar_cat',
-              avatarEmoji: s.avatarEmoji || '🐱',
-              themeColor: 'indigo',
-              bio: s.bio || 'พร้อมเริ่มต้นเรียนรู้วิทยาการคำนวณและสะสมแต้มผลงาน',
-              motto: 'เขียนโค้ดวันละนิด จิตแจ่มใส บั๊กหายวับ!',
-              codingLevel: 'Intermediate',
-              techInterests: ['Scratch Game', 'Micro:bit IoT', 'Algorithm & Logic'],
-              selectedTitle: 'นักประดิษฐ์รุ่นเยาว์ (Junior Innovator)',
-              contactEmail: s.email || '',
-              joinedDate: (s.registeredAt || '2026-11-08').split(' ')[0],
-              streakDays: 1,
-              unlockedRewardIds: ['title_junior'],
-              role: 'student',
-            });
-          }
+          if (!s || !s.name || s.role === 'admin') return;
+          candidateProfiles.push({
+            id: s.id || `stu_server_${idx}`,
+            name: s.name,
+            nickname: s.nickname || '',
+            studentId: s.studentId || '',
+            school: s.school || 'โรงเรียนอนุบาลนราธิวาส',
+            grade: s.grade || 'ประถมศึกษาปีที่ 4/1',
+            avatarId: s.avatarId || 'avatar_cat',
+            avatarEmoji: s.avatarEmoji || '🐱',
+            themeColor: 'indigo',
+            bio: s.bio || 'ผู้เรียนโครงการ Coder Kids',
+            motto: '',
+            codingLevel: 'Beginner',
+            techInterests: ['Scratch Game', 'Micro:bit IoT', 'Algorithm & Logic'],
+            selectedTitle: 'นักประดิษฐ์รุ่นเยาว์ (Junior Innovator)',
+            contactEmail: s.email || '',
+            joinedDate: (s.registeredAt || new Date().toISOString()).split(' ')[0],
+            streakDays: 1,
+            unlockedRewardIds: [],
+            points: Number(s.points) || 0,
+            completedModulesCount: Number(s.completedModulesCount) || 0,
+            role: 'student',
+          });
         });
       }
     }
   } catch {}
 
-  let mergedProfiles = Array.from(allProfilesMap.values());
-
-  // If there are real Google-authenticated or non-default student profiles, filter out the 3 demo profiles (prof_1, prof_2, prof_3)
-  const realProfiles = mergedProfiles.filter(
-    (p) => !['prof_1', 'prof_2', 'prof_3'].includes(String(p.id))
-  );
-  if (realProfiles.length > 0) {
-    mergedProfiles = realProfiles;
+  // 4. Fetch ALL real students' authentic telemetry directly from Cloud Firestore
+  let cloudStudents: CloudStudentTelemetryLike[] = [];
+  try {
+    const firestoreMod = await import('./firestoreService.ts');
+    if (firestoreMod.isCloudFirestoreReadyForUser()) {
+      cloudStudents = await firestoreMod.listAllStudentsTelemetryFromFirestore(150);
+    }
+  } catch (fsErr) {
+    console.warn('Firestore telemetry fetch during Sheets sync warning:', fsErr);
   }
 
-  // Fallback: if mergedProfiles is still empty (e.g. only admin profile was active), include passed profiles so the Students sheet gets populated
-  if (mergedProfiles.length === 0 && profiles.length > 0) {
-    mergedProfiles = profiles.filter((p) => Boolean(p && p.name));
+  let mergedEntries = mergeProfilesWithCloudTelemetryForSheet(candidateProfiles, cloudStudents);
+
+  // Fallback: if still empty (e.g. only admin profile exists), include passed non-empty profiles
+  if (mergedEntries.length === 0 && profiles.length > 0) {
+    mergedEntries = profiles
+      .filter((p) => Boolean(p && p.name))
+      .map((profile) => ({ profile, badgesSummary: [] }));
   }
 
-  // Upsert each profile into the Students tab via saveProfileToGoogleSheet
+  // Upsert each student profile into the Students tab using their REAL points & completedModulesCount
   let savedCount = 0;
   let lastError: any = null;
-  for (const p of mergedProfiles) {
+  for (const { profile: p, badgesSummary } of mergedEntries) {
     try {
-      const pts = Number(localStorage.getItem('coderkids_points') || p.points || 75);
+      const realPts = Math.max(0, Math.round(Number(p.points) || 0));
+      const realCompleted = Math.max(0, Math.min(4, Math.round(Number(p.completedModulesCount) || 0)));
       await saveProfileToGoogleSheet(
         spreadsheetId,
         p,
-        pts,
-        1,
-        [],
-        p.contactEmail || userEmail || auth.currentUser?.email || ''
+        realPts,
+        realCompleted,
+        badgesSummary,
+        p.contactEmail || ''
       );
       savedCount++;
     } catch (err: any) {
@@ -1530,28 +1690,44 @@ export const batchSyncLogsToGoogleSheet = async (
     }
   } catch {}
 
-  // 3. If no logs exist yet, generate a current session log entry from active profile
-  if (localLogs.length === 0) {
-    try {
-      const activeRaw = localStorage.getItem('coderkids_profile');
-      const activeProf = activeRaw ? (JSON.parse(activeRaw) as UserProfile) : null;
+  // 3. Enrich with real student sign-in/progress snapshots from Cloud Firestore
+  try {
+    const firestoreMod = await import('./firestoreService.ts');
+    if (firestoreMod.isCloudFirestoreReadyForUser()) {
+      const cloudStudents = await firestoreMod.listAllStudentsTelemetryFromFirestore(150);
+      const seenStudentKeys = new Set(
+        localLogs.map((l: any) =>
+          String(l.email || l.studentName || '').trim().toLowerCase()
+        )
+      );
       const nowThai = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Bangkok' }).replace('T', ' ');
-      const googleName = getCachedGoogleProfileName();
-      const studentName = googleName || activeProf?.name || auth.currentUser?.email || 'ผู้เรียน Coder Kids';
-      localLogs.push({
-        timestamp: nowThai,
-        studentName,
-        grade: activeProf?.grade || 'ป.4/1',
-        school: activeProf?.school || 'โรงเรียนอนุบาลนราธิวาส',
-        avatar: activeProf?.avatarEmoji || '🐱',
-        action: 'ลงชื่อเข้าใช้ด้วย Google และซิงก์ข้อมูลลง Google Sheet',
-        note: 'บันทึกข้อมูลผ่านระบบ Coder Kids Web App',
-        streak: `Streak ${activeProf?.streakDays || 1} วัน`,
-        activeModule: 'dashboard',
-        email: auth.currentUser?.email || activeProf?.contactEmail || '',
-      });
-    } catch {}
-  }
+      for (const stu of cloudStudents) {
+        const key = String(stu.email || stu.displayName || '').trim().toLowerCase();
+        if (!key || seenStudentKeys.has(key)) continue;
+        seenStudentKeys.add(key);
+        const completedCount = stu.moduleProgress
+          ? [
+              stu.moduleProgress.safety,
+              stu.moduleProgress.thinking,
+              stu.moduleProgress.codingLab,
+              stu.moduleProgress.showcase,
+            ].filter(Boolean).length
+          : stu.completedModulesCount || 0;
+        localLogs.push({
+          timestamp: stu.updatedAtLabel || nowThai,
+          studentName: stu.displayName + (stu.nickname ? ` (${stu.nickname})` : ''),
+          grade: stu.grade || 'ป.4/1',
+          school: stu.school || 'โรงเรียนอนุบาลนราธิวาส',
+          avatar: stu.avatarEmoji || '🐱',
+          action: `อัปเดตผลการเรียน (ผ่าน ${completedCount}/4 โมดูล • ${stu.points} XP)`,
+          note: 'ซิงก์อัตโนมัติจาก Cloud Firestore',
+          streak: `Streak ${stu.streakDays || 1} วัน`,
+          activeModule: completedCount > 0 ? `ผ่าน ${completedCount}/4 โมดูล` : 'dashboard',
+          email: stu.email || '',
+        });
+      }
+    }
+  } catch {}
 
   if (localLogs.length === 0) {
     return { success: true, count: 0, message: 'ไม่มีข้อมูลประวัติเข้าเรียนที่รอซิงก์' };
@@ -1559,18 +1735,52 @@ export const batchSyncLogsToGoogleSheet = async (
 
   await ensureSheetHeaders(spreadsheetId, LOGS_SHEET_TITLE, LOGS_HEADERS, token);
 
-  const rows = localLogs.slice(0, 20).map((l: any) => [
-    l.timestamp || '',
-    l.studentName || '',
-    l.grade || 'ป.4/1',
-    l.school || 'โรงเรียนอนุบาลนราธิวาส',
-    l.avatar || '🐱',
-    l.action || 'ลงชื่อเข้าใช้งานห้องเรียน Coder Kids',
-    l.note || 'เข้าเรียนผ่านระบบคลาวด์ Coder Kids Web App',
-    l.streak || 'Streak 1 วัน',
-    l.activeModule || 'dashboard',
-    l.email || '',
-  ]);
+  // Deduplicate against existing rows in Logs tab so repeated syncs never append duplicates
+  const existingKeys = new Set<string>();
+  try {
+    const existingRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(LOGS_SHEET_TITLE)}!A:J`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (existingRes.ok) {
+      const existingData = await existingRes.json().catch(() => ({}));
+      const existingRows: string[][] = Array.isArray(existingData.values) ? existingData.values : [];
+      for (let i = 1; i < existingRows.length; i++) {
+        const row = existingRows[i];
+        const key = `${(row[0] || '').trim()}|${(row[1] || '').trim()}|${(row[5] || '').trim()}`.toLowerCase();
+        existingKeys.add(key);
+      }
+    }
+  } catch {}
+
+  const rows = localLogs
+    .slice(0, 50)
+    .map((l: any) => [
+      l.timestamp || '',
+      l.studentName || '',
+      l.grade || 'ป.4/1',
+      l.school || 'โรงเรียนอนุบาลนราธิวาส',
+      l.avatar || '🐱',
+      l.action || 'ลงชื่อเข้าใช้งานห้องเรียน Coder Kids',
+      l.note || 'เข้าเรียนผ่านระบบคลาวด์ Coder Kids Web App',
+      l.streak || 'Streak 1 วัน',
+      l.activeModule || 'dashboard',
+      l.email || '',
+    ])
+    .filter((row) => {
+      const key = `${String(row[0]).trim()}|${String(row[1]).trim()}|${String(row[5]).trim()}`.toLowerCase();
+      if (existingKeys.has(key)) return false;
+      existingKeys.add(key);
+      return true;
+    });
+
+  if (rows.length === 0) {
+    return {
+      success: true,
+      count: 0,
+      message: 'ประวัติการเข้าเรียนในแท็บ Logs เป็นข้อมูลล่าสุดอยู่แล้ว',
+    };
+  }
 
   const res = await fetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(LOGS_SHEET_TITLE)}!A:J:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
@@ -1695,8 +1905,12 @@ export const syncAllToGoogleSheet = async (
             school: p.school,
             avatarId: p.avatarId,
             avatarEmoji: p.avatarEmoji,
-            points: p.points || 50,
-            email: p.contactEmail || auth.currentUser?.email || '',
+            points: Math.max(0, Math.round(Number(p.points) || 0)),
+            completedModulesCount: Math.max(
+              0,
+              Math.min(4, Math.round(Number(p.completedModulesCount) || 0))
+            ),
+            email: p.contactEmail || '',
             bio: p.bio,
             role: p.role,
           }),

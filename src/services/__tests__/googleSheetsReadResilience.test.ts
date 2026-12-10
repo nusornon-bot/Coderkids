@@ -3,12 +3,14 @@ import {
   readProfilesFromGoogleSheet,
   readLogsFromGoogleSheet,
   resetSheetReadCooldown,
+  mergeProfilesWithCloudTelemetryForSheet,
   STUDENTS_SHEET_TITLE,
   LOGS_SHEET_TITLE,
   TARGET_SPREADSHEET_ID,
 } from '../googleSheetsService.ts';
+import type { UserProfile } from '../../types/index.ts';
 
-describe('Google Sheets resilient reading', () => {
+describe('Google Sheets resilient reading & Firestore sync merge', () => {
   const originalFetch = globalThis.fetch;
   let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
 
@@ -81,4 +83,115 @@ describe('Google Sheets resilient reading', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(consoleErrorSpy).not.toHaveBeenCalled();
   });
+
+  it('merges live Cloud Firestore student telemetry with local profiles using authentic points & module counts (no fake defaults)', () => {
+    const localProfiles: UserProfile[] = [
+      {
+        id: 'admin_nusorn',
+        name: 'นุสรณ์ อ่อนทอง',
+        nickname: 'ครูนุสรณ์',
+        studentId: 'ADMIN-2569-01',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        grade: 'ครูผู้สอน',
+        avatarId: 'avatar_shield',
+        avatarEmoji: '👨‍🏫',
+        themeColor: 'indigo',
+        bio: '',
+        motto: '',
+        codingLevel: 'Advanced',
+        techInterests: [],
+        selectedTitle: '',
+        contactEmail: 'nusornon@gmail.com',
+        joinedDate: '2026-01-01',
+        streakDays: 1,
+        unlockedRewardIds: [],
+        role: 'admin',
+      },
+      {
+        id: 'prof_1',
+        name: 'นักเรียนตัวอย่าง',
+        nickname: 'เดโม',
+        studentId: 'DEMO-1',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        grade: 'ป.4/1',
+        avatarId: 'avatar_cat',
+        avatarEmoji: '🐱',
+        themeColor: 'indigo',
+        bio: '',
+        motto: '',
+        codingLevel: 'Beginner',
+        techInterests: [],
+        selectedTitle: '',
+        joinedDate: '2026-01-01',
+        streakDays: 1,
+        unlockedRewardIds: [],
+        role: 'student',
+      },
+      {
+        id: 'sheet_10894',
+        name: 'พณสร ไทยจินดา',
+        nickname: '',
+        studentId: '10894',
+        school: 'อนุบาลนราธิวาส',
+        grade: 'ป.5/5',
+        avatarId: 'avatar_cat',
+        avatarEmoji: '🐱',
+        themeColor: 'indigo',
+        bio: '',
+        motto: '',
+        codingLevel: 'Beginner',
+        techInterests: [],
+        selectedTitle: '',
+        contactEmail: '10894@anubalnara.ac.th',
+        joinedDate: '2026-01-01',
+        streakDays: 1,
+        unlockedRewardIds: [],
+        points: 0,
+        completedModulesCount: 0,
+        role: 'student',
+      },
+    ];
+
+    const merged = mergeProfilesWithCloudTelemetryForSheet(localProfiles, [
+      {
+        uid: 'uid_10894',
+        studentId: '10894',
+        displayName: 'พณสร ไทยจินดา',
+        nickname: 'พณสร',
+        grade: 'ป.5/5',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        email: '10894@anubalnara.ac.th',
+        points: 65,
+        moduleProgress: { safety: false, thinking: false, codingLab: false, showcase: false },
+        unlockedBadgesCount: 0,
+      },
+      {
+        uid: 'uid_10900',
+        studentId: '10900',
+        displayName: 'ด.ญ. นารา วิทยาการ',
+        nickname: 'นารา',
+        grade: 'ป.6/1',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        email: '10900@anubalnara.ac.th',
+        points: 210,
+        moduleProgress: { safety: true, thinking: true, codingLab: true, showcase: false },
+        unlockedBadgesCount: 3,
+      },
+    ]);
+
+    // Admin and demo prof_1 must be excluded when real students exist
+    expect(merged).toHaveLength(2);
+
+    const stu10894 = merged.find((m) => m.profile.studentId === '10894');
+    const stu10900 = merged.find((m) => m.profile.studentId === '10900');
+
+    expect(stu10894?.profile.points).toBe(65);
+    expect(stu10894?.profile.completedModulesCount).toBe(0);
+    expect(stu10894?.badgesSummary).toEqual([]);
+
+    expect(stu10900?.profile.points).toBe(210);
+    expect(stu10900?.profile.completedModulesCount).toBe(3);
+    expect(stu10900?.badgesSummary).toEqual(['ปลดล็อก 3 เหรียญตรา']);
+  });
 });
+

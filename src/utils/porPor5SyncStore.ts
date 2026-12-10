@@ -1351,11 +1351,17 @@ export async function syncPorPor5RosterWithCloud(options: {
   // If writeBackToGoogleSheets is requested, also save the active student profile & scores to Google Sheet
   if (options.writeBackToGoogleSheets && options.currentProfile) {
     try {
+      const actualCompletedCount = [
+        options.moduleProgress?.safety,
+        options.moduleProgress?.thinking,
+        options.moduleProgress?.codingLab,
+        options.moduleProgress?.showcase,
+      ].filter(Boolean).length;
       await saveProfileToGoogleSheet(
         TARGET_SPREADSHEET_ID,
         options.currentProfile,
         options.currentPoints ?? 0,
-        2,
+        actualCompletedCount,
         [],
         options.currentProfile.contactEmail || ''
       );

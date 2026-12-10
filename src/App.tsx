@@ -783,7 +783,21 @@ export default function App() {
     setIsSyncing(true);
     soundEffects.play('tick');
     try {
-      const profilesToSync = [profile, ...profiles.filter((p) => p.id !== profile.id)];
+      const activeCompletedModulesCount = [
+        moduleProgress.safety,
+        moduleProgress.thinking,
+        moduleProgress.codingLab,
+        moduleProgress.showcase,
+      ].filter(Boolean).length;
+      const enrichedActiveProfile: UserProfile = {
+        ...profile,
+        points,
+        completedModulesCount: activeCompletedModulesCount,
+      };
+      const profilesToSync = [
+        enrichedActiveProfile,
+        ...profiles.filter((p) => p.id !== profile.id),
+      ];
       const res = await syncAllToGoogleSheet(TARGET_SPREADSHEET_ID, profilesToSync);
       const timeStr = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
       setLastSyncTime(timeStr);
