@@ -31,6 +31,13 @@ import {
 } from '../utils/porPor5SyncStore.ts';
 import { loadExamHistory } from '../utils/examHistoryStore.ts';
 import { TARGET_SPREADSHEET_ID } from '../services/googleSheetsService.ts';
+import {
+  buildOfficialSignatureHtml,
+  escapePrintHtml,
+  formatThaiPrintDate,
+  formatThaiPrintDateTime,
+  printHtmlDocument,
+} from '../utils/printDocument.ts';
 
 interface TeacherMasteryPortalProps {
   isOpen: boolean;
@@ -369,7 +376,231 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
 
   const handlePrint = () => {
     soundEffects.play('click');
-    window.print();
+    const schoolName = currentProfile?.school || 'โรงเรียนอนุบาลนราธิวาส';
+    const teacherName = currentProfile?.name || '';
+    const dateThai = formatThaiPrintDate();
+    const dateTimeThai = formatThaiPrintDateTime();
+    const indicators = CURRICULUM_INDICATORS[indicatorDisplayGrade];
+
+    if (activeTab === 'lesson5e') {
+      const plansHtml = LESSON_PLANS_5E.filter(
+        (p) => selectedGrade === 'all' || p.grade === selectedGrade
+      )
+        .map(
+          (p) => `
+          <div style="border:1px solid #94a3b8;border-radius:6px;padding:10px 12px;margin-bottom:12px;break-inside:avoid;">
+            <div style="font-weight:700;font-size:11.5pt;margin-bottom:4px;">${escapePrintHtml(p.title)}</div>
+            <div class="muted" style="margin-bottom:6px;">ระดับชั้น ${escapePrintHtml(p.grade)} · เวลาเรียน ${escapePrintHtml(p.hours)}</div>
+            <div style="font-size:9.5pt;line-height:1.55;">
+              <div>• ${escapePrintHtml(p.steps.engagement)}</div>
+              <div>• ${escapePrintHtml(p.steps.exploration)}</div>
+              <div>• ${escapePrintHtml(p.steps.explanation)}</div>
+              <div>• ${escapePrintHtml(p.steps.elaboration)}</div>
+              <div>• ${escapePrintHtml(p.steps.evaluation)}</div>
+            </div>
+          </div>`
+        )
+        .join('');
+
+      printHtmlDocument({
+        title: `แผนการจัดการเรียนรู้ 5E วิทยาการคำนวณ (${selectedGrade === 'all' ? 'ป.4-ป.6' : selectedGrade})`,
+        orientation: 'portrait',
+        html: `
+          <div class="doc-header">
+            <div class="doc-school">กลุ่มสาระการเรียนรู้วิทยาศาสตร์และเทคโนโลยี · ${escapePrintHtml(schoolName)}</div>
+            <div class="doc-title">คลังแผนการจัดการเรียนรู้แบบสืบเสาะหาความรู้ 5E วิชาวิทยาการคำนวณ</div>
+            <div class="doc-subtitle">มาตรฐาน ว 4.2 ตามหลักสูตรแกนกลาง สพฐ. &amp; สสวท. · วันที่พิมพ์ ${escapePrintHtml(dateThai)}</div>
+          </div>
+          ${plansHtml}
+          ${buildOfficialSignatureHtml({ teacherName, schoolName })}
+          <div class="doc-footer">
+            <span>ระบบศูนย์รวมคุณครู ว 4.2 · Coder Kids</span>
+            <span>พิมพ์เมื่อ ${escapePrintHtml(dateTimeThai)}</span>
+          </div>
+        `,
+      });
+      return;
+    }
+
+    if (activeTab === 'rubricGuide') {
+      const indRows = (['ป.4', 'ป.5', 'ป.6'] as const)
+        .filter((g) => selectedGrade === 'all' || g === selectedGrade)
+        .map(
+          (g) => `
+          <h3 style="margin:10px 0 6px;font-size:11pt;">ตัวชี้วัดมาตรฐาน ว 4.2 ระดับชั้น ${g}</h3>
+          <table class="report-table">
+            <thead>
+              <tr>
+                <th style="width:18%;">รหัสตัวชี้วัด</th>
+                <th class="text-left">สาระและคำอธิบายตัวชี้วัด</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${CURRICULUM_INDICATORS[g]
+                .map(
+                  (ind) => `
+                <tr>
+                  <td class="text-center font-bold">${escapePrintHtml(ind.code)}</td>
+                  <td class="text-left">${escapePrintHtml(ind.name)}</td>
+                </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>`
+        )
+        .join('');
+
+      printHtmlDocument({
+        title: 'เกณฑ์รูบริกประเมินผล 4 ระดับคุณภาพ (มาตรฐาน ว 4.2)',
+        orientation: 'portrait',
+        html: `
+          <div class="doc-header">
+            <div class="doc-school">กลุ่มสาระการเรียนรู้วิทยาศาสตร์และเทคโนโลยี · ${escapePrintHtml(schoolName)}</div>
+            <div class="doc-title">เกณฑ์การประเมินรูบริก 4 ระดับคุณภาพ (มาตรฐาน ว 4.2)</div>
+            <div class="doc-subtitle">วิชาวิทยาการคำนวณ ป.4–ป.6 · วันที่พิมพ์ ${escapePrintHtml(dateThai)}</div>
+          </div>
+          <table class="report-table">
+            <thead>
+              <tr>
+                <th style="width:14%;">ระดับคุณภาพ</th>
+                <th style="width:20%;">เกณฑ์คะแนนเฉลี่ย</th>
+                <th class="text-left">คำอธิบายพฤติกรรมและคุณภาพผลงานผู้เรียน</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td class="text-center font-bold">4 (ดีเยี่ยม)</td><td class="text-center">3.50 – 4.00 (80–100%)</td><td class="text-left">แก้ปัญหาเชิงตรรกะ เขียนโปรแกรม ตรวจสอบและแก้ไขข้อผิดพลาด (Debug) และใช้งานเทคโนโลยีอย่างปลอดภัยครบถ้วนด้วยตนเอง</td></tr>
+              <tr><td class="text-center font-bold">3 (ดี)</td><td class="text-center">2.50 – 3.49 (65–79%)</td><td class="text-left">ออกแบบขั้นตอนวิธี เขียนโปรแกรมได้ตามเป้าหมาย และปฏิบัติตามมารยาทความปลอดภัยดิจิทัลได้ดี</td></tr>
+              <tr><td class="text-center font-bold">2 (พอใช้)</td><td class="text-center">1.50 – 2.49 (50–64%)</td><td class="text-left">เข้าใจหลักการพื้นฐานและเขียนโปรแกรมตามแบบได้ โดยมีครูหรือเพื่อนช่วยแนะนำบางขั้นตอน</td></tr>
+              <tr><td class="text-center font-bold">1 (ปรับปรุง)</td><td class="text-center">ต่ำกว่า 1.50 (&lt; 50%)</td><td class="text-left">ยังต้องได้รับการซ่อมเสริมและฝึกปฏิบัติการคิดเชิงคำนวณหรือการเขียนโปรแกรมเพิ่มเติม</td></tr>
+            </tbody>
+          </table>
+          ${indRows}
+          ${buildOfficialSignatureHtml({ teacherName, schoolName })}
+          <div class="doc-footer">
+            <span>ระบบศูนย์รวมคุณครู ว 4.2 · Coder Kids</span>
+            <span>พิมพ์เมื่อ ${escapePrintHtml(dateTimeThai)}</span>
+          </div>
+        `,
+      });
+      return;
+    }
+
+    // Default tab: Official A4 Landscape ว 4.2 / ปพ.5 Assessment Register
+    const list = filteredStudents;
+    const totalCount = list.length;
+    const passedCount = list.filter((s) => s.status === 'ผ่านเกณฑ์').length;
+    const passPct = totalCount > 0 ? Math.round((passedCount / totalCount) * 100) : 0;
+    const avgScore =
+      totalCount > 0
+        ? Math.round(list.reduce((sum, s) => sum + s.totalScore, 0) / totalCount)
+        : 0;
+    const avgRubric =
+      totalCount > 0
+        ? (list.reduce((sum, s) => sum + s.rubricAvg, 0) / totalCount).toFixed(2)
+        : '0.00';
+
+    const gradeScopeLabel = selectedGrade === 'all' ? 'ทุกระดับชั้น (ป.4–ป.6)' : `ระดับชั้น ${selectedGrade}`;
+    const searchScopeLabel = searchQuery.trim() ? ` · ตัวกรอง "${searchQuery.trim()}"` : '';
+
+    const rowsHtml =
+      list.length === 0
+        ? `<tr><td colspan="12" class="text-center muted" style="padding:18px;">ไม่พบรายชื่อนักเรียนตามเงื่อนไขที่กรอง</td></tr>`
+        : list
+            .map((s, idx) => {
+              const badge = getRubricBadge(s.rubricAvg);
+              const statusClass = s.status === 'ผ่านเกณฑ์' ? 'status-pass' : 'status-improve';
+              const fullName = `${s.name}${s.nickname ? ` (${s.nickname})` : ''}`;
+              return `
+                <tr>
+                  <td class="text-center">${idx + 1}</td>
+                  <td class="text-center font-mono font-bold">${escapePrintHtml(s.studentId)}</td>
+                  <td class="text-left">
+                    <div class="font-bold">${escapePrintHtml(fullName)}</div>
+                    <div class="muted">สะสม ${Number(s.points) || 0} XP · ${escapePrintHtml(s.sourceLabel)}</div>
+                  </td>
+                  <td class="text-center">${escapePrintHtml(s.fullGradeText)}</td>
+                  <td class="text-center font-bold">${s.indicator1}</td>
+                  <td class="text-center font-bold">${s.indicator2}</td>
+                  <td class="text-center font-bold">${s.indicator3}</td>
+                  <td class="text-center font-bold">${s.indicator4}</td>
+                  <td class="text-center font-bold">${s.rubricAvg.toFixed(2)}</td>
+                  <td class="text-center font-bold">${s.totalScore} / 100</td>
+                  <td class="text-center ${statusClass}">${escapePrintHtml(badge.label)}</td>
+                  <td class="text-left" style="font-size:8pt;">${escapePrintHtml(s.notes || '-')}</td>
+                </tr>`;
+            })
+            .join('');
+
+    printHtmlDocument({
+      title: `แบบบันทึกคะแนนตัวชี้วัด ว 4.2 และ ปพ.5 (${gradeScopeLabel})`,
+      orientation: 'landscape',
+      marginMm: 10,
+      html: `
+        <div class="doc-header">
+          <div class="doc-school">กลุ่มสาระการเรียนรู้วิทยาศาสตร์และเทคโนโลยี · ${escapePrintHtml(schoolName)}</div>
+          <div class="doc-title">แบบบันทึกผลการประเมินตัวชี้วัดมาตรฐาน ว 4.2 และบันทึก ปพ.5 วิชาวิทยาการคำนวณ</div>
+          <div class="doc-subtitle">ขอบเขตข้อมูล: ${escapePrintHtml(gradeScopeLabel)}${escapePrintHtml(searchScopeLabel)} · วันที่จัดพิมพ์ ${escapePrintHtml(dateThai)}</div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">จำนวนผู้เรียนที่ประเมิน</div>
+            <div class="stat-value">${totalCount} คน</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">คะแนนรวมเฉลี่ย (เต็ม 100)</div>
+            <div class="stat-value">${avgScore} / 100</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">อัตราการผ่านเกณฑ์</div>
+            <div class="stat-value">${passPct}% (${passedCount}/${totalCount})</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">ค่าเฉลี่ยรูบริก ว 4.2 (เต็ม 4.00)</div>
+            <div class="stat-value">${avgRubric} / 4.00</div>
+          </div>
+        </div>
+
+        <div class="legend-box">
+          <strong>คำอธิบายตัวชี้วัด (${escapePrintHtml(indicatorDisplayGrade)}):</strong>
+          ${indicators
+            .map(
+              (ind, i) =>
+                `<span style="margin-right:10px;"><strong>ตชว.${i + 1} (${escapePrintHtml(ind.code)}):</strong> ${escapePrintHtml(ind.name)}</span>`
+            )
+            .join(' ')}
+        </div>
+
+        <table class="report-table">
+          <thead>
+            <tr>
+              <th style="width:4%;">ที่</th>
+              <th style="width:8%;">รหัส</th>
+              <th class="text-left" style="width:22%;">ชื่อ - นามสกุล (ผู้เรียนจริง)</th>
+              <th style="width:7%;">ชั้น/ห้อง</th>
+              <th style="width:6%;">ตชว.1<br/>(4)</th>
+              <th style="width:6%;">ตชว.2<br/>(4)</th>
+              <th style="width:6%;">ตชว.3<br/>(4)</th>
+              <th style="width:6%;">ตชว.4<br/>(4)</th>
+              <th style="width:7%;">เฉลี่ย<br/>รูบริก</th>
+              <th style="width:8%;">คะแนนรวม<br/>(100)</th>
+              <th style="width:9%;">ระดับคุณภาพ</th>
+              <th class="text-left" style="width:11%;">หมายเหตุ / แหล่งข้อมูล</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+          </tbody>
+        </table>
+
+        ${buildOfficialSignatureHtml({ teacherName, schoolName })}
+
+        <div class="doc-footer">
+          <span>ศูนย์รวมคุณครู ว 4.2 &amp; บันทึก ปพ.5 · แพลตฟอร์มการเรียนรู้ Coder Kids</span>
+          <span>พิมพ์เมื่อ ${escapePrintHtml(dateTimeThai)}</span>
+        </div>
+      `,
+    });
   };
 
   const handleSaveAndSync = async () => {

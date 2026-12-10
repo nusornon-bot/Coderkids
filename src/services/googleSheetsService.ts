@@ -107,13 +107,14 @@ export const postToGasWebApp = async (payload: Record<string, any>): Promise<boo
   const gasUrl = getGasWebAppUrl();
   if (!gasUrl || !gasUrl.startsWith('https://script.google.com/')) return false;
   try {
+    // Best-effort bridge call; opaque no-cors responses cannot guarantee a verified Sheet write
     await fetch(gasUrl, {
       method: 'POST',
       mode: 'no-cors',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload),
     });
-    return true;
+    return false;
   } catch (err) {
     console.warn('GAS WebApp bridge warning:', err);
     return false;
@@ -121,15 +122,73 @@ export const postToGasWebApp = async (payload: Record<string, any>): Promise<boo
 };
 
 let isSigningIn = false;
-let cachedAccessToken: string | null = (() => {
-  try {
-    // Clean up legacy localStorage token if present; keep OAuth access token in sessionStorage/memory only
+// Strictly in-memory OAuth access token cache with explicit Spreadsheets write scope tracking
+// (Never store OAuth access tokens in localStorage or sessionStorage)
+let cachedSheetsAccessToken: string | null = null;
+let cachedSheetsTokenObtainedAt = 0;
+const SHEETS_TOKEN_TTL_MS = 50 * 60 * 1000;
+
+// Clean up any legacy browser-stored access tokens from older builds
+try {
+  if (typeof localStorage !== 'undefined') {
     localStorage.removeItem('coderkids_sheets_access_token');
-    return sessionStorage.getItem('coderkids_sheets_access_token') || null;
-  } catch {
-    return null;
   }
-})();
+  if (typeof sessionStorage !== 'undefined') {
+    sessionStorage.removeItem('coderkids_sheets_access_token');
+  }
+} catch {}
+
+export const hasSheetsWriteToken = (): boolean => {
+  if (!cachedSheetsAccessToken) return false;
+  if (Date.now() - cachedSheetsTokenObtainedAt > SHEETS_TOKEN_TTL_MS) {
+    cachedSheetsAccessToken = null;
+    cachedSheetsTokenObtainedAt = 0;
+    return false;
+  }
+  return true;
+};
+
+export const clearSheetsWriteToken = (): void => {
+  cachedSheetsAccessToken = null;
+  cachedSheetsTokenObtainedAt = 0;
+};
+
+/** @internal Used by unit tests to seed or clear in-memory Sheets write token */
+export const __setSheetsWriteTokenForTest = (token: string | null): void => {
+  cachedSheetsAccessToken = token;
+  cachedSheetsTokenObtainedAt = token ? Date.now() : 0;
+};
+
+const isSheetsAuthOrScopeError = (status: number, message: string = ''): boolean => {
+  const msg = message.toLowerCase();
+  return (
+    status === 401 ||
+    msg.includes('unauthenticated') ||
+    msg.includes('invalid credentials') ||
+    msg.includes('access_token_scope_insufficient') ||
+    msg.includes('insufficient authentication scopes') ||
+    msg.includes('request had insufficient authentication scopes')
+  );
+};
+
+const formatSheetsWriteError = (
+  status: number,
+  rawMessage: string,
+  spreadsheetId: string
+): string => {
+  if (isSheetsAuthOrScopeError(status, rawMessage)) {
+    clearSheetsWriteToken();
+    return 'สิทธิ์เชื่อมต่อ Google Sheets หมดอายุหรือไม่เพียงพอ กรุณากดอนุญาตสิทธิ์ Google Sheets ใหม่อีกครั้ง';
+  }
+  if (status === 403 || rawMessage.toLowerCase().includes('permission')) {
+    const email = auth.currentUser?.email || 'บัญชี Google ที่ล็อกอิน';
+    return `บัญชี "${email}" ยังไม่มีสิทธิ์แก้ไข (Editor) ในไฟล์ Google Sheet (${spreadsheetId}) กรุณาเปิดไฟล์ชีต ➔ กด "แชร์ (Share)" ➔ เพิ่มสิทธิ์เป็น "เอดิเตอร์ (Editor)"`;
+  }
+  if (status === 404) {
+    return `ไม่พบไฟล์หรือแท็บใน Google Sheet (${spreadsheetId}) กรุณาตรวจสอบว่ามีแท็บชื่อ Students, Teachers และ Logs`;
+  }
+  return rawMessage || `บันทึกข้อมูลลง Google Sheet ไม่สำเร็จ (HTTP ${status})`;
+};
 
 export const getCachedGoogleProfileName = (): string => {
   try {
@@ -166,21 +225,10 @@ export const initAuth = (
         } catch {}
       }
 
-      const token =
-        cachedAccessToken ||
-        sessionStorage.getItem('coderkids_sheets_access_token') ||
-        '';
-      if (token) {
-        cachedAccessToken = token;
-        if (onAuthSuccess) onAuthSuccess(user, token);
-      } else {
-        if (onAuthSuccess) onAuthSuccess(user, '');
-      }
+      const token = hasSheetsWriteToken() ? cachedSheetsAccessToken || '' : '';
+      if (onAuthSuccess) onAuthSuccess(user, token);
     } else {
-      cachedAccessToken = null;
-      try {
-        sessionStorage.removeItem('coderkids_sheets_access_token');
-      } catch {}
+      clearSheetsWriteToken();
       if (onAuthFailure) onAuthFailure();
     }
   });
@@ -195,11 +243,10 @@ export const googleSignIn = async (
     const result = await signInWithPopup(auth, authProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (credential?.accessToken && requestSheetsScope) {
-      cachedAccessToken = credential.accessToken;
+      cachedSheetsAccessToken = credential.accessToken;
+      cachedSheetsTokenObtainedAt = Date.now();
       resetSheetReadCooldown();
       try {
-        sessionStorage.setItem('coderkids_sheets_access_token', cachedAccessToken);
-        localStorage.removeItem('coderkids_sheets_access_token');
         const idToken = await result.user.getIdToken().catch(() => '');
         fetch('/api/sheets/bridge', {
           method: 'POST',
@@ -207,12 +254,9 @@ export const googleSignIn = async (
             'Content-Type': 'application/json',
             ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
           },
-          body: JSON.stringify({ accessToken: cachedAccessToken }),
+          body: JSON.stringify({ accessToken: cachedSheetsAccessToken }),
         }).catch(() => {});
       } catch {}
-    } else if (credential?.accessToken && !cachedAccessToken) {
-      cachedAccessToken = credential.accessToken;
-      resetSheetReadCooldown();
     }
 
     const userEmail = (result.user.email || result.user.providerData?.find((p) => p?.email)?.email || '').trim().toLowerCase();
@@ -259,7 +303,7 @@ export const googleSignIn = async (
 
     return {
       user: result.user,
-      accessToken: cachedAccessToken || credential?.accessToken || '',
+      accessToken: requestSheetsScope ? (cachedSheetsAccessToken || '') : (credential?.accessToken || ''),
       googleProfileName,
     };
   } catch (error: any) {
@@ -298,21 +342,24 @@ export const googleSignIn = async (
 
 export const connectTeacherSheetsScope = async (): Promise<{ success: boolean; token: string }> => {
   const res = await googleSignIn(true);
-  if (!res?.accessToken) {
-    throw new Error('ไม่สามารถรับสิทธิ์เข้าถึง Google Sheets ได้ กรุณาลองใหม่อีกครั้ง');
+  if (!res?.accessToken || !hasSheetsWriteToken()) {
+    throw new Error('ไม่สามารถรับสิทธิ์เข้าถึง Google Sheets ได้ กรุณากดอนุญาตสิทธิ์ Google Sheets ในหน้าต่างป๊อปอัปแล้วลองใหม่');
   }
   return { success: true, token: res.accessToken };
 };
 
+export const ensureSheetsWriteTokenInteractive = async (): Promise<string> => {
+  if (hasSheetsWriteToken() && cachedSheetsAccessToken) {
+    return cachedSheetsAccessToken;
+  }
+  const connected = await connectTeacherSheetsScope();
+  return connected.token;
+};
+
 export const getAccessToken = async (): Promise<string | null> => {
-  if (cachedAccessToken) return cachedAccessToken;
-  try {
-    const stored = sessionStorage.getItem('coderkids_sheets_access_token');
-    if (stored) {
-      cachedAccessToken = stored;
-      return stored;
-    }
-  } catch {}
+  if (hasSheetsWriteToken() && cachedSheetsAccessToken) {
+    return cachedSheetsAccessToken;
+  }
   return null;
 };
 
@@ -320,7 +367,7 @@ export const googleLogout = async () => {
   try {
     await auth.signOut();
   } catch {}
-  cachedAccessToken = null;
+  clearSheetsWriteToken();
   try {
     localStorage.removeItem('coderkids_direct_google_user');
     localStorage.removeItem('coderkids_verified_google_email');
@@ -540,11 +587,15 @@ export const isAllowedSchoolUser = (
 export const addTeacherToGoogleSheet = async (
   spreadsheetId: string = TARGET_SPREADSHEET_ID,
   teacherName: string,
-  teacherEmail: string
-): Promise<{ success: boolean; sheetTitle: string }> => {
-  const token = await getAccessToken();
+  teacherEmail: string,
+  options?: { interactiveAuth?: boolean }
+): Promise<{ success: boolean; sheetTitle: string; updatedRange?: string; directSheetWrite: boolean }> => {
+  let token = await getAccessToken();
+  if (!token && options?.interactiveAuth) {
+    token = await ensureSheetsWriteTokenInteractive();
+  }
   if (!token) {
-    throw new Error('กรุณาลงชื่อเข้าใช้ด้วย Google (สิทธิ์แอดมิน) ก่อนเพิ่มข้อมูลคุณครู');
+    throw new Error('กรุณาเชื่อมต่อสิทธิ์ Google Sheets ด้วยบัญชีครู/แอดมินก่อนเพิ่มข้อมูลคุณครู');
   }
 
   const nowThai = new Date().toLocaleString('th-TH', {
@@ -559,28 +610,49 @@ export const addTeacherToGoogleSheet = async (
 
   const rowValues = [nowThai, teacherName.trim(), teacherEmail.trim()];
 
-  const res = await fetch(
-    `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(TEACHERS_SHEET_TITLE)}!A:C:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        range: `${TEACHERS_SHEET_TITLE}!A:C`,
-        majorDimension: 'ROWS',
-        values: [rowValues],
-      }),
+  const runAppend = async (activeToken: string) =>
+    fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(TEACHERS_SHEET_TITLE)}!A1:C1:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${activeToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          range: `${TEACHERS_SHEET_TITLE}!A1:C1`,
+          majorDimension: 'ROWS',
+          values: [rowValues],
+        }),
+      }
+    );
+
+  let res = await runAppend(token);
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    const rawMsg = errData.error?.message || '';
+    if (isSheetsAuthOrScopeError(res.status, rawMsg) && options?.interactiveAuth) {
+      clearSheetsWriteToken();
+      token = await ensureSheetsWriteTokenInteractive();
+      res = await runAppend(token);
+    } else {
+      throw new Error(formatSheetsWriteError(res.status, rawMsg, spreadsheetId));
     }
-  );
+  }
 
   if (!res.ok) {
     const errData = await res.json().catch(() => ({}));
-    throw new Error(errData.error?.message || `บันทึกคุณครูไม่สำเร็จ (HTTP ${res.status})`);
+    throw new Error(formatSheetsWriteError(res.status, errData.error?.message || '', spreadsheetId));
   }
 
-  return { success: true, sheetTitle: TEACHERS_SHEET_TITLE };
+  const result = await res.json().catch(() => ({}));
+  resetSheetReadCooldown();
+  return {
+    success: true,
+    sheetTitle: TEACHERS_SHEET_TITLE,
+    updatedRange: result.updates?.updatedRange || `${TEACHERS_SHEET_TITLE}!A:C`,
+    directSheetWrite: true,
+  };
 };
 
 // -------------------------------------------------------------
@@ -801,37 +873,67 @@ async function ensureSheetHeaders(
   sheetTitle: string,
   headers: string[],
   token: string
-) {
-  try {
-    const checkRes = await fetch(
-      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(sheetTitle)}!A1:M1`,
+): Promise<void> {
+  const lastCol = headers.length <= 10 ? 'J' : 'M';
+  const headerRange = `${sheetTitle}!A1:${lastCol}1`;
+  const checkRes = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(headerRange)}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+
+  if (!checkRes.ok) {
+    const errData = await checkRes.json().catch(() => ({}));
+    const rawMsg = errData.error?.message || '';
+    const err: any = new Error(formatSheetsWriteError(checkRes.status, rawMsg, spreadsheetId));
+    err.status = checkRes.status;
+    err.rawMessage = rawMsg;
+    throw err;
+  }
+
+  const data = await checkRes.json().catch(() => ({}));
+  const hasHeaders = Array.isArray(data.values) && data.values.length > 0 && data.values[0].length >= 3;
+
+  if (!hasHeaders) {
+    const putHeaderRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(headerRange)}?valueInputOption=USER_ENTERED`,
       {
-        headers: { Authorization: `Bearer ${token}` },
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          range: headerRange,
+          majorDimension: 'ROWS',
+          values: [headers],
+        }),
       }
     );
-    const data = await checkRes.json().catch(() => ({}));
-    const hasHeaders = data.values && data.values.length > 0 && data.values[0].length >= 3;
-
-    if (!hasHeaders) {
-      await fetch(
-        `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(sheetTitle)}!A1:M1?valueInputOption=USER_ENTERED`,
-        {
-          method: 'PUT',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            range: `${sheetTitle}!A1:M1`,
-            majorDimension: 'ROWS',
-            values: [headers],
-          }),
-        }
-      );
+    if (!putHeaderRes.ok) {
+      const errData = await putHeaderRes.json().catch(() => ({}));
+      const rawMsg = errData.error?.message || '';
+      const err: any = new Error(formatSheetsWriteError(putHeaderRes.status, rawMsg, spreadsheetId));
+      err.status = putHeaderRes.status;
+      err.rawMessage = rawMsg;
+      throw err;
     }
-  } catch (err) {
-    console.warn(`Could not ensure headers for ${sheetTitle}:`, err);
   }
+}
+
+export interface SaveProfileSheetOptions {
+  interactiveAuth?: boolean;
+}
+
+export interface SaveProfileSheetResult {
+  success: boolean;
+  updatedRange?: string;
+  sheetTitle: string;
+  overwritten?: boolean;
+  directSheetWrite?: boolean;
+  requiresAuth?: boolean;
+  message?: string;
 }
 
 /**
@@ -843,13 +945,16 @@ export const saveProfileToGoogleSheet = async (
   points: number,
   completedCount: number,
   badges: any[] = [],
-  userEmail: string = ''
-): Promise<{ success: boolean; updatedRange?: string; sheetTitle: string; overwritten?: boolean; directSheetWrite?: boolean; message?: string }> => {
+  userEmail: string = '',
+  options?: SaveProfileSheetOptions
+): Promise<SaveProfileSheetResult> => {
   const safePoints = Math.max(0, Math.round(Number(points) || 0));
   const safeCompletedCount = Math.max(0, Math.min(4, Math.round(Number(completedCount) || 0)));
+  const interactiveAuth = Boolean(options?.interactiveAuth);
 
-  // 1. ส่งข้อมูลไปจัดเก็บที่ Express/Worker Server API เสมอ (พร้อม Relay เขียนลง Google Sheet หากครูเชื่อมต่อ Bridge Token หรือ GAS URL ไว้แล้ว)
+  // 1. ส่งข้อมูลไปจัดเก็บที่ Express/Worker Server API เสมอ (พร้อม Relay เขียนลง Google Sheet หากเซิร์ฟเวอร์มี Bridge Token ที่ยังใช้งานได้)
   let relayedByServer = false;
+  let relayedUpdatedRange = '';
   try {
     const authHeaders = await getFirebaseAuthHeaders();
     const sRes = await fetch('/api/students/register', {
@@ -873,6 +978,9 @@ export const saveProfileToGoogleSheet = async (
     if (sRes.ok) {
       const sJson = await sRes.json().catch(() => ({}));
       relayedByServer = Boolean(sJson.directSheetWrite);
+      if (typeof sJson.updatedRange === 'string') {
+        relayedUpdatedRange = sJson.updatedRange;
+      }
     }
   } catch {}
 
@@ -897,8 +1005,8 @@ export const saveProfileToGoogleSheet = async (
     localStorage.setItem('coderkids_registered_students', JSON.stringify(cachedStudents));
   } catch {}
 
-  // 3. ส่งผ่าน Google Apps Script Web App Bridge (หากตั้งค่าไว้ จะบันทึกลง Google Sheet ได้ทันทีโดยไม่ต้องใช้ OAuth Token)
-  const sentViaGas = await postToGasWebApp({
+  // 3. ส่งผ่าน Google Apps Script Web App Bridge แบบ best-effort (ไม่ถือว่ายืนยันการเขียนจริงเพราะ no-cors)
+  await postToGasWebApp({
     action: 'saveProfile',
     spreadsheetId,
     profile,
@@ -908,26 +1016,38 @@ export const saveProfileToGoogleSheet = async (
     userEmail: userEmail || profile.contactEmail || '',
   });
 
-  const token = await getAccessToken();
+  // 4. ตรวจสอบสิทธิ์ OAuth สำหรับเขียน Google Sheets จริง (เฉพาะ Token ที่มี scope spreadsheets)
+  let token = await getAccessToken();
+  if (!token && interactiveAuth) {
+    token = await ensureSheetsWriteTokenInteractive();
+  }
+
   if (!token) {
-    const wroteDirectly = sentViaGas || relayedByServer;
+    if (relayedByServer) {
+      resetSheetReadCooldown();
+      return {
+        success: true,
+        updatedRange: relayedUpdatedRange || `${STUDENTS_SHEET_TITLE}!A:M`,
+        sheetTitle: STUDENTS_SHEET_TITLE,
+        overwritten: false,
+        directSheetWrite: true,
+        requiresAuth: false,
+        message: 'บันทึกข้อมูลผู้เรียนลงแท็บ Students ใน Google Sheet เรียบร้อยแล้ว',
+      };
+    }
     return {
-      success: true,
+      success: false,
       sheetTitle: STUDENTS_SHEET_TITLE,
       overwritten: false,
-      directSheetWrite: wroteDirectly,
-      message: wroteDirectly
-        ? 'บันทึกข้อมูลผู้เรียนลงแท็บ Students ใน Google Sheet เรียบร้อยแล้ว'
-        : 'บันทึกข้อมูลผู้เรียนในเซิร์ฟเวอร์เรียบร้อยแล้ว (เมื่อครูกดปุ่ม Sheets ข้อมูลจะถูกซิงก์ลง Google Sheet ทันที)',
+      directSheetWrite: false,
+      requiresAuth: true,
+      message:
+        'ยังไม่ได้เชื่อมต่อสิทธิ์เขียน Google Sheets (สำรองข้อมูลในระบบแล้ว แต่ยังไม่ได้เขียนลง Google Sheet จริง — กรุณากดอนุญาตสิทธิ์ Google Sheets แล้วบันทึกอีกครั้ง)',
     };
   }
 
   const sheetTitle = STUDENTS_SHEET_TITLE;
 
-  // 1. Ensure headers exist in Students tab
-  await ensureSheetHeaders(spreadsheetId, sheetTitle, STUDENTS_HEADERS, token);
-
-  // 2. Prepare student profile row data matching exact columns of Students tab
   const userLevel = Math.max(1, Math.floor(safePoints / 75) + 1);
   const unlockedBadgesText = Array.isArray(badges)
     ? badges
@@ -966,112 +1086,157 @@ export const saveProfileToGoogleSheet = async (
     `LV.${userLevel}`,
     `${safeCompletedCount}/4`,
     unlockedBadgesText,
-    userEmail || profile.contactEmail || auth.currentUser?.email || 'นักเรียน Coder Kids',
+    userEmail || profile.contactEmail || 'นักเรียน Coder Kids',
   ];
 
-  // 3. Check if profile already exists in Students tab to overwrite (บันทึกทับข้อมูลเดิม)
-  let existingRowIndex = -1; // 0-indexed in fetched values array
-  try {
+  const writeWithToken = async (activeToken: string): Promise<SaveProfileSheetResult> => {
+    // 4.1 Ensure headers exist in Students tab
+    await ensureSheetHeaders(spreadsheetId, sheetTitle, STUDENTS_HEADERS, activeToken);
+
+    // 4.2 Check if profile already exists in Students tab to overwrite (บันทึกทับข้อมูลเดิม)
+    let existingRowIndex = -1;
     const checkRes = await fetch(
       `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(sheetTitle)}!A:M`,
       {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${activeToken}` },
       }
     );
-    if (checkRes.ok) {
-      const data = await checkRes.json();
-      const existingRows: string[][] = data.values || [];
-      const cleanTargetId = (profile.studentId || '').trim().toLowerCase();
-      const cleanTargetName = profile.name.trim().toLowerCase();
-      const cleanTargetEmail = (userEmail || profile.contactEmail || '').trim().toLowerCase();
 
-      for (let i = 1; i < existingRows.length; i++) {
-        const row = existingRows[i];
-        const rowId = (row[0] || '').trim().toLowerCase();
-        const rowName = (row[2] || '').trim().toLowerCase();
-        const rowEmail = (row[12] || '').trim().toLowerCase();
+    if (!checkRes.ok) {
+      const errData = await checkRes.json().catch(() => ({}));
+      const rawMsg = errData.error?.message || '';
+      const err: any = new Error(formatSheetsWriteError(checkRes.status, rawMsg, spreadsheetId));
+      err.status = checkRes.status;
+      err.rawMessage = rawMsg;
+      throw err;
+    }
 
-        const matchId = cleanTargetId && rowId && (rowId === cleanTargetId || rowId.includes(cleanTargetId));
-        const matchName = cleanTargetName && rowName && (rowName.includes(cleanTargetName) || cleanTargetName.includes(rowName.replace(/\([^)]+\)/, '').trim()));
-        const matchEmail = cleanTargetEmail && rowEmail && rowEmail === cleanTargetEmail;
+    const data = await checkRes.json().catch(() => ({}));
+    const existingRows: string[][] = Array.isArray(data.values) ? data.values : [];
+    const cleanTargetId = (profile.studentId || '').trim().toLowerCase();
+    const cleanTargetName = profile.name.trim().toLowerCase();
+    const cleanTargetEmail = (userEmail || profile.contactEmail || '').trim().toLowerCase();
 
-        if (matchId || (matchName && (cleanTargetId === '' || rowId === '')) || matchEmail) {
-          existingRowIndex = i;
-          break;
+    for (let i = 1; i < existingRows.length; i++) {
+      const row = existingRows[i];
+      const rowId = (row[0] || '').trim().toLowerCase();
+      const rowName = (row[2] || '').trim().toLowerCase();
+      const rowEmail = (row[12] || '').trim().toLowerCase();
+
+      const matchId = cleanTargetId && rowId && (rowId === cleanTargetId || rowId.includes(cleanTargetId));
+      const matchName =
+        cleanTargetName &&
+        rowName &&
+        (rowName.includes(cleanTargetName) ||
+          cleanTargetName.includes(rowName.replace(/\([^)]+\)/, '').trim()));
+      const matchEmail = cleanTargetEmail && rowEmail && rowEmail === cleanTargetEmail;
+
+      if (matchId || (matchName && (cleanTargetId === '' || rowId === '')) || matchEmail) {
+        existingRowIndex = i;
+        break;
+      }
+    }
+
+    let isOverwritten = false;
+    let updatedRange = '';
+
+    if (existingRowIndex > 0) {
+      // 4A. Overwrite existing row at rowNumber (1-based sheet row)
+      const rowNumber = existingRowIndex + 1;
+      const putRes = await fetch(
+        `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(sheetTitle)}!A${rowNumber}:M${rowNumber}?valueInputOption=USER_ENTERED`,
+        {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${activeToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            range: `${sheetTitle}!A${rowNumber}:M${rowNumber}`,
+            majorDimension: 'ROWS',
+            values: [rowValues],
+          }),
         }
+      );
+
+      if (!putRes.ok) {
+        const errData = await putRes.json().catch(() => ({}));
+        const rawMsg = errData.error?.message || '';
+        const err: any = new Error(formatSheetsWriteError(putRes.status, rawMsg, spreadsheetId));
+        err.status = putRes.status;
+        err.rawMessage = rawMsg;
+        throw err;
       }
-    }
-  } catch (searchErr) {
-    console.warn('Search existing row before save warning:', searchErr);
-  }
 
-  let isOverwritten = false;
-  let updatedRange = '';
-
-  if (existingRowIndex > 0) {
-    // 4A. Overwrite existing row at rowNumber (1-based sheet row)
-    const rowNumber = existingRowIndex + 1;
-    const putRes = await fetch(
-      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(sheetTitle)}!A${rowNumber}:M${rowNumber}?valueInputOption=USER_ENTERED`,
-      {
-        method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          range: `${sheetTitle}!A${rowNumber}:M${rowNumber}`,
-          majorDimension: 'ROWS',
-          values: [rowValues],
-        }),
+      const result = await putRes.json().catch(() => ({}));
+      if (typeof result.updatedCells === 'number' && result.updatedCells <= 0) {
+        throw new Error('Google Sheets API ไม่ได้อัปเดตเซลล์ข้อมูล กรุณาตรวจสอบแท็บ Students');
       }
-    );
+      updatedRange = result.updatedRange || `${sheetTitle}!A${rowNumber}:M${rowNumber}`;
+      isOverwritten = true;
+    } else {
+      // 4B. Append new row directly below header table
+      const appendRes = await fetch(
+        `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(sheetTitle)}!A1:M1:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${activeToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            range: `${sheetTitle}!A1:M1`,
+            majorDimension: 'ROWS',
+            values: [rowValues],
+          }),
+        }
+      );
 
-    if (!putRes.ok) {
-      const errData = await putRes.json().catch(() => ({}));
-      throw new Error(errData.error?.message || `บันทึกทับข้อมูลเดิมไม่สำเร็จ (HTTP ${putRes.status})`);
-    }
-
-    const result = await putRes.json();
-    updatedRange = result.updatedRange || `${sheetTitle}!A${rowNumber}:M${rowNumber}`;
-    isOverwritten = true;
-  } else {
-    // 4B. Append new row
-    const appendRes = await fetch(
-      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(sheetTitle)}!A:M:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          range: `${sheetTitle}!A:M`,
-          majorDimension: 'ROWS',
-          values: [rowValues],
-        }),
+      if (!appendRes.ok) {
+        const errData = await appendRes.json().catch(() => ({}));
+        const rawMsg = errData.error?.message || '';
+        const err: any = new Error(formatSheetsWriteError(appendRes.status, rawMsg, spreadsheetId));
+        err.status = appendRes.status;
+        err.rawMessage = rawMsg;
+        throw err;
       }
-    );
 
-    if (!appendRes.ok) {
-      const errData = await appendRes.json().catch(() => ({}));
-      throw new Error(errData.error?.message || `บันทึกข้อมูลไม่สำเร็จ (HTTP ${appendRes.status})`);
+      const result = await appendRes.json().catch(() => ({}));
+      const updates = result.updates || {};
+      if (typeof updates.updatedCells === 'number' && updates.updatedCells <= 0) {
+        throw new Error('Google Sheets API ไม่ได้เพิ่มแถวข้อมูลใหม่ กรุณาตรวจสอบแท็บ Students');
+      }
+      updatedRange = updates.updatedRange || `${sheetTitle}!A:M`;
     }
 
-    const result = await appendRes.json();
-    updatedRange = result.updates?.updatedRange || `${sheetTitle}!A:M`;
-  }
-
-  return {
-    success: true,
-    updatedRange,
-    sheetTitle,
-    overwritten: isOverwritten,
-    directSheetWrite: true,
-    message: isOverwritten
-      ? 'อัปเดตข้อมูลผู้เรียนเดิมในแท็บ Students ใน Google Sheet เรียบร้อยแล้ว'
-      : 'บันทึกข้อมูลผู้เรียนใหม่ลงในแท็บ Students ใน Google Sheet เรียบร้อยแล้ว',
+    resetSheetReadCooldown();
+    return {
+      success: true,
+      updatedRange,
+      sheetTitle,
+      overwritten: isOverwritten,
+      directSheetWrite: true,
+      requiresAuth: false,
+      message: isOverwritten
+        ? `อัปเดตข้อมูลผู้เรียนเดิมในแท็บ Students บน Google Sheet เรียบร้อยแล้ว (${updatedRange})`
+        : `บันทึกข้อมูลผู้เรียนใหม่ลงในแท็บ Students บน Google Sheet เรียบร้อยแล้ว (${updatedRange})`,
+    };
   };
+
+  try {
+    return await writeWithToken(token);
+  } catch (err: any) {
+    const status = Number(err?.status) || 0;
+    const rawMsg = String(err?.rawMessage || err?.message || '');
+    if (isSheetsAuthOrScopeError(status, rawMsg)) {
+      clearSheetsWriteToken();
+      if (interactiveAuth) {
+        const freshToken = await ensureSheetsWriteTokenInteractive();
+        return await writeWithToken(freshToken);
+      }
+    }
+    throw err;
+  }
 };
 
 /**
@@ -1268,11 +1433,15 @@ export function mergeProfilesWithCloudTelemetryForSheet(
 export const saveMultipleProfilesToGoogleSheet = async (
   spreadsheetId: string = TARGET_SPREADSHEET_ID,
   profiles: UserProfile[],
-  userEmail: string = ''
-): Promise<{ success: boolean; count: number; sheetTitle: string }> => {
-  const token = await getAccessToken();
+  userEmail: string = '',
+  options?: SaveProfileSheetOptions
+): Promise<{ success: boolean; count: number; sheetTitle: string; directSheetWrite: boolean }> => {
+  let token = await getAccessToken();
+  if (!token && options?.interactiveAuth) {
+    token = await ensureSheetsWriteTokenInteractive();
+  }
   if (!token) {
-    throw new Error('ยังไม่ได้เข้าสู่ระบบด้วย Google หรือเซสชันหมดอายุ กรุณาลงชื่อเข้าใช้ก่อนบันทึกหมู่');
+    throw new Error('ยังไม่ได้เชื่อมต่อสิทธิ์เขียน Google Sheets กรุณากดอนุญาตสิทธิ์ Google Sheets ก่อนบันทึกหมู่');
   }
 
   const candidateProfiles: UserProfile[] = [];
@@ -1365,28 +1534,34 @@ export const saveMultipleProfilesToGoogleSheet = async (
     try {
       const realPts = Math.max(0, Math.round(Number(p.points) || 0));
       const realCompleted = Math.max(0, Math.min(4, Math.round(Number(p.completedModulesCount) || 0)));
-      await saveProfileToGoogleSheet(
+      const saveRes = await saveProfileToGoogleSheet(
         spreadsheetId,
         p,
         realPts,
         realCompleted,
         badgesSummary,
-        p.contactEmail || ''
+        p.contactEmail || '',
+        { interactiveAuth: false }
       );
-      savedCount++;
+      if (saveRes.directSheetWrite) {
+        savedCount++;
+      } else if (!lastError) {
+        lastError = new Error(saveRes.message || 'ไม่สามารถเขียนข้อมูลลงแท็บ Students ได้');
+      }
     } catch (err: any) {
       lastError = err;
     }
   }
 
-  if (savedCount === 0 && lastError) {
-    throw lastError;
+  if (savedCount === 0) {
+    throw lastError || new Error('ไม่พบข้อมูลที่บันทึกลงแท็บ Students สำเร็จ กรุณาตรวจสอบสิทธิ์ Google Sheets');
   }
 
   return {
     success: true,
     count: savedCount,
     sheetTitle: STUDENTS_SHEET_TITLE,
+    directSheetWrite: true,
   };
 };
 
@@ -1583,25 +1758,23 @@ export const recordStudentLoginToGoogleSheet = async (
     }
   } catch {}
 
-  // 2.5 ส่งผ่าน Google Apps Script Web App Bridge (หากตั้งค่าไว้)
-  const sentLogViaGas =
-    relayedLogByServer ||
-    (await postToGasWebApp({
-      action: 'recordLogin',
-      spreadsheetId,
-      profile,
-      userEmail: emailValue,
-      logAction: action,
-      activeModule,
-    }));
+  // 2.5 ส่งผ่าน Google Apps Script Web App Bridge แบบ best-effort
+  await postToGasWebApp({
+    action: 'recordLogin',
+    spreadsheetId,
+    profile,
+    userEmail: emailValue,
+    logAction: action,
+    activeModule,
+  });
 
-  // 3. หากมี Access Token (เช่น คุณครู) บันทึกลง Google Sheets แท็บ Logs โดยตรง
+  // 3. หากมี Access Token ที่มีสิทธิ์เขียน Google Sheets บันทึกลงแท็บ Logs โดยตรง
   if (token) {
     try {
       await ensureSheetHeaders(spreadsheetId, sheetTitle, LOGS_HEADERS, token);
 
       const appendRes = await fetch(
-        `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(sheetTitle)}!A:J:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+        `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(sheetTitle)}!A1:J1:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
         {
           method: 'POST',
           headers: {
@@ -1609,13 +1782,14 @@ export const recordStudentLoginToGoogleSheet = async (
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            range: `${sheetTitle}!A:J`,
+            range: `${sheetTitle}!A1:J1`,
             majorDimension: 'ROWS',
             values: [rowValues],
           }),
         }
       );
       if (appendRes.ok) {
+        resetSheetReadCooldown();
         return {
           success: true,
           sheetTitle,
@@ -1624,34 +1798,38 @@ export const recordStudentLoginToGoogleSheet = async (
         };
       } else {
         const errJson = await appendRes.json().catch(() => ({}));
+        const rawMsg = errJson.error?.message || '';
+        if (isSheetsAuthOrScopeError(appendRes.status, rawMsg)) {
+          clearSheetsWriteToken();
+        }
         console.warn('Sheets API append log warning:', errJson);
         return {
-          success: true,
+          success: relayedLogByServer,
           sheetTitle,
-          directSheetWrite: sentLogViaGas,
-          message: sentLogViaGas
-            ? 'บันทึกประวัติการเข้าเรียนลงแท็บ Logs ผ่าน Apps Script เรียบร้อยแล้ว'
-            : 'บันทึกในระบบแคชแล้ว (รอซิงก์ด้วยสิทธิ์แอดมิน)',
+          directSheetWrite: relayedLogByServer,
+          message: relayedLogByServer
+            ? 'บันทึกประวัติการเข้าเรียนลงแท็บ Logs ใน Google Sheet เรียบร้อยแล้ว'
+            : formatSheetsWriteError(appendRes.status, rawMsg, spreadsheetId),
         };
       }
     } catch (e: any) {
       console.warn('Direct Google Sheet API log write warning:', e);
       return {
-        success: true,
+        success: relayedLogByServer,
         sheetTitle,
-        directSheetWrite: sentLogViaGas,
-        message: e.message || 'บันทึกแคชในระบบแล้ว',
+        directSheetWrite: relayedLogByServer,
+        message: e.message || 'บันทึกแคชในระบบแล้ว (ยังไม่ได้เขียนลง Google Sheet)',
       };
     }
   }
 
   return {
-    success: true,
+    success: relayedLogByServer,
     sheetTitle,
-    directSheetWrite: sentLogViaGas,
-    message: sentLogViaGas
-      ? 'บันทึกประวัติการเข้าเรียนลงแท็บ Logs ผ่าน Apps Script เรียบร้อยแล้ว'
-      : 'บันทึกประวัติการเข้าเรียนในระบบเรียบร้อย (เชื่อมต่อสิทธิ์ชีตแอดมินเพื่อซิงก์คลาวด์)',
+    directSheetWrite: relayedLogByServer,
+    message: relayedLogByServer
+      ? 'บันทึกประวัติการเข้าเรียนลงแท็บ Logs ใน Google Sheet เรียบร้อยแล้ว'
+      : 'บันทึกประวัติการเข้าเรียนในระบบแล้ว (เชื่อมต่อสิทธิ์เขียน Google Sheets เพื่อซิงก์ลงแท็บ Logs)',
   };
 };
 
@@ -1659,11 +1837,15 @@ export const recordStudentLoginToGoogleSheet = async (
  * Batch sync all cached classroom logs to Google Sheet TAB "Logs"
  */
 export const batchSyncLogsToGoogleSheet = async (
-  spreadsheetId: string = TARGET_SPREADSHEET_ID
-): Promise<{ success: boolean; count: number; message: string }> => {
-  const token = await getAccessToken();
+  spreadsheetId: string = TARGET_SPREADSHEET_ID,
+  options?: SaveProfileSheetOptions
+): Promise<{ success: boolean; count: number; directSheetWrite: boolean; message: string }> => {
+  let token = await getAccessToken();
+  if (!token && options?.interactiveAuth) {
+    token = await ensureSheetsWriteTokenInteractive();
+  }
   if (!token) {
-    throw new Error('กรุณาลงชื่อเข้าใช้ด้วยบัญชี Google เพื่อรับสิทธิ์เชื่อมต่อ Google Sheets');
+    throw new Error('กรุณาเชื่อมต่อสิทธิ์เขียน Google Sheets ก่อนซิงก์ประวัติเข้าเรียนลงแท็บ Logs');
   }
 
   // 1. Get logs from localStorage
@@ -1731,28 +1913,28 @@ export const batchSyncLogsToGoogleSheet = async (
   } catch {}
 
   if (localLogs.length === 0) {
-    return { success: true, count: 0, message: 'ไม่มีข้อมูลประวัติเข้าเรียนที่รอซิงก์' };
+    return { success: true, count: 0, directSheetWrite: false, message: 'ไม่มีข้อมูลประวัติเข้าเรียนที่รอซิงก์' };
   }
 
   await ensureSheetHeaders(spreadsheetId, LOGS_SHEET_TITLE, LOGS_HEADERS, token);
 
   // Deduplicate against existing rows in Logs tab so repeated syncs never append duplicates
   const existingKeys = new Set<string>();
-  try {
-    const existingRes = await fetch(
-      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(LOGS_SHEET_TITLE)}!A:J`,
-      { headers: { Authorization: `Bearer ${token}` } }
-    );
-    if (existingRes.ok) {
-      const existingData = await existingRes.json().catch(() => ({}));
-      const existingRows: string[][] = Array.isArray(existingData.values) ? existingData.values : [];
-      for (let i = 1; i < existingRows.length; i++) {
-        const row = existingRows[i];
-        const key = `${(row[0] || '').trim()}|${(row[1] || '').trim()}|${(row[5] || '').trim()}`.toLowerCase();
-        existingKeys.add(key);
-      }
-    }
-  } catch {}
+  const existingRes = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(LOGS_SHEET_TITLE)}!A:J`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!existingRes.ok) {
+    const errData = await existingRes.json().catch(() => ({}));
+    throw new Error(formatSheetsWriteError(existingRes.status, errData.error?.message || '', spreadsheetId));
+  }
+  const existingData = await existingRes.json().catch(() => ({}));
+  const existingRows: string[][] = Array.isArray(existingData.values) ? existingData.values : [];
+  for (let i = 1; i < existingRows.length; i++) {
+    const row = existingRows[i];
+    const key = `${(row[0] || '').trim()}|${(row[1] || '').trim()}|${(row[5] || '').trim()}`.toLowerCase();
+    existingKeys.add(key);
+  }
 
   const rows = localLogs
     .slice(0, 50)
@@ -1779,12 +1961,13 @@ export const batchSyncLogsToGoogleSheet = async (
     return {
       success: true,
       count: 0,
+      directSheetWrite: true,
       message: 'ประวัติการเข้าเรียนในแท็บ Logs เป็นข้อมูลล่าสุดอยู่แล้ว',
     };
   }
 
   const res = await fetch(
-    `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(LOGS_SHEET_TITLE)}!A:J:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+    `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(LOGS_SHEET_TITLE)}!A1:J1:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
     {
       method: 'POST',
       headers: {
@@ -1792,7 +1975,7 @@ export const batchSyncLogsToGoogleSheet = async (
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        range: `${LOGS_SHEET_TITLE}!A:J`,
+        range: `${LOGS_SHEET_TITLE}!A1:J1`,
         majorDimension: 'ROWS',
         values: rows,
       }),
@@ -1801,12 +1984,14 @@ export const batchSyncLogsToGoogleSheet = async (
 
   if (!res.ok) {
     const errData = await res.json().catch(() => ({}));
-    throw new Error(errData.error?.message || `ซิงก์ข้อมูลลงแท็บ Logs ไม่สำเร็จ (HTTP ${res.status})`);
+    throw new Error(formatSheetsWriteError(res.status, errData.error?.message || '', spreadsheetId));
   }
 
+  resetSheetReadCooldown();
   return {
     success: true,
     count: rows.length,
+    directSheetWrite: true,
     message: `ซิงก์ข้อมูลประวัติเข้าเรียน ${rows.length} รายการลงแท็บ Logs ใน Google Sheet เรียบร้อยแล้ว!`,
   };
 };

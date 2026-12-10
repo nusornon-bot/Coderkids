@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   X,
   Printer,
@@ -19,6 +19,7 @@ import { UserProfile } from '../types/index.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
 import { getImmediatePorPor5Roster } from '../utils/porPor5SyncStore.ts';
 import { loadExamHistory } from '../utils/examHistoryStore.ts';
+import { printElementInIframe } from '../utils/printDocument.ts';
 
 interface StudentReportCardModalProps {
   isOpen: boolean;
@@ -49,6 +50,8 @@ export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
   const [academicYear] = useState<string>('2568-2569');
   const [semester] = useState<string>('ภาคเรียนที่ 2');
 
+  const reportBodyRef = useRef<HTMLDivElement | null>(null);
+
   if (!isOpen) return null;
 
   const roster = getImmediatePorPor5Roster({
@@ -68,7 +71,13 @@ export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
 
   const handlePrint = () => {
     soundEffects.play('click');
-    window.print();
+    printElementInIframe(reportBodyRef.current, {
+      title: `แบบรายงานผลการพัฒนาคุณภาพผู้เรียนรายบุคคล - ${profile.name || 'นักเรียน'}`,
+      orientation: 'portrait',
+      marginMm: 10,
+      preserveColors: false,
+      replaceInputsWithText: true,
+    });
   };
 
   return (
@@ -129,7 +138,7 @@ export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
         </div>
 
         {/* PRINTABLE A4 REPORT CARD BODY */}
-        <div className="p-6 sm:p-10 space-y-6 print:p-6 print:space-y-4 print:text-black">
+        <div ref={reportBodyRef} data-print-container="true" className="p-6 sm:p-10 space-y-6 print:p-6 print:space-y-4 print:text-black">
           {/* Official Emblem & Header */}
           <div className="text-center space-y-1.5 border-b-2 border-indigo-600 dark:border-indigo-400 pb-4">
             <div className="text-3xl font-serif">🏛️</div>

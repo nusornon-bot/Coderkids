@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { LeaderboardEntry } from '../types/index.ts';
 import {
   X,
@@ -18,6 +18,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { soundEffects } from '../utils/soundEffects.ts';
+import { printElementInIframe } from '../utils/printDocument.ts';
 
 export interface StudentSkillStats {
   safety: number;
@@ -169,6 +170,7 @@ export const StudentSkillRadarModal: React.FC<StudentSkillRadarModalProps> = ({
   gradeAverage = { safety: 82, thinking: 85, codingLab: 81, showcase: 83 },
   onNavigate,
 }) => {
+  const modalCardRef = useRef<HTMLDivElement | null>(null);
   const isMe = Boolean(entry?.isCurrentUser);
   const stats = useMemo(
     () =>
@@ -221,7 +223,12 @@ export const StudentSkillRadarModal: React.FC<StudentSkillRadarModalProps> = ({
 
   const handlePrint = () => {
     soundEffects.play('click');
-    window.print();
+    printElementInIframe(modalCardRef.current, {
+      title: `ใบบันทึกผลสมรรถนะ 4 ด้าน - ${entry.studentName}`,
+      orientation: 'portrait',
+      marginMm: 10,
+      preserveColors: true,
+    });
   };
 
   const handleGoToGrowthModule = () => {
@@ -238,6 +245,8 @@ export const StudentSkillRadarModal: React.FC<StudentSkillRadarModalProps> = ({
       onClick={onClose}
     >
       <div
+        ref={modalCardRef}
+        data-print-container="true"
         className="bg-white dark:bg-slate-900 rounded-3xl max-w-3xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-auto"
         onClick={(e) => e.stopPropagation()}
       >
@@ -300,7 +309,7 @@ export const StudentSkillRadarModal: React.FC<StudentSkillRadarModalProps> = ({
 
             <button
               onClick={onClose}
-              className="p-2 rounded-xl text-white/70 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+              className="p-2 rounded-xl text-white/70 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 print:hidden"
               title="ปิดหน้าต่าง"
             >
               <X className="w-5 h-5" />
@@ -577,7 +586,7 @@ export const StudentSkillRadarModal: React.FC<StudentSkillRadarModalProps> = ({
               {onNavigate && isMe && (
                 <button
                   onClick={handleGoToGrowthModule}
-                  className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                  className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer print:hidden"
                 >
                   <span>ไปฝึกฝนโมดูลนี้ทันที</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -594,7 +603,7 @@ export const StudentSkillRadarModal: React.FC<StudentSkillRadarModalProps> = ({
             <span>เทียบมาตรฐานการเรียนรู้วิทยาการคำนวณ ว 4.2 สพฐ. / สสวท.</span>
           </div>
 
-          <div className="flex items-center gap-2.5 w-full sm:w-auto">
+          <div className="flex items-center gap-2.5 w-full sm:w-auto print:hidden">
             <button
               onClick={handlePrint}
               className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl text-xs border border-slate-200 dark:border-slate-700 shadow-xs transition-all cursor-pointer"

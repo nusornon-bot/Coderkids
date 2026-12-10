@@ -23,6 +23,13 @@ import {
   listClassroomAttendanceFromFirestore,
   recordClassroomAttendanceInFirestore,
 } from '../services/firestoreService.ts';
+import {
+  buildOfficialSignatureHtml,
+  escapePrintHtml,
+  formatThaiPrintDate,
+  printElementInIframe,
+  printHtmlDocument,
+} from '../utils/printDocument.ts';
 
 interface StudentQRPassModalProps {
   isOpen: boolean;
@@ -455,7 +462,65 @@ export const StudentQRPassModal: React.FC<StudentQRPassModalProps> = ({
 
   const handlePrint = () => {
     soundEffects.play('click');
-    window.print();
+    if (!isTeacher || activeTab === 'myPass') {
+      const cardEl = document.getElementById('student-qr-pass-card-sheet');
+      if (cardEl) {
+        printElementInIframe(cardEl, {
+          title: `บัตรประจำตัวนักเรียน QR Pass - ${currentStudentName}`,
+          orientation: 'portrait',
+          marginMm: 12,
+          preserveColors: true,
+        });
+        return;
+      }
+    }
+
+    const attendedCount = students.filter((s) => s.attended).length;
+    const hwCount = students.filter((s) => s.homeworkSubmitted).length;
+    const rowsHtml = students
+      .map(
+        (s, idx) => `
+        <tr>
+          <td class="c">${idx + 1}</td>
+          <td class="c mono">${escapePrintHtml(s.code)}</td>
+          <td><strong>${escapePrintHtml(s.name)}</strong></td>
+          <td class="c">${escapePrintHtml(s.grade)}</td>
+          <td class="c">${s.attended ? '<span class="badge-pass">มาเรียน (เช็คชื่อแล้ว)</span>' : '<span class="badge-muted">ยังไม่เช็คชื่อ</span>'}</td>
+          <td class="c">${s.homeworkSubmitted ? '<span class="badge-pass">ส่งแล้ว</span>' : '<span class="badge-muted">รอส่ง</span>'}</td>
+          <td class="c mono">${s.points}</td>
+        </tr>`
+      )
+      .join('');
+
+    printHtmlDocument({
+      title: `ใบลงชื่อเข้าเรียน QR Pass ห้อง ${cleanRoomCode}`,
+      orientation: 'portrait',
+      marginMm: 10,
+      html: `
+        <div class="doc-header">
+          <h1>ใบเช็คชื่อเข้าห้องเรียนและส่งการบ้าน (QR Pass Attendance)</h1>
+          <div class="doc-sub">รหัสห้องเรียน: ${escapePrintHtml(cleanRoomCode)} · วันที่ ${escapePrintHtml(formatThaiPrintDate())}</div>
+          <div class="doc-meta">มาเรียนแล้ว ${attendedCount}/${students.length} คน · ส่งการบ้านแล้ว ${hwCount}/${students.length} คน</div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th class="c" style="width:36px">ที่</th>
+              <th class="c" style="width:90px">รหัส</th>
+              <th>ชื่อ - นามสกุล</th>
+              <th class="c" style="width:64px">ชั้น</th>
+              <th class="c" style="width:125px">สถานะเช็คชื่อ</th>
+              <th class="c" style="width:90px">การบ้าน</th>
+              <th class="c" style="width:64px">แต้ม XP</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml || '<tr><td colspan="7" class="c">ยังไม่มีรายชื่อนักเรียนในห้องนี้</td></tr>'}
+          </tbody>
+        </table>
+        ${buildOfficialSignatureHtml()}
+      `,
+    });
   };
 
   return (
@@ -556,7 +621,11 @@ export const StudentQRPassModal: React.FC<StudentQRPassModalProps> = ({
           {(!isTeacher || activeTab === 'myPass') ? (
             /* My Student Pass View */
             <div className="flex flex-col items-center justify-center space-y-5 py-2">
-              <div className="w-full max-w-sm rounded-3xl p-1 bg-gradient-to-tr from-teal-500 via-indigo-600 to-pink-500 shadow-2xl">
+              <div
+                id="student-qr-pass-card-sheet"
+                data-print-container="true"
+                className="w-full max-w-sm rounded-3xl p-1 bg-gradient-to-tr from-teal-500 via-indigo-600 to-pink-500 shadow-2xl"
+              >
                 <div className="rounded-[22px] bg-slate-950 p-6 space-y-4 text-center border border-white/10 relative overflow-hidden">
                   <div className="flex items-center justify-between text-xs text-slate-400 border-b border-slate-800 pb-2">
                     <span className="font-bold text-teal-400">CODER KIDS ID PASS</span>

@@ -364,3 +364,78 @@ html.theme-transitioning *::after {
 .animate-flowchart-dot {
   animation: flowchart-dot-travel 0.7s ease-in-out infinite;
 }
+
+/* ========================================================
+   PRINT SAFETY NET (รองรับการพิมพ์ Ctrl+P และทุกหน้าต่างรายงาน)
+   ======================================================== */
+@media print {
+  @page {
+    size: A4;
+    margin: 10mm;
+  }
+
+  html,
+  html.dark,
+  body,
+  html.dark body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html.dark .bg-white,
+  html.dark .bg-slate-50,
+  html.dark .bg-slate-100 {
+    background-color: #ffffff !important;
+  }
+
+  html.dark .text-slate-900,
+  html.dark .text-slate-800,
+  html.dark .text-slate-700,
+  html.dark .text-slate-600 {
+    color: #0f172a !important;
+  }
+
+  html.dark .border-slate-200,
+  html.dark .border-slate-100 {
+    border-color: #cbd5e1 !important;
+  }
+
+  .print\:hidden,
+  [data-no-print="true"] {
+    display: none !important;
+  }
+
+  .fixed,
+  .sticky {
+    position: static !important;
+    inset: auto !important;
+  }
+
+  .overflow-hidden,
+  .overflow-y-auto,
+  .overflow-x-auto,
+  .overflow-auto {
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+  }
+
+  table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+
+  thead {
+    display: table-header-group !important;
+  }
+
+  tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+}
+

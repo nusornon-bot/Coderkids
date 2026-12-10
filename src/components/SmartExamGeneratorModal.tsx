@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { soundEffects } from '../utils/soundEffects.ts';
 import confetti from 'canvas-confetti';
+import { escapePrintHtml, formatThaiPrintDate, printHtmlDocument } from '../utils/printDocument.ts';
 import {
   BUILTIN_BATTLE_QUESTIONS,
   BattleDifficultyFilter,
@@ -376,7 +377,86 @@ export const SmartExamGeneratorModal: React.FC<SmartExamGeneratorModalProps> = (
 
   const handlePrint = () => {
     soundEffects.play('click');
-    window.print();
+    const questionsHtml = examQuestions
+      .map((q, idx) => {
+        const optsHtml = q.options
+          .map(
+            (opt, oIdx) =>
+              `<div class="exam-opt">${escapePrintHtml(formatThaiChoiceOption(opt, oIdx))}</div>`
+          )
+          .join('');
+        const codeHtml = q.codeSnippet
+          ? `<pre class="exam-code">${escapePrintHtml(q.codeSnippet)}</pre>`
+          : '';
+        return `
+          <div class="exam-q">
+            <div class="exam-q-head">
+              <strong>ข้อที่ ${idx + 1}.</strong> ${escapePrintHtml(q.question)}
+              <span class="exam-ind">[${escapePrintHtml(q.indicator || q.platform)}]</span>
+            </div>
+            ${codeHtml}
+            <div class="exam-opts">${optsHtml}</div>
+          </div>`;
+      })
+      .join('');
+
+    const answerKeyRows = examQuestions
+      .map(
+        (q, idx) => `
+        <tr>
+          <td class="c mono">${idx + 1}</td>
+          <td class="c"><strong>${escapePrintHtml(THAI_CHOICE_LABELS[q.correctAnswer] || '')}</strong></td>
+          <td class="c">${escapePrintHtml(q.indicator || q.platform)}</td>
+          <td>${escapePrintHtml(q.explanation)}</td>
+        </tr>`
+      )
+      .join('');
+
+    printHtmlDocument({
+      title: `ข้อสอบวิทยาการคำนวณ Smart Exam - ${sourceTitle} (${examQuestions.length} ข้อ)`,
+      orientation: 'portrait',
+      marginMm: 12,
+      extraCss: `
+        .student-line { display: flex; justify-content: space-between; gap: 12px; font-size: 11.5px; margin: 10px 0 14px; border-bottom: 1px dashed #94a3b8; padding-bottom: 8px; }
+        .exam-q { margin-bottom: 11px; page-break-inside: avoid; break-inside: avoid; }
+        .exam-q-head { font-size: 12px; color: #0f172a; margin-bottom: 4px; }
+        .exam-ind { font-size: 10px; color: #475569; margin-left: 6px; }
+        .exam-code { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 8px; font-size: 10.5px; white-space: pre-wrap; margin: 4px 0 6px 14px; }
+        .exam-opts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px 16px; margin-left: 16px; font-size: 11.5px; color: #1e293b; }
+        .key-break { page-break-before: always; break-before: page; }
+      `,
+      html: `
+        <div class="doc-header">
+          <h1>แบบทดสอบวิชาวิทยาการคำนวณ (มาตรฐาน ว 4.2)</h1>
+          <div class="doc-sub">ชุดข้อสอบ: ${escapePrintHtml(sourceTitle)} · จำนวน ${examQuestions.length} ข้อ · วันที่พิมพ์ ${escapePrintHtml(formatThaiPrintDate())}</div>
+          <div class="doc-meta">คำชี้แจง: ให้นักเรียนเลือกคำตอบที่ถูกต้องที่สุดเพียงข้อเดียว (ก. ข. ค. หรือ ง.)</div>
+        </div>
+        <div class="student-line">
+          <span>ชื่อ - นามสกุล: ........................................................................</span>
+          <span>ชั้น: ป......./.......</span>
+          <span>เลขที่: ...........</span>
+          <span>คะแนน: ....... / ${examQuestions.length}</span>
+        </div>
+        ${questionsHtml}
+        <div class="key-break">
+          <div class="doc-header">
+            <h1>เฉลยข้อสอบและคำอธิบายสำหรับครูผู้สอน (Answer Key)</h1>
+            <div class="doc-sub">ชุดข้อสอบ: ${escapePrintHtml(sourceTitle)} · จำนวน ${examQuestions.length} ข้อ</div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th class="c" style="width:44px">ข้อ</th>
+                <th class="c" style="width:52px">เฉลย</th>
+                <th class="c" style="width:110px">ตัวชี้วัด</th>
+                <th>คำอธิบายเหตุผล</th>
+              </tr>
+            </thead>
+            <tbody>${answerKeyRows}</tbody>
+          </table>
+        </div>
+      `,
+    });
   };
 
   const score = calculateScore(examQuestions, userAnswers);

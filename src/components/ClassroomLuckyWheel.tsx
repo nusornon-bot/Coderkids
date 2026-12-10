@@ -17,6 +17,7 @@ import {
 import confetti from 'canvas-confetti';
 import { soundEffects } from '../utils/soundEffects.ts';
 import { UserProfile } from '../types/index.ts';
+import { escapePrintHtml, formatThaiPrintDate, printHtmlDocument } from '../utils/printDocument.ts';
 
 interface ClassroomLuckyWheelProps {
   isOpen: boolean;
@@ -504,7 +505,43 @@ export const ClassroomLuckyWheel: React.FC<ClassroomLuckyWheelProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => window.print()}
+                    onClick={() => {
+                      soundEffects.playClick();
+                      const teamsHtml = teams
+                        .map(
+                          (t) => `
+                          <div class="team-card">
+                            <div class="team-head">
+                              <strong>${escapePrintHtml(t.name)}</strong>
+                              <span>${t.members.length} คน</span>
+                            </div>
+                            <ol class="team-list">
+                              ${t.members.map((m) => `<li>${escapePrintHtml(m)}</li>`).join('')}
+                            </ol>
+                          </div>`
+                        )
+                        .join('');
+
+                      printHtmlDocument({
+                        title: `รายชื่อกลุ่มกิจกรรมห้องเรียน (${teams.length} กลุ่ม)`,
+                        orientation: 'portrait',
+                        marginMm: 12,
+                        extraCss: `
+                          .team-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 12px; }
+                          .team-card { border: 1.5px solid #cbd5e1; border-radius: 10px; overflow: hidden; page-break-inside: avoid; break-inside: avoid; }
+                          .team-head { display: flex; justify-content: space-between; background: #f1f5f9; border-bottom: 1px solid #cbd5e1; padding: 7px 10px; font-size: 12px; color: #0f172a; }
+                          .team-list { margin: 0; padding: 8px 12px 10px 26px; font-size: 11.5px; color: #1e293b; }
+                          .team-list li { padding: 2px 0; }
+                        `,
+                        html: `
+                          <div class="doc-header">
+                            <h1>รายชื่อการจัดกลุ่มกิจกรรมห้องเรียนวิทยาการคำนวณ</h1>
+                            <div class="doc-sub">จำนวนทั้งหมด ${teams.length} กลุ่ม · นักเรียน ${names.length} คน · วันที่พิมพ์ ${escapePrintHtml(formatThaiPrintDate())}</div>
+                          </div>
+                          <div class="team-grid">${teamsHtml}</div>
+                        `,
+                      });
+                    }}
                     className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
                   >
                     <Printer className="w-4 h-4" />

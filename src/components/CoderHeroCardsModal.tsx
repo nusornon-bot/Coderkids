@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { soundEffects } from '../utils/soundEffects.ts';
 import confetti from 'canvas-confetti';
+import { escapePrintHtml, formatThaiPrintDate, printHtmlDocument } from '../utils/printDocument.ts';
 
 interface CoderHeroCardsModalProps {
   isOpen: boolean;
@@ -254,7 +255,57 @@ export const CoderHeroCardsModal: React.FC<CoderHeroCardsModalProps> = ({
 
   const handlePrintCards = () => {
     soundEffects.play('click');
-    window.print();
+    const cardsToPrint = HERO_CARDS.filter((c) => openedCards.includes(c.id));
+    const list = cardsToPrint.length > 0 ? cardsToPrint : [selectedCard];
+    const cardsHtml = list
+      .map(
+        (card) => `
+        <div class="hero-card">
+          <div class="hero-card-top">
+            <span class="hero-rarity">${escapePrintHtml(card.rarity)}</span>
+            <span class="hero-tag">ว 4.2 Hero</span>
+          </div>
+          <div class="hero-emoji">${escapePrintHtml(card.emoji)}</div>
+          <div class="hero-name">${escapePrintHtml(card.name)}</div>
+          <div class="hero-sub">${escapePrintHtml(card.thaiTitle)}</div>
+          <div class="hero-stats">
+            <div><span>Logic</span><strong>${card.stats.logic}</strong></div>
+            <div><span>Security</span><strong>${card.stats.security}</strong></div>
+            <div><span>Hardware</span><strong>${card.stats.hardware}</strong></div>
+            <div><span>Creative</span><strong>${card.stats.creativity}</strong></div>
+          </div>
+          <div class="hero-move"><strong>ท่าไม้ตาย:</strong> ${escapePrintHtml(card.specialMove)}</div>
+          <div class="hero-curr">${escapePrintHtml(card.curriculumConnection)}</div>
+        </div>`
+      )
+      .join('');
+
+    printHtmlDocument({
+      title: `ชุดการ์ดพลังฮีโร่ Coder Kids - ${studentName}`,
+      orientation: 'portrait',
+      marginMm: 10,
+      extraCss: `
+        .hero-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 12px; }
+        .hero-card { border: 2px dashed #475569; border-radius: 12px; padding: 12px; background: #fff; page-break-inside: avoid; break-inside: avoid; }
+        .hero-card-top { display: flex; justify-content: space-between; font-size: 10px; font-weight: 700; color: #4338ca; margin-bottom: 6px; }
+        .hero-rarity { border: 1px solid #cbd5e1; border-radius: 999px; padding: 1px 8px; background: #f8fafc; }
+        .hero-emoji { font-size: 38px; text-align: center; margin: 4px 0; }
+        .hero-name { font-size: 14px; font-weight: 800; text-align: center; color: #0f172a; }
+        .hero-sub { font-size: 11px; text-align: center; color: #6366f1; margin-bottom: 8px; }
+        .hero-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 10px; font-size: 11px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px 8px; margin-bottom: 8px; }
+        .hero-stats div { display: flex; justify-content: space-between; }
+        .hero-move { font-size: 10.5px; color: #334155; margin-bottom: 4px; }
+        .hero-curr { font-size: 10px; color: #047857; font-weight: 600; border-top: 1px solid #e2e8f0; padding-top: 4px; }
+      `,
+      html: `
+        <div class="doc-header">
+          <h1>ชุดการ์ดพลังฮีโร่โค้ดดิ้ง (Coder Hero Cards)</h1>
+          <div class="doc-sub">เจ้าของการ์ด: ${escapePrintHtml(studentName)} · ปลดล็อกแล้ว ${list.length}/${HERO_CARDS.length} ใบ · วันที่พิมพ์ ${escapePrintHtml(formatThaiPrintDate())}</div>
+          <div class="doc-meta">ตัดตามเส้นประเพื่อใช้งานเป็นสื่อการเรียนรู้และเกมการ์ดในห้องเรียน (มาตรฐาน ว 4.2 สพฐ.)</div>
+        </div>
+        <div class="hero-grid">${cardsHtml}</div>
+      `,
+    });
   };
 
   return (

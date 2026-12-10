@@ -37,6 +37,7 @@ import {
   recordExamOutcomeInMistakeBank,
 } from '../utils/onetMistakeBank.ts';
 import { recordExamAttempt } from '../utils/examHistoryStore.ts';
+import { printActiveModalOrElement } from '../utils/printDocument.ts';
 
 export type { OnetExamSetId, ExamQuestion, ExamSetMeta };
 
@@ -3572,7 +3573,12 @@ export const ExamArenaModal: React.FC<ExamArenaModalProps> = ({
 
   const handlePrintReport = () => {
     soundEffects.playClick();
-    window.print();
+    printActiveModalOrElement(null, {
+      title: `รายงานวิเคราะห์ผลข้อสอบ O-NET 69 - ${activeStudentDiagnostic.studentName}`,
+      orientation: 'portrait',
+      marginMm: 10,
+      preserveColors: true,
+    });
   };
 
   // Pull or simulate 10-set historical records for the currently inspected student

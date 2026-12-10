@@ -48,6 +48,7 @@ import {
   saveProject2570RecordToFirestore,
   saveProject2570SurveyToFirestore,
 } from '../services/firestoreService.ts';
+import { printElementInIframe } from '../utils/printDocument.ts';
 
 export type Project2570TabId = 'schedule' | 'behavior' | 'satisfaction' | 'contest' | 'reports';
 
@@ -1867,7 +1868,22 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                 </div>
 
                 <button
-                  onClick={() => window.print()}
+                  onClick={() => {
+                    soundEffects.play('click');
+                    const sheetEl = document.getElementById('project-2570-a4-report-sheet');
+                    const docTitle =
+                      reportDocId === 'full'
+                        ? `รายงานผลการดำเนินงาน${CODER_KIDS_PROJECT_2570_META.title}`
+                        : `รายงานผล${selectedActivityMeta?.title || 'โครงการ Coder Kids 2570'}`;
+                    if (sheetEl) {
+                      printElementInIframe(sheetEl, {
+                        title: docTitle,
+                        orientation: 'portrait',
+                        marginMm: 12,
+                        replaceInputsWithText: true,
+                      });
+                    }
+                  }}
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-sm cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
@@ -1876,7 +1892,11 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
               </div>
 
               {/* Official A4 Document Sheet */}
-              <div className="bg-white text-slate-900 border border-slate-300 rounded-xl p-6 sm:p-10 shadow-sm max-w-[210mm] mx-auto space-y-6 print:border-0 print:shadow-none print:rounded-none print:p-0 print:max-w-none">
+              <div
+                id="project-2570-a4-report-sheet"
+                data-print-container="true"
+                className="bg-white text-slate-900 border border-slate-300 rounded-xl p-6 sm:p-10 shadow-sm max-w-[210mm] mx-auto space-y-6 print:border-0 print:shadow-none print:rounded-none print:p-0 print:max-w-none"
+              >
                 {/* Document Header */}
                 <div className="text-center border-b-2 border-slate-800 pb-4 space-y-1">
                   <div className="text-xs font-semibold text-slate-600">

@@ -42,6 +42,7 @@ import {
   type LocalExamAttemptRecord,
 } from '../utils/examHistoryStore.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
+import { printElementInIframe } from '../utils/printDocument.ts';
 
 interface FullMockOnetExamModalProps {
   isOpen: boolean;
@@ -632,7 +633,7 @@ export const FullMockOnetExamModal: React.FC<FullMockOnetExamModalProps> = ({
 
         {/* Submitted Report View */}
         {isSubmitted && resultsBreakdown && (
-          <div className="space-y-5">
+          <div id="mock-onet-result-report-sheet" data-print-container="true" className="space-y-5">
             <div className="p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
@@ -651,7 +652,7 @@ export const FullMockOnetExamModal: React.FC<FullMockOnetExamModalProps> = ({
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0 print:hidden">
                 <button
                   type="button"
                   onClick={handleStartNewSimulation}
@@ -662,7 +663,16 @@ export const FullMockOnetExamModal: React.FC<FullMockOnetExamModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => {
+                    soundEffects.play('click');
+                    const reportEl = document.getElementById('mock-onet-result-report-sheet');
+                    printElementInIframe(reportEl, {
+                      title: `รายงานผลสอบจำลอง O-NET 30 ข้อ (${resultsBreakdown.percent}%)`,
+                      orientation: 'portrait',
+                      marginMm: 10,
+                      preserveColors: true,
+                    });
+                  }}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
                 >
                   <Printer className="w-3.5 h-3.5" />

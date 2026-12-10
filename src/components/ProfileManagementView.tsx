@@ -27,8 +27,10 @@ import {
   readLogsFromGoogleSheet,
   connectTeacherSheetsScope,
   batchSyncLogsToGoogleSheet,
+  hasSheetsWriteToken,
 } from '../services/googleSheetsService.ts';
 import { CategorizedAvatarSelector, AvatarSelectionPayload } from './CategorizedAvatarSelector.tsx';
+import { printElementInIframe } from '../utils/printDocument.ts';
 import {
   FileSpreadsheet,
   CheckCircle2,
@@ -261,7 +263,19 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
   const [statusMsg, setStatusMsg] = useState<{
     text: string;
     type: 'success' | 'error' | 'info' | 'warning';
+    showConnectSheetsCta?: boolean;
   } | null>(null);
+
+  // Live Google Sheets OAuth write-scope status (in-memory only)
+  const [hasSheetsAuth, setHasSheetsAuth] = useState<boolean>(() => hasSheetsWriteToken());
+
+  // Confirmation modal state before mutating/overwriting Google Sheets data
+  const [pendingSheetConfirm, setPendingSheetConfirm] = useState<
+    | { kind: 'single_student'; student: UserProfile }
+    | { kind: 'batch_students'; count: number }
+    | { kind: 'batch_logs' }
+    | null
+  >(null);
 
   // Google Sheets Inspection Table (Students, Teachers, Logs)
   const [activeSheetInspectionTab, setActiveSheetInspectionTab] = useState<'Students' | 'Teachers' | 'Logs'>('Students');
@@ -270,7 +284,7 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
   const [sheetLogsRows, setSheetLogsRows] = useState<string[][]>([]);
   const [isLoadingSheetData, setIsLoadingSheetData] = useState(false);
 
-  // Confirmation modal state for single profile sync
+  // Copy state for Student ID
   const [copiedId, setCopiedId] = useState(false);
 
   // Hidden file input for import
@@ -300,12 +314,14 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
     const unsubscribe = initAuth(
       (user) => {
         setCurrentUser(user);
+        setHasSheetsAuth(hasSheetsWriteToken());
         if (user.email && !adminCheckEmail) {
           setAdminCheckEmail(user.email);
         }
       },
       () => {
         setCurrentUser(null);
+        setHasSheetsAuth(false);
       }
     );
     return () => unsubscribe();
@@ -519,6 +535,7 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
   const handleGoogleLogout = async () => {
     await googleLogout();
     setCurrentUser(null);
+    setHasSheetsAuth(false);
     setStatusMsg({ text: 'ออกจากระบบ Google เรียบร้อยแล้ว', type: 'info' });
   };
 
@@ -573,38 +590,56 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
     });
 
     try {
-      // บันทึกลงกูเกิลชีตอัตโนมัติ และบันทึกทับข้อมูลเดิม
+      const isEditingActiveProfile = updated.id === profile.id;
+      const targetPoints = isEditingActiveProfile ? points : (updated.points ?? 0);
+      const targetCompletedCount = isEditingActiveProfile
+        ? completedModulesCount
+        : (updated.completedModulesCount ?? 0);
+      const targetBadges = isEditingActiveProfile ? badges : [];
+
+      // บันทึกลงกูเกิลชีต (เขียนตรงเมื่อเชื่อมต่อสิทธิ์ Sheets แล้ว หรือสำรองลงเซิร์ฟเวอร์หากยังไม่ได้เชื่อมต่อ)
       const res = await saveProfileToGoogleSheet(
         TARGET_SPREADSHEET_ID,
         updated,
-        points,
-        completedModulesCount,
-        badges,
-        updated.contactEmail || currentUser?.email || ''
+        targetPoints,
+        targetCompletedCount,
+        targetBadges,
+        updated.contactEmail || (isEditingActiveProfile ? currentUser?.email || '' : '')
       );
+      setHasSheetsAuth(hasSheetsWriteToken());
 
       // บันทึกกิจกรรมลงในแท็บ Logs
       await recordStudentLoginToGoogleSheet(
         TARGET_SPREADSHEET_ID,
         updated,
         updated.contactEmail || currentUser?.email || '',
-        res.overwritten ? 'แก้ไขข้อมูลผู้เรียน (บันทึกทับข้อมูลเดิมอัตโนมัติ)' : 'บันทึกข้อมูลผู้เรียนลงชีต',
+        res.overwritten ? 'แก้ไขข้อมูลผู้เรียน (บันทึกทับข้อมูลเดิม)' : 'บันทึกข้อมูลผู้เรียน',
         'profileManage'
       );
 
-      setStatusMsg({
-        text: res.overwritten
-          ? `บันทึกและอัปเดตทับข้อมูลเดิมของ "${updated.name}" ในแท็บ Students บน Google Sheet สำเร็จเรียบร้อย! 💾`
-          : `บันทึกข้อมูล "${updated.name}" ลงในแท็บ Students บน Google Sheet สำเร็จ! 💾`,
-        type: 'success',
-      });
-      confetti({ particleCount: 45, spread: 60, origin: { y: 0.6 } });
-      loadSheetInspectionData();
+      if (res.directSheetWrite) {
+        setStatusMsg({
+          text: res.overwritten
+            ? `บันทึกและอัปเดตทับข้อมูลเดิมของ "${updated.name}" ในแท็บ Students บน Google Sheet สำเร็จเรียบร้อย! (${res.updatedRange || 'Students'})`
+            : `บันทึกข้อมูล "${updated.name}" ลงในแท็บ Students บน Google Sheet สำเร็จ! (${res.updatedRange || 'Students'})`,
+          type: 'success',
+        });
+        confetti({ particleCount: 45, spread: 60, origin: { y: 0.6 } });
+        loadSheetInspectionData();
+      } else {
+        setStatusMsg({
+          text: `บันทึกข้อมูล "${updated.name}" ในระบบเรียบร้อยแล้ว แต่ยังไม่ได้เขียนลง Google Sheet จริง (ยังไม่ได้เชื่อมต่อสิทธิ์ Google Sheets) — คลิกปุ่ม "เชื่อมต่อสิทธิ์ Google Sheets" หรือกด "บันทึกลง Students" เพื่อเขียนลงชีตทันที`,
+          type: 'warning',
+          showConnectSheetsCta: isEffectiveAdmin,
+        });
+      }
     } catch (saveErr: any) {
       console.warn('Google Sheet auto-save on edit error:', saveErr);
+      setHasSheetsAuth(hasSheetsWriteToken());
       setStatusMsg({
-        text: `บันทึกข้อมูลในระบบเรียบร้อย (${saveErr.message || 'รอเชื่อมต่อ Google Sheet'})`,
+        text: `บันทึกข้อมูลในระบบเรียบร้อยแล้ว แต่เขียนลง Google Sheet ไม่สำเร็จ: ${saveErr.message || 'โปรดตรวจสอบสิทธิ์ชีต'}`,
         type: 'warning',
+        showConnectSheetsCta: isEffectiveAdmin,
       });
     } finally {
       setIsSyncing(false);
@@ -668,35 +703,46 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
     });
 
     try {
-      // บันทึกการเพิ่มสมาชิกลงในกูเกิลชีตอัตโนมัติ และบันทึกทับข้อมูลเดิมหากรหัสซ้ำ
+      // บันทึกการเพิ่มสมาชิกลงในกูเกิลชีต (เขียนตรงเมื่อเชื่อมต่อสิทธิ์ Sheets แล้ว)
       const res = await saveProfileToGoogleSheet(
         TARGET_SPREADSHEET_ID,
         newStudentProfile,
-        50,
-        1,
+        0,
+        0,
         ['title_junior'],
         newStudentProfile.contactEmail || ''
       );
+      setHasSheetsAuth(hasSheetsWriteToken());
 
       await recordStudentLoginToGoogleSheet(
         TARGET_SPREADSHEET_ID,
         newStudentProfile,
         currentUser?.email || '',
-        'เพิ่มผู้เรียนใหม่ลงในระบบ (บันทึกลงชีตอัตโนมัติ)',
+        'เพิ่มผู้เรียนใหม่ลงในระบบ',
         'profileManage'
       );
 
-      setStatusMsg({
-        text: `เพิ่มผู้เรียน "${newStudentProfile.name}" และบันทึกลงในแท็บ Students บน Google Sheet เรียบร้อยแล้ว!`,
-        type: 'success',
-      });
-      confetti({ particleCount: 60, spread: 70, origin: { y: 0.5 } });
-      loadSheetInspectionData();
+      if (res.directSheetWrite) {
+        setStatusMsg({
+          text: `เพิ่มผู้เรียน "${newStudentProfile.name}" และบันทึกลงในแท็บ Students บน Google Sheet เรียบร้อยแล้ว! (${res.updatedRange || 'Students'})`,
+          type: 'success',
+        });
+        confetti({ particleCount: 60, spread: 70, origin: { y: 0.5 } });
+        loadSheetInspectionData();
+      } else {
+        setStatusMsg({
+          text: `เพิ่มโปรไฟล์ผู้เรียน "${newStudentProfile.name}" ในระบบเรียบร้อยแล้ว แต่ยังไม่ได้เขียนลง Google Sheet จริง — คลิกปุ่ม "เชื่อมต่อสิทธิ์ Google Sheets" หรือปุ่ม "บันทึกลง Students" เพื่อบันทึกขึ้นชีต`,
+          type: 'warning',
+          showConnectSheetsCta: true,
+        });
+      }
     } catch (sheetErr: any) {
       console.warn('Google Sheet auto-save on add error:', sheetErr);
+      setHasSheetsAuth(hasSheetsWriteToken());
       setStatusMsg({
-        text: `เพิ่มโปรไฟล์ผู้เรียน "${newStudentProfile.name}" สำเร็จเรียบร้อย (${sheetErr.message || 'รอเชื่อมต่อ Google Sheet'})`,
+        text: `เพิ่มโปรไฟล์ผู้เรียน "${newStudentProfile.name}" ในระบบสำเร็จ แต่ยังไม่ได้เขียนลง Google Sheet: ${sheetErr.message || 'โปรดตรวจสอบสิทธิ์ชีต'}`,
         type: 'warning',
+        showConnectSheetsCta: true,
       });
     } finally {
       setIsSyncing(false);
@@ -812,14 +858,12 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
     }
   };
 
-  // 6. SYNC SINGLE STUDENT PROFILE TO TAB "Students"
-  const handleSyncSingleToStudentsTab = async (targetStudent?: UserProfile) => {
-    setIsSyncing(true);
+  // 6. SYNC SINGLE STUDENT PROFILE TO TAB "Students" (with explicit confirmation + real Google Sheets write verification)
+  const handleSyncSingleToStudentsTab = (targetStudent?: UserProfile) => {
     const studentToSave = targetStudent || getUpdatedProfileObj();
 
     // Students can only save their own profile!
     if (!isEffectiveAdmin && studentToSave.id !== profile.id && studentToSave.studentId !== profile.studentId) {
-      setIsSyncing(false);
       setStatusMsg({
         text: 'ปฏิเสธสิทธิ์: ผู้เรียนสามารถบันทึกได้เฉพาะข้อมูลโปรไฟล์ของตนเองเท่านั้น',
         type: 'error',
@@ -827,36 +871,70 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
       return;
     }
 
+    setPendingSheetConfirm({ kind: 'single_student', student: studentToSave });
+  };
+
+  const executeSyncSingleToStudentsTab = async (studentToSave: UserProfile) => {
+    setIsSyncing(true);
+
     setStatusMsg({
-      text: `กำลังบันทึกข้อมูลของ "${studentToSave.name}" ลงแท็บ ${STUDENTS_SHEET_TITLE}...`,
+      text: `กำลังเชื่อมต่อ Google Sheets และบันทึกข้อมูลของ "${studentToSave.name}" ลงแท็บ ${STUDENTS_SHEET_TITLE}...`,
       type: 'info',
     });
 
     try {
-      const activeEmail = currentUser?.email || studentToSave.contactEmail || profile.contactEmail || 'nusorn.not@anubalnara.ac.th';
+      const isActiveOwnProfile = studentToSave.id === profile.id;
+      const targetPoints = isActiveOwnProfile ? points : Math.max(0, Math.round(Number(studentToSave.points) || 0));
+      const targetCompletedCount = isActiveOwnProfile
+        ? completedModulesCount
+        : Math.max(0, Math.min(4, Math.round(Number(studentToSave.completedModulesCount) || 0)));
+      const targetBadges = isActiveOwnProfile ? badges : [];
+      const targetEmail =
+        studentToSave.contactEmail ||
+        (isActiveOwnProfile ? currentUser?.email || profile.contactEmail || '' : '');
 
-      onUpdateProfile(studentToSave);
+      // Only update active profile state when syncing the currently active profile (NEVER kick admin into student profile!)
+      if (isActiveOwnProfile) {
+        onUpdateProfile(studentToSave);
+      }
 
       const result = await saveProfileToGoogleSheet(
         TARGET_SPREADSHEET_ID,
         studentToSave,
-        points,
-        completedModulesCount,
-        badges,
-        activeEmail
+        targetPoints,
+        targetCompletedCount,
+        targetBadges,
+        targetEmail,
+        { interactiveAuth: true }
       );
+      setHasSheetsAuth(hasSheetsWriteToken());
 
-      // Record access log to tab "Logs"
+      if (!result.directSheetWrite) {
+        setStatusMsg({
+          text:
+            result.message ||
+            `ยังไม่ได้เขียนข้อมูล "${studentToSave.name}" ลง Google Sheet จริง กรุณากดอนุญาตสิทธิ์ Google Sheets แล้วลองใหม่อีกครั้ง`,
+          type: 'warning',
+          showConnectSheetsCta: true,
+        });
+        return;
+      }
+
+      // Record verified write action to tab "Logs"
       await recordStudentLoginToGoogleSheet(
         TARGET_SPREADSHEET_ID,
         studentToSave,
-        activeEmail,
-        'อัปเดตข้อมูลโปรไฟล์และบันทึกลงชีต',
+        targetEmail || currentUser?.email || '',
+        result.overwritten
+          ? 'อัปเดตข้อมูลผู้เรียนทับแถวเดิมในแท็บ Students'
+          : 'บันทึกข้อมูลผู้เรียนใหม่ลงแท็บ Students',
         'profileManage'
-      );
+      ).catch(() => {});
 
       setStatusMsg({
-        text: `บันทึกข้อมูล "${studentToSave.name}" ลงในแท็บ ${result.sheetTitle} (Google Sheet ID: ${TARGET_SPREADSHEET_ID}) สำเร็จเรียบร้อย!`,
+        text: result.overwritten
+          ? `อัปเดตข้อมูล "${studentToSave.name}" ในแท็บ ${result.sheetTitle} บน Google Sheet จริงเรียบร้อยแล้ว! (ตำแหน่งเซลล์: ${result.updatedRange || 'Students'})`
+          : `บันทึกข้อมูล "${studentToSave.name}" ลงในแท็บ ${result.sheetTitle} บน Google Sheet จริงเรียบร้อยแล้ว! (ตำแหน่งเซลล์: ${result.updatedRange || 'Students'})`,
         type: 'success',
       });
       confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
@@ -864,17 +942,19 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
       loadSheetInspectionData();
     } catch (err: any) {
       console.error(err);
+      setHasSheetsAuth(hasSheetsWriteToken());
       setStatusMsg({
-        text: `บันทึกลงแท็บ Students ไม่สำเร็จ: ${err.message || 'โปรดตรวจสอบสิทธิ์ชีต'}`,
+        text: `บันทึกลงแท็บ Students ไม่สำเร็จ: ${err.message || 'โปรดตรวจสอบการอนุญาตสิทธิ์ Google Sheets และสิทธิ์ Editor ของไฟล์ชีต'}`,
         type: 'error',
+        showConnectSheetsCta: true,
       });
     } finally {
       setIsSyncing(false);
     }
   };
 
-  // 7. BATCH SYNC ALL PROFILES TO TAB "Students" (Admins only)
-  const handleBatchSyncStudents = async () => {
+  // 7. BATCH SYNC ALL PROFILES TO TAB "Students" (Admins only, with confirmation modal)
+  const handleBatchSyncStudents = () => {
     if (!isEffectiveAdmin) {
       setStatusMsg({
         text: 'ปฏิเสธการดำเนินการ: เฉพาะผู้ดูแลระบบ/คุณครูเท่านั้นที่สามารถบันทึกข้อมูลผู้เรียนทั้งหมดได้',
@@ -883,23 +963,39 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
       return;
     }
 
+    const studentProfilesCount = profiles.filter((p) => p.role !== 'admin' && !p.id.startsWith('admin_')).length || profiles.length;
+    setPendingSheetConfirm({ kind: 'batch_students', count: studentProfilesCount });
+  };
+
+  const executeBatchSyncStudents = async () => {
     setIsBatchSyncing(true);
     setStatusMsg({
-      text: `กำลังเตรียมบันทึกข้อมูลนักเรียนทั้งหมด (${profiles.length} คน) ลงแท็บ ${STUDENTS_SHEET_TITLE}...`,
+      text: `กำลังเชื่อมต่อ Google Sheets และบันทึกข้อมูลนักเรียนทั้งหมดลงแท็บ ${STUDENTS_SHEET_TITLE}...`,
       type: 'info',
     });
 
     try {
-      const activeEmail = currentUser?.email || profile.contactEmail || 'nusorn.not@anubalnara.ac.th';
+      const activeEmail = currentUser?.email || profile.contactEmail || '';
 
       const result = await saveMultipleProfilesToGoogleSheet(
         TARGET_SPREADSHEET_ID,
         profiles,
-        activeEmail
+        activeEmail,
+        { interactiveAuth: true }
       );
+      setHasSheetsAuth(hasSheetsWriteToken());
+
+      if (!result.directSheetWrite || result.count <= 0) {
+        setStatusMsg({
+          text: 'ยังไม่ได้เขียนข้อมูลลงแท็บ Students บน Google Sheet จริง กรุณากดอนุญาตสิทธิ์ Google Sheets แล้วลองใหม่',
+          type: 'warning',
+          showConnectSheetsCta: true,
+        });
+        return;
+      }
 
       setStatusMsg({
-        text: `บันทึกข้อมูลนักเรียนทั้งหมด ${result.count} คน ลงในแท็บ ${result.sheetTitle} สำเร็จเรียบร้อย!`,
+        text: `บันทึกข้อมูลนักเรียนทั้งหมด ${result.count} คน ลงในแท็บ ${result.sheetTitle} บน Google Sheet จริงสำเร็จเรียบร้อย!`,
         type: 'success',
       });
       confetti({ particleCount: 70, spread: 80, origin: { y: 0.5 } });
@@ -907,9 +1003,11 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
       loadSheetInspectionData();
     } catch (err: any) {
       console.error(err);
+      setHasSheetsAuth(hasSheetsWriteToken());
       setStatusMsg({
-        text: `เกิดข้อผิดพลาดในการบันทึกหมู่: ${err.message}`,
+        text: `บันทึกลงแท็บ Students ไม่สำเร็จ: ${err.message}`,
         type: 'error',
+        showConnectSheetsCta: true,
       });
     } finally {
       setIsBatchSyncing(false);
@@ -928,21 +1026,28 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
         'บันทึกการเข้าเรียนและศึกษาบทเรียน Coder Kids',
         'profileManage'
       );
-      if (result.success) {
+      setHasSheetsAuth(hasSheetsWriteToken());
+      if (result.directSheetWrite) {
         setStatusMsg({
-          text: `บันทึกประวัติการเข้าใช้งานลงในแท็บ Logs บน Google Sheet สำเร็จเรียบร้อย!`,
+          text: `บันทึกประวัติการเข้าใช้งานลงในแท็บ Logs บน Google Sheet จริงสำเร็จเรียบร้อย!`,
           type: 'success',
         });
         confetti({ particleCount: 35, spread: 50 });
         loadSheetInspectionData();
       } else {
         setStatusMsg({
-          text: `ยังไม่ได้ลงชื่อเข้าใช้ Google: การบันทึกประวัติเข้าสู่ระบบแท็บ Logs จำเป็นต้องเข้าสู่ระบบ Google`,
-          type: 'info',
+          text: result.message || `บันทึกประวัติไว้ในระบบแล้ว แต่ยังไม่ได้เขียนลงแท็บ Logs บน Google Sheet จริง (กรุณาเชื่อมต่อสิทธิ์ Google Sheets ก่อน)`,
+          type: 'warning',
+          showConnectSheetsCta: isEffectiveAdmin,
         });
       }
     } catch (e: any) {
-      setStatusMsg({ text: `บันทึกลงแท็บ Logs ไม่สำเร็จ: ${e.message}`, type: 'error' });
+      setHasSheetsAuth(hasSheetsWriteToken());
+      setStatusMsg({
+        text: `บันทึกลงแท็บ Logs ไม่สำเร็จ: ${e.message}`,
+        type: 'error',
+        showConnectSheetsCta: isEffectiveAdmin,
+      });
     } finally {
       setIsLoggingAccess(false);
     }
@@ -953,14 +1058,17 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
     setIsConnectingSheets(true);
     try {
       const res = await connectTeacherSheetsScope();
+      setHasSheetsAuth(hasSheetsWriteToken());
       if (res.success) {
         setStatusMsg({
-          text: 'เชื่อมต่อสิทธิ์เขียน Google Sheets สำเร็จเรียบร้อย! ระบบสามารถบันทึกและซิงก์ข้อมูลลงชีตได้ทันที',
+          text: 'เชื่อมต่อสิทธิ์เขียน Google Sheets สำเร็จเรียบร้อย! สามารถกด "บันทึกลง Students" เพื่อเขียนข้อมูลลงชีตจริงได้ทันที',
           type: 'success',
         });
         confetti({ particleCount: 50, spread: 60 });
+        loadSheetInspectionData();
       }
     } catch (err: any) {
+      setHasSheetsAuth(hasSheetsWriteToken());
       setStatusMsg({
         text: `เชื่อมต่อสิทธิ์ชีตไม่สำเร็จ: ${err.message}`,
         type: 'error',
@@ -970,23 +1078,30 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
     }
   };
 
-  // 8.2 BATCH SYNC ALL CACHED LOGS TO TAB "Logs"
-  const handleBatchSyncLogs = async () => {
+  // 8.2 BATCH SYNC ALL CACHED LOGS TO TAB "Logs" (with confirmation modal)
+  const handleBatchSyncLogs = () => {
+    setPendingSheetConfirm({ kind: 'batch_logs' });
+  };
+
+  const executeBatchSyncLogs = async () => {
     setIsSyncingAllLogs(true);
     try {
-      const res = await batchSyncLogsToGoogleSheet(TARGET_SPREADSHEET_ID);
+      const res = await batchSyncLogsToGoogleSheet(TARGET_SPREADSHEET_ID, { interactiveAuth: true });
+      setHasSheetsAuth(hasSheetsWriteToken());
       setStatusMsg({
         text: res.message,
-        type: res.count > 0 ? 'success' : 'info',
+        type: res.directSheetWrite ? 'success' : 'info',
       });
-      if (res.count > 0) {
+      if (res.directSheetWrite && res.count > 0) {
         confetti({ particleCount: 50, spread: 70 });
         loadSheetInspectionData();
       }
     } catch (err: any) {
+      setHasSheetsAuth(hasSheetsWriteToken());
       setStatusMsg({
         text: `ซิงก์ประวัติเข้าเรียนไม่สำเร็จ: ${err.message}`,
         type: 'error',
+        showConnectSheetsCta: true,
       });
     } finally {
       setIsSyncingAllLogs(false);
@@ -1077,7 +1192,13 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
     setStatusMsg({ text: 'กำลังบันทึกข้อมูลคุณครูใหม่ลงในแท็บ Teachers...', type: 'info' });
 
     try {
-      await addTeacherToGoogleSheet(TARGET_SPREADSHEET_ID, newTeacherName, newTeacherEmail);
+      const added = await addTeacherToGoogleSheet(
+        TARGET_SPREADSHEET_ID,
+        newTeacherName,
+        newTeacherEmail,
+        { interactiveAuth: true }
+      );
+      setHasSheetsAuth(hasSheetsWriteToken());
       const newRec: TeacherRecord = {
         name: newTeacherName.trim(),
         email: newTeacherEmail.trim(),
@@ -1088,14 +1209,17 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
       setNewTeacherName('');
       setNewTeacherEmail('');
       setStatusMsg({
-        text: `เพิ่มคุณครู "${newTeacherName}" ลงในแท็บ Teachers ของ Google Sheet เรียบร้อยแล้ว!`,
+        text: `เพิ่มคุณครู "${newTeacherName}" ลงในแท็บ Teachers ของ Google Sheet จริงเรียบร้อยแล้ว! (${added.updatedRange || 'Teachers'})`,
         type: 'success',
       });
       confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
+      loadSheetInspectionData();
     } catch (err: any) {
+      setHasSheetsAuth(hasSheetsWriteToken());
       setStatusMsg({
-        text: `ไม่สามารถบันทึกคุณครูได้: ${err.message || 'ต้องเข้าสู่ระบบด้วยบัญชีแอดมินก่อน'}`,
+        text: `ไม่สามารถบันทึกคุณครูลงชีตได้: ${err.message || 'ต้องเชื่อมต่อสิทธิ์ Google Sheets ด้วยบัญชีครู/แอดมินก่อน'}`,
         type: 'error',
+        showConnectSheetsCta: true,
       });
     } finally {
       setIsAddingTeacher(false);
@@ -1482,7 +1606,7 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
       {/* Status Feedback Banner */}
       {statusMsg && (
         <div
-          className={`p-4 rounded-2xl text-xs sm:text-sm font-medium border flex items-center justify-between shadow-sm transition-all ${
+          className={`p-4 rounded-2xl text-xs sm:text-sm font-medium border flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm transition-all ${
             statusMsg.type === 'success'
               ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
               : statusMsg.type === 'error'
@@ -1492,24 +1616,37 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
               : 'bg-indigo-50 border-indigo-300 text-indigo-900'
           }`}
         >
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-start sm:items-center gap-2.5">
             {statusMsg.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5 sm:mt-0" />
             ) : statusMsg.type === 'error' ? (
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5 sm:mt-0" />
             ) : statusMsg.type === 'warning' ? (
-              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
             ) : (
-              <RefreshCw className="w-4 h-4 text-indigo-600 animate-spin shrink-0" />
+              <RefreshCw className="w-4 h-4 text-indigo-600 animate-spin shrink-0 mt-0.5 sm:mt-0" />
             )}
             <span>{statusMsg.text}</span>
           </div>
-          <button
-            onClick={() => setStatusMsg(null)}
-            className="text-slate-400 hover:text-slate-700 p-1"
-          >
-            ✕
-          </button>
+          <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+            {statusMsg.showConnectSheetsCta && isEffectiveAdmin && (
+              <button
+                type="button"
+                onClick={handleConnectSheetsScope}
+                disabled={isConnectingSheets}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs transition-all disabled:opacity-50"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>{isConnectingSheets ? 'กำลังเชื่อมต่อ...' : 'เชื่อมต่อสิทธิ์ Google Sheets'}</span>
+              </button>
+            )}
+            <button
+              onClick={() => setStatusMsg(null)}
+              className="text-slate-400 hover:text-slate-700 p-1"
+            >
+              ✕
+            </button>
+          </div>
         </div>
       )}
 
@@ -1555,6 +1692,27 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
               {isEffectiveAdmin && (
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
+                    type="button"
+                    onClick={handleConnectSheetsScope}
+                    disabled={isConnectingSheets}
+                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all shadow-xs disabled:opacity-50 ${
+                      hasSheetsAuth
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                        : 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                    }`}
+                    title="สถานะสิทธิ์การเขียนข้อมูลลง Google Sheets (OAuth Spreadsheets Scope)"
+                  >
+                    <FileSpreadsheet className={`w-4 h-4 ${hasSheetsAuth ? 'text-emerald-600' : 'text-amber-600'}`} />
+                    <span>
+                      {isConnectingSheets
+                        ? 'กำลังเชื่อมต่อสิทธิ์...'
+                        : hasSheetsAuth
+                        ? 'สิทธิ์เขียน Sheets พร้อมใช้'
+                        : 'เชื่อมต่อสิทธิ์ Google Sheets'}
+                    </span>
+                  </button>
+
+                  <button
                     onClick={handleFetchStudentsFromSheet}
                     disabled={isFetchingFromSheet}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-xl text-xs font-bold transition-all shadow-xs disabled:opacity-50"
@@ -1571,7 +1729,7 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
                     title="บันทึกข้อมูลโปรไฟล์นักเรียนทั้งหมดลงแท็บ Students ใน Google Sheet"
                   >
                     <UploadCloud className="w-4 h-4" />
-                    <span>{isBatchSyncing ? 'กำลังบันทึกลงชีต...' : `บันทึกลงแท็บ Students (${profiles.length})`}</span>
+                    <span>{isBatchSyncing ? 'กำลังบันทึกลงชีต...' : `บันทึกลงแท็บ Students (${baseProfilesList.length})`}</span>
                   </button>
 
                   <button
@@ -2261,15 +2419,27 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
             </div>
 
             <button
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-all active:scale-95"
+              onClick={() => {
+                const cardEl = document.getElementById('digital-coder-pass-card-sheet');
+                printElementInIframe(cardEl, {
+                  title: `บัตรประจำตัวนักเรียนโค้ดเดอร์ - ${name || profile.name}`,
+                  orientation: 'portrait',
+                  marginMm: 12,
+                  preserveColors: true,
+                });
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-all active:scale-95 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>พิมพ์บัตร (Print)</span>
             </button>
           </div>
 
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white p-7 sm:p-8 shadow-2xl border-2 border-indigo-500/30">
+          <div
+            id="digital-coder-pass-card-sheet"
+            data-print-container="true"
+            className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white p-7 sm:p-8 shadow-2xl border-2 border-indigo-500/30"
+          >
             <div className="relative z-10 space-y-6">
               <div className="flex items-center justify-between pb-4 border-b border-white/10">
                 <div className="flex items-center gap-2.5">
@@ -2876,6 +3046,82 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------- MODAL: CONFIRM GOOGLE SHEETS WRITE ------------------- */}
+      {pendingSheetConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="bg-white rounded-3xl border border-slate-200 max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                <FileSpreadsheet className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">ยืนยันการเขียนข้อมูลลง Google Sheet</h3>
+                <p className="text-xs text-slate-500">
+                  {pendingSheetConfirm.kind === 'single_student'
+                    ? `แท็บ ${STUDENTS_SHEET_TITLE} · 1 รายการ (อัปเดตทับแถวเดิมหรือเพิ่มแถวใหม่)`
+                    : pendingSheetConfirm.kind === 'batch_students'
+                    ? `แท็บ ${STUDENTS_SHEET_TITLE} · ข้อมูลผู้เรียนทั้งหมด (${pendingSheetConfirm.count} คน)`
+                    : `แท็บ ${LOGS_SHEET_TITLE} · ประวัติการเข้าเรียน`}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1.5 text-slate-700">
+              {pendingSheetConfirm.kind === 'single_student' && (
+                <div>
+                  <span className="text-slate-500">ผู้เรียน:</span>{' '}
+                  <strong className="text-slate-900">
+                    {pendingSheetConfirm.student.name} ({pendingSheetConfirm.student.studentId || '-'})
+                  </strong>
+                </div>
+              )}
+              <div className="break-all">
+                <span className="text-slate-500">Google Sheet ID:</span>{' '}
+                <code className="font-mono text-[11px] font-bold text-emerald-800">{TARGET_SPREADSHEET_ID}</code>
+              </div>
+              <div className="pt-1 text-[11px] text-slate-600">
+                {hasSheetsAuth ? (
+                  <span className="text-emerald-700 font-semibold">
+                    ✓ เชื่อมต่อสิทธิ์เขียน Google Sheets พร้อมแล้ว ระบบจะเขียนข้อมูลลงชีตจริงทันที
+                  </span>
+                ) : (
+                  <span className="text-amber-700 font-semibold">
+                    • ยังไม่ได้รับสิทธิ์เขียน Google Sheets ในรอบนี้ — เมื่อกดยืนยัน ระบบจะเปิดหน้าต่าง Google เพื่อขออนุญาตสิทธิ์ Google Sheets แล้วบันทึกข้อมูลลงชีตทันที
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingSheetConfirm(null)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const action = pendingSheetConfirm;
+                  setPendingSheetConfirm(null);
+                  if (action.kind === 'single_student') {
+                    void executeSyncSingleToStudentsTab(action.student);
+                  } else if (action.kind === 'batch_students') {
+                    void executeBatchSyncStudents();
+                  } else if (action.kind === 'batch_logs') {
+                    void executeBatchSyncLogs();
+                  }
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm"
+              >
+                ยืนยันบันทึกลง Google Sheet
+              </button>
+            </div>
           </div>
         </div>
       )}

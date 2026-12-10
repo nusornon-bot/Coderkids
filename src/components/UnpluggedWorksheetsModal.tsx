@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   X,
   Printer,
@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   Info,
 } from 'lucide-react';
+import { printElementInIframe } from '../utils/printDocument.ts';
 
 interface UnpluggedWorksheetsModalProps {
   isOpen: boolean;
@@ -25,6 +26,7 @@ export const UnpluggedWorksheetsModal: React.FC<UnpluggedWorksheetsModalProps> =
   onCompleteWorksheet,
 }) => {
   const [selectedSheet, setSelectedSheet] = useState<'flowchart' | 'pixel' | 'maze' | 'pdpa' | 'logic' | 'sort' | 'cipher' | 'ct'>('flowchart');
+  const worksheetRef = useRef<HTMLDivElement | null>(null);
 
   if (!isOpen) return null;
 
@@ -32,7 +34,12 @@ export const UnpluggedWorksheetsModal: React.FC<UnpluggedWorksheetsModalProps> =
     if (onCompleteWorksheet) {
       onCompleteWorksheet(selectedSheet);
     }
-    window.print();
+    printElementInIframe(worksheetRef.current, {
+      title: `ใบกิจกรรมวิทยาการคำนวณ Unplugged (${selectedSheet})`,
+      orientation: 'portrait',
+      marginMm: 10,
+      preserveColors: true,
+    });
   };
 
   return (
@@ -176,7 +183,11 @@ export const UnpluggedWorksheetsModal: React.FC<UnpluggedWorksheetsModalProps> =
 
         {/* Worksheet Printable Canvas Area */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-8 bg-slate-100 dark:bg-slate-950/50">
-          <div className="mx-auto max-w-[210mm] min-h-[297mm] bg-white text-slate-900 p-8 sm:p-12 shadow-lg rounded-xl border border-slate-200 space-y-6 print:shadow-none print:border-none print:p-0">
+          <div
+            ref={worksheetRef}
+            data-print-container="true"
+            className="mx-auto max-w-[210mm] min-h-[297mm] bg-white text-slate-900 p-8 sm:p-12 shadow-lg rounded-xl border border-slate-200 space-y-6 print:shadow-none print:border-none print:p-0"
+          >
             
             {/* Sheet Universal Header */}
             <div className="border-b-2 border-slate-800 pb-4 space-y-2">

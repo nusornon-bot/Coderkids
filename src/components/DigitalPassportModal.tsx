@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   X,
   Printer,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { UserProfile } from '../types/index.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
+import { printElementInIframe } from '../utils/printDocument.ts';
 
 interface DigitalPassportModalProps {
   isOpen: boolean;
@@ -33,11 +34,18 @@ export const DigitalPassportModal: React.FC<DigitalPassportModalProps> = ({
   moduleProgress,
   points,
 }) => {
+  const passportRef = useRef<HTMLDivElement | null>(null);
+
   if (!isOpen) return null;
 
   const handlePrint = () => {
     soundEffects.playClick();
-    window.print();
+    printElementInIframe(passportRef.current, {
+      title: `พาสปอร์ตการเรียนรู้วิทยาการคำนวณ - ${profile.name}`,
+      orientation: 'portrait',
+      marginMm: 10,
+      preserveColors: true,
+    });
   };
 
   const completedCount = Object.values(moduleProgress).filter(Boolean).length;
@@ -79,7 +87,11 @@ export const DigitalPassportModal: React.FC<DigitalPassportModalProps> = ({
         </div>
 
         {/* ================= Printable Passport Canvas ================= */}
-        <div className="border-4 border-indigo-900 rounded-3xl p-6 sm:p-8 bg-gradient-to-br from-amber-50/40 via-white to-indigo-50/30 print:border-2 print:border-black print:p-6 print:rounded-none">
+        <div
+          ref={passportRef}
+          data-print-container="true"
+          className="border-4 border-indigo-900 rounded-3xl p-6 sm:p-8 bg-gradient-to-br from-amber-50/40 via-white to-indigo-50/30 print:border-2 print:border-black print:p-6 print:rounded-none"
+        >
           
           {/* Official Emblem & Header */}
           <div className="text-center space-y-2 pb-6 border-b-2 border-indigo-900/30">

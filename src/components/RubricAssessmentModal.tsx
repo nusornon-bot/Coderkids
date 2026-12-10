@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   Award,
   CheckCircle2,
@@ -22,6 +22,7 @@ import { UserProfile } from '../types/index.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
 import { fireConfetti } from './ConfettiCelebration.tsx';
 import { getThailandDateKey } from '../utils/antiCheatGuard.ts';
+import { printElementInIframe } from '../utils/printDocument.ts';
 
 interface RubricAssessmentModalProps {
   isOpen: boolean;
@@ -113,6 +114,7 @@ export const RubricAssessmentModal: React.FC<RubricAssessmentModalProps> = ({
     'ผมรู้สึกภูมิใจที่สามารถเขียนโปรแกรมสั่งบอร์ด Micro:bit แสดงผลอุณหภูมิได้ และในอนาคตอยากฝึกแก้อัลกอริทึมเขาวงกตให้รวดเร็วยิ่งขึ้นครับ'
   );
   const [isSaved, setIsSaved] = useState(false);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
 
   // Total Score out of 16
   const totalScore = useMemo(() => {
@@ -153,7 +155,16 @@ export const RubricAssessmentModal: React.FC<RubricAssessmentModalProps> = ({
 
   const handlePrint = () => {
     soundEffects.playClick();
-    window.print();
+    printElementInIframe(bodyRef.current, {
+      title:
+        activeTab === 'rubric'
+          ? `แบบประเมินตนเองตามเกณฑ์รูบริกส์ - ${profile.name}`
+          : `แฟ้มผลงานดิจิทัล Digital Portfolio - ${profile.name}`,
+      orientation: 'portrait',
+      marginMm: 10,
+      preserveColors: true,
+      replaceInputsWithText: true,
+    });
   };
 
   return (
@@ -232,7 +243,11 @@ export const RubricAssessmentModal: React.FC<RubricAssessmentModalProps> = ({
         </div>
 
         {/* Modal Body */}
-        <div className="p-5 sm:p-6 space-y-6 flex-1 min-h-0 overflow-y-auto overscroll-contain">
+        <div
+          ref={bodyRef}
+          data-print-container="true"
+          className="p-5 sm:p-6 space-y-6 flex-1 min-h-0 overflow-y-auto overscroll-contain"
+        >
           {activeTab === 'rubric' ? (
             <div className="space-y-6">
               {/* Scorecard Summary Pill */}

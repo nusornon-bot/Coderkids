@@ -25,6 +25,13 @@ import {
   savePorPor5Records,
 } from '../utils/porPor5SyncStore.ts';
 import { loadExamHistory } from '../utils/examHistoryStore.ts';
+import {
+  buildOfficialSignatureHtml,
+  escapePrintHtml,
+  formatThaiPrintDate,
+  formatThaiPrintDateTime,
+  printHtmlDocument,
+} from '../utils/printDocument.ts';
 
 interface TeacherAssessmentReportModalProps {
   isOpen: boolean;
@@ -277,7 +284,130 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
 
   const handlePrint = () => {
     soundEffects.play('click');
-    window.print();
+    const schoolName = currentProfile?.school || 'โรงเรียนอนุบาลนราธิวาส';
+    const teacherName = currentProfile?.name || '';
+    const dateThai = formatThaiPrintDate();
+    const dateTimeThai = formatThaiPrintDateTime();
+    const list = filteredStudents;
+    const listCount = list.length;
+    const listAvg =
+      listCount > 0
+        ? Math.round(list.reduce((sum, s) => sum + s.totalScore, 0) / listCount)
+        : 0;
+    const listPassed = list.filter((s) => s.status === 'ผ่านเกณฑ์').length;
+    const listPassRate = listCount > 0 ? Math.round((listPassed / listCount) * 100) : 0;
+    const listRubricAvg =
+      listCount > 0
+        ? (list.reduce((sum, s) => sum + s.rubricAvg, 0) / listCount).toFixed(2)
+        : '0.00';
+
+    const gradeScopeLabel =
+      selectedGradeFilter === 'all' ? 'ทุกระดับชั้น (ป.4–ป.6)' : `ระดับชั้น ${selectedGradeFilter}`;
+    const searchScopeLabel = searchTerm.trim() ? ` · ตัวกรอง "${searchTerm.trim()}"` : '';
+
+    const rowsHtml =
+      list.length === 0
+        ? `<tr><td colspan="12" class="text-center muted" style="padding:18px;">ไม่พบรายชื่อนักเรียนตามเงื่อนไขที่กรอง</td></tr>`
+        : list
+            .map((student, idx) => {
+              const completedCount = student.completedModules
+                ? [
+                    student.completedModules.safety,
+                    student.completedModules.thinking,
+                    student.completedModules.codingLab,
+                    student.completedModules.showcase,
+                  ].filter(Boolean).length
+                : 0;
+              const statusClass = student.status === 'ผ่านเกณฑ์' ? 'status-pass' : 'status-improve';
+              const fullName = `${student.name}${student.nickname ? ` (${student.nickname})` : ''}`;
+              return `
+                <tr>
+                  <td class="text-center">${idx + 1}</td>
+                  <td class="text-center font-mono font-bold">${escapePrintHtml(student.studentId)}</td>
+                  <td class="text-left">
+                    <div class="font-bold">${escapePrintHtml(fullName)}</div>
+                    <div class="muted">ผ่าน ${completedCount}/4 โมดูล · สะสม ${Number(student.points) || 0} XP · ${escapePrintHtml(student.sourceLabel)}</div>
+                  </td>
+                  <td class="text-center">${escapePrintHtml(student.fullGradeText)}</td>
+                  <td class="text-center">${student.pdpaScore}</td>
+                  <td class="text-center">${student.logicScore}</td>
+                  <td class="text-center">${student.codingScore}</td>
+                  <td class="text-center">${student.showcaseScore}</td>
+                  <td class="text-center font-bold">${student.totalScore}</td>
+                  <td class="text-center font-bold">${student.rubricAvg.toFixed(2)} / 4.00</td>
+                  <td class="text-center">${escapePrintHtml(student.gradeLevel)}</td>
+                  <td class="text-center ${statusClass}">${escapePrintHtml(student.status)}</td>
+                </tr>`;
+            })
+            .join('');
+
+    printHtmlDocument({
+      title: `รายงานผลสัมฤทธิ์ ปพ.5 วิชาวิทยาการคำนวณ (${gradeScopeLabel})`,
+      orientation: 'landscape',
+      marginMm: 10,
+      html: `
+        <div class="doc-header">
+          <div class="doc-school">กลุ่มสาระการเรียนรู้วิทยาศาสตร์และเทคโนโลยี · ${escapePrintHtml(schoolName)}</div>
+          <div class="doc-title">แบบบันทึกผลการพัฒนาคุณภาพผู้เรียน (ปพ.5) วิชา วิทยาการคำนวณ</div>
+          <div class="doc-subtitle">ตามมาตรฐานการเรียนรู้ ว 4.2 (สพฐ. &amp; สสวท.) · ขอบเขต: ${escapePrintHtml(gradeScopeLabel)}${escapePrintHtml(searchScopeLabel)} · วันที่พิมพ์ ${escapePrintHtml(dateThai)}</div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">จำนวนนักเรียนจริงที่ประเมิน</div>
+            <div class="stat-value">${listCount} คน</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">คะแนนเฉลี่ยรวม (เต็ม 100)</div>
+            <div class="stat-value">${listAvg} / 100</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">อัตราการผ่านเกณฑ์</div>
+            <div class="stat-value">${listPassRate}% (${listPassed}/${listCount})</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">ค่าเฉลี่ยตัวชี้วัด ว 4.2</div>
+            <div class="stat-value">${listRubricAvg} / 4.00</div>
+          </div>
+        </div>
+
+        <table class="report-table">
+          <thead>
+            <tr>
+              <th style="width:4%;">ที่</th>
+              <th style="width:8%;">รหัสนักเรียน</th>
+              <th class="text-left" style="width:23%;">ชื่อ - นามสกุล (ผู้เรียนจริง)</th>
+              <th style="width:7%;">ชั้น</th>
+              <th style="width:7%;">PDPA<br/>(25)</th>
+              <th style="width:8%;">คิดเชิงคำนวณ<br/>(25)</th>
+              <th style="width:8%;">Coding Lab<br/>(30)</th>
+              <th style="width:7%;">Showcase<br/>(20)</th>
+              <th style="width:6%;">รวม<br/>(100)</th>
+              <th style="width:8%;">รูบริก ว 4.2</th>
+              <th style="width:8%;">ระดับผลการเรียน</th>
+              <th style="width:6%;">ผลประเมิน</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+          </tbody>
+        </table>
+
+        <div class="legend-box">
+          <strong>สรุปค่าเฉลี่ยสมรรถนะรายด้าน (จากนักเรียนที่แสดงผล):</strong>
+          PDPA ${avgPdpaPct}% · การคิดเชิงคำนวณ ${avgLogicPct}% · Coding Lab ${avgCodingPct}% · Showcase ${avgShowcasePct}%
+          &nbsp;|&nbsp;
+          <strong>การกระจายระดับผลการเรียน:</strong> ดีเยี่ยม (4): ${countGrade4} คน (${pctGrade4}%) · ดีมาก (3.5): ${countGrade35} คน (${pctGrade35}%) · ต่ำกว่า 75 คะแนน: ${countGrade2to3} คน (${pctGrade2to3}%)
+        </div>
+
+        ${buildOfficialSignatureHtml({ teacherName, schoolName })}
+
+        <div class="doc-footer">
+          <span>รายงานผลสัมฤทธิ์ ปพ.5 · ซิงก์ข้อมูลร่วมกับศูนย์คุณครู ว 4.2, Cloud Firestore และ Google Sheets</span>
+          <span>พิมพ์เมื่อ ${escapePrintHtml(dateTimeThai)}</span>
+        </div>
+      `,
+    });
   };
 
   return (

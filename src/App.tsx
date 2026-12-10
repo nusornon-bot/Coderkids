@@ -799,42 +799,39 @@ export default function App() {
         ...profiles.filter((p) => p.id !== profile.id),
       ];
       const res = await syncAllToGoogleSheet(TARGET_SPREADSHEET_ID, profilesToSync);
-      const timeStr = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
-      setLastSyncTime(timeStr);
-      localStorage.setItem('coderkids_last_sync_time', timeStr);
-      
       if (res.directSheetWrite) {
+        const timeStr = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+        setLastSyncTime(timeStr);
+        localStorage.setItem('coderkids_last_sync_time', timeStr);
         soundEffects.play('victory');
         fireConfetti('fireworks');
         setCelebrationEvent({
           id: `sync_success_${Date.now()}`,
           type: 'custom',
-          title: '📊 ซิงค์ข้อมูลลง Google Sheets เรียบร้อย!',
+          title: '📊 ซิงก์ข้อมูลลง Google Sheets จริงเรียบร้อย!',
           subtitle: res.message || `บันทึกนักเรียน ${res.studentsCount} คน และประวัติการเรียนรู้ ${res.logsCount} รายการลง Google Sheet สำเร็จ`,
           pointsAwarded: 5,
           badgeEmoji: '☁️',
         });
       } else {
-        soundEffects.play('badge');
         setCelebrationEvent({
-          id: `sync_local_${Date.now()}`,
+          id: `sync_warning_${Date.now()}`,
           type: 'custom',
-          title: '💾 บันทึกข้อมูลในระบบเรียบร้อยแล้ว!',
-          subtitle: res.message || `สำรองข้อมูลนักเรียน ${res.studentsCount} คน ปลอดภัยในระบบเรียบร้อยแล้ว`,
-          pointsAwarded: 5,
-          badgeEmoji: '🛡️',
+          title: '⚠️ ยังไม่ได้บันทึกลง Google Sheet',
+          subtitle: res.message || 'กรุณาอนุญาตสิทธิ์ Google Sheets และตรวจสอบว่าบัญชีมีสิทธิ์แก้ไข (Editor) ในไฟล์ Google Sheet',
+          pointsAwarded: 0,
+          badgeEmoji: '⚠️',
         });
       }
     } catch (err: any) {
       console.warn('Google Sheets sync warning:', err);
-      soundEffects.play('badge');
       setCelebrationEvent({
-        id: `sync_safe_${Date.now()}`,
+        id: `sync_error_${Date.now()}`,
         type: 'custom',
-        title: '💾 บันทึกข้อมูลในระบบเรียบร้อยแล้ว',
-        subtitle: 'ข้อมูลและประวัติการเรียนรู้ของคุณได้รับการบันทึกไว้อย่างปลอดภัยในระบบ',
-        pointsAwarded: 2,
-        badgeEmoji: '💾',
+        title: '⚠️ ซิงก์ข้อมูลลง Google Sheet ไม่สำเร็จ',
+        subtitle: err?.message || 'กรุณาตรวจสอบการลงชื่อเข้าใช้ Google และสิทธิ์แก้ไข (Editor) ของไฟล์ชีตแล้วลองใหม่',
+        pointsAwarded: 0,
+        badgeEmoji: '⚠️',
       });
     } finally {
       setIsSyncing(false);
@@ -971,7 +968,12 @@ export default function App() {
       return;
     }
 
-    setProfile(updated);
+    // If a teacher/admin updates a different student's record, update it in profiles without kicking the teacher out of Admin mode
+    const isEditingOtherStudentAsAdmin =
+      isTeacher && profile.role === 'admin' && updated.id !== profile.id && updated.role === 'student';
+    if (!isEditingOtherStudentAsAdmin) {
+      setProfile(updated);
+    }
     setProfiles((prev) => {
       const exists = prev.some((p) => p.id === updated.id);
       if (exists) {

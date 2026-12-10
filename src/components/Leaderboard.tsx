@@ -31,6 +31,12 @@ import confetti from 'canvas-confetti';
 import { StudentSkillRadarModal, computeStudentSkills } from './StudentSkillRadarModal.tsx';
 import { soundEffects } from '../utils/soundEffects.ts';
 import {
+  buildOfficialSignatureHtml,
+  escapePrintHtml,
+  formatThaiPrintDate,
+  printHtmlDocument,
+} from '../utils/printDocument.ts';
+import {
   getVirtualClassroomFromFirestore,
   isCloudFirestoreReadyForUser,
   listPublicLeaderboardFromFirestore,
@@ -344,7 +350,66 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
 
   const handlePrint = () => {
     soundEffects.play('click');
-    window.print();
+    const rowsHtml = filteredList
+      .map(
+        (entry, idx) => `
+        <tr>
+          <td class="c mono"><strong>#${entry.rank || idx + 1}</strong></td>
+          <td class="c mono">${escapePrintHtml(entry.studentId || '-')}</td>
+          <td><strong>${escapePrintHtml(entry.studentName)}</strong>${entry.nickname ? ` (${escapePrintHtml(entry.nickname)})` : ''}</td>
+          <td class="c">${escapePrintHtml(entry.grade || '-')}</td>
+          <td>${escapePrintHtml(entry.school || displaySchool)}</td>
+          <td class="c mono"><strong>${entry.points.toLocaleString()}</strong></td>
+          <td class="c mono">${entry.streakDays || 0} วัน</td>
+          <td class="c mono">${entry.completedModules || 0}/4</td>
+        </tr>`
+      )
+      .join('');
+
+    printHtmlDocument({
+      title: `ทำเนียบจัดอันดับผู้เรียนวิทยาการคำนวณ - ${displaySchool}`,
+      orientation: 'portrait',
+      marginMm: 10,
+      html: `
+        <div class="doc-header">
+          <h1>รายงานทำเนียบจัดอันดับผู้เรียนวิทยาการคำนวณ (Leaderboard)</h1>
+          <div class="doc-sub">${escapePrintHtml(displaySchool)} · ${escapePrintHtml(displayGrade)} · วันที่พิมพ์ ${escapePrintHtml(formatThaiPrintDate())}</div>
+          <div class="doc-meta">ตัวกรองระดับชั้น: ${escapePrintHtml(selectedGrade === 'all' ? 'ทุกระดับชั้น' : selectedGrade)} · ช่วงเวลา: ${escapePrintHtml(filterPeriod === 'all' ? 'ทั้งหมด' : filterPeriod === 'weekly' ? 'รายสัปดาห์' : 'ระดับโรงเรียน')} · จำนวนผู้เรียน ${totalStudents} คน</div>
+        </div>
+        <div class="summary-grid" style="grid-template-columns: repeat(3, 1fr);">
+          <div class="summary-card">
+            <div class="label">จำนวนผู้เรียนในทำเนียบ</div>
+            <div class="value">${totalStudents} คน</div>
+          </div>
+          <div class="summary-card">
+            <div class="label">คะแนนสะสมสูงสุด</div>
+            <div class="value">${topScore.toLocaleString()} XP</div>
+          </div>
+          <div class="summary-card">
+            <div class="label">คะแนนเฉลี่ยกลุ่ม</div>
+            <div class="value">${averagePoints.toLocaleString()} XP</div>
+          </div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th class="c" style="width:48px">อันดับ</th>
+              <th class="c" style="width:74px">รหัส</th>
+              <th>ชื่อ - นามสกุล</th>
+              <th class="c" style="width:58px">ชั้น</th>
+              <th>สถานศึกษา</th>
+              <th class="c" style="width:70px">แต้ม XP</th>
+              <th class="c" style="width:58px">Streak</th>
+              <th class="c" style="width:56px">โมดูล</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml || '<tr><td colspan="8" class="c">ไม่พบข้อมูลผู้เรียนตามเงื่อนไขที่เลือก</td></tr>'}
+          </tbody>
+        </table>
+        ${buildOfficialSignatureHtml({ schoolName: displaySchool })}
+      `,
+    });
   };
 
   const displaySchool = profile.school || 'โรงเรียนอนุบาลนราธิวาส';

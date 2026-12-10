@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   FileText,
   Printer,
@@ -15,6 +15,7 @@ import {
   Users,
 } from 'lucide-react';
 import { soundEffects } from '../utils/soundEffects.ts';
+import { printElementInIframe } from '../utils/printDocument.ts';
 
 interface ParentTeacherKitModalProps {
   isOpen: boolean;
@@ -27,12 +28,21 @@ export const ParentTeacherKitModal: React.FC<ParentTeacherKitModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'worksheet' | 'parentGuide'>('worksheet');
   const [selectedWorksheetTopic, setSelectedWorksheetTopic] = useState<'flowchart' | 'pdpa' | 'microbit'>('flowchart');
+  const printableBodyRef = useRef<HTMLDivElement | null>(null);
 
   if (!isOpen) return null;
 
   const handlePrint = () => {
     soundEffects.playClick();
-    window.print();
+    printElementInIframe(printableBodyRef.current, {
+      title:
+        activeTab === 'worksheet'
+          ? `ใบงานวิทยาการคำนวณ Unplugged (${selectedWorksheetTopic})`
+          : 'คู่มือผู้ปกครองยุค AI (Family Guide)',
+      orientation: 'portrait',
+      marginMm: 10,
+      preserveColors: false,
+    });
   };
 
   return (
@@ -108,11 +118,15 @@ export const ParentTeacherKitModal: React.FC<ParentTeacherKitModalProps> = ({
         </div>
 
         {/* Body Content */}
-        <div className="p-5 sm:p-6 space-y-6 flex-1 min-h-0 overflow-y-auto overscroll-contain">
+        <div
+          ref={printableBodyRef}
+          data-print-container="true"
+          className="p-5 sm:p-6 space-y-6 flex-1 min-h-0 overflow-y-auto overscroll-contain"
+        >
           {activeTab === 'worksheet' ? (
             <div className="space-y-6">
               {/* Topic Select */}
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 print:hidden">
                 <span className="text-xs font-bold text-slate-500 dark:text-slate-400">เลือกหัวข้อใบงาน:</span>
                 <button
                   onClick={() => setSelectedWorksheetTopic('flowchart')}

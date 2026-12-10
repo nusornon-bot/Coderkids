@@ -768,7 +768,7 @@ app.post('/api/logs/record', async (req, res) => {
             item.email,
           ];
           const sRes = await fetch(
-            `https://sheets.googleapis.com/v4/spreadsheets/${TARGET_SPREADSHEET_ID}/values/Logs!A:J:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+            `https://sheets.googleapis.com/v4/spreadsheets/${TARGET_SPREADSHEET_ID}/values/Logs!A1:J1:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
             {
               method: 'POST',
               headers: {
@@ -776,13 +776,20 @@ app.post('/api/logs/record', async (req, res) => {
                 'Content-Type': 'application/json',
               },
               body: JSON.stringify({
-                range: 'Logs!A:J',
+                range: 'Logs!A1:J1',
                 majorDimension: 'ROWS',
                 values: [rowValues],
               }),
             }
           );
-          if (sRes.ok) directSheetWrite = true;
+          if (sRes.status === 401) {
+            bridgeSheetsAccessToken = '';
+          } else if (sRes.ok) {
+            const sJson: any = await sRes.json().catch(() => ({}));
+            if (sJson?.updates?.updatedRange || (Number(sJson?.updates?.updatedCells) || 0) > 0) {
+              directSheetWrite = true;
+            }
+          }
         } catch {}
       }
       if (!directSheetWrite && bridgeGasWebAppUrl && bridgeGasWebAppUrl.startsWith('https://script.google.com/')) {
@@ -805,7 +812,13 @@ app.post('/api/logs/record', async (req, res) => {
               activeModule: item.activeModule,
             }),
           });
-          if (gRes.ok) directSheetWrite = true;
+          const gType = (gRes.headers.get('content-type') || '').toLowerCase();
+          if (gRes.ok && !gType.includes('text/html')) {
+            const gText = await gRes.text().catch(() => '');
+            if (!gText.trimStart().startsWith('<')) {
+              directSheetWrite = true;
+            }
+          }
         } catch {}
       }
     }
@@ -919,6 +932,7 @@ app.post('/api/students/register', async (req, res) => {
       console.log(`[Student Registered] ${studentRecord.name} (${studentRecord.studentId})`);
 
       // Relay to Google Sheet TAB "Students" if teacher token or GAS URL is available
+      let updatedRange = '';
       if (bridgeSheetsAccessToken) {
         try {
           const pts = studentRecord.points;
@@ -940,22 +954,74 @@ app.post('/api/students/register', async (req, res) => {
             'เริ่มต้นการเรียนรู้',
             studentRecord.email || `${studentRecord.studentId}@anubalnara.ac.th`,
           ];
-          const sRes = await fetch(
-            `https://sheets.googleapis.com/v4/spreadsheets/${TARGET_SPREADSHEET_ID}/values/Students!A:M:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
-            {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${bridgeSheetsAccessToken}`,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({
-                range: 'Students!A:M',
-                majorDimension: 'ROWS',
-                values: [rowValues],
-              }),
-            }
+
+          // Check existing rows first to upsert instead of creating duplicates
+          let existingRowNumber = -1;
+          const readRes = await fetch(
+            `https://sheets.googleapis.com/v4/spreadsheets/${TARGET_SPREADSHEET_ID}/values/Students!A:M`,
+            { headers: { Authorization: `Bearer ${bridgeSheetsAccessToken}` } }
           );
-          if (sRes.ok) directSheetWrite = true;
+          if (readRes.status === 401) {
+            bridgeSheetsAccessToken = '';
+          } else if (readRes.ok) {
+            const readJson: any = await readRes.json().catch(() => ({}));
+            const rows: string[][] = Array.isArray(readJson.values) ? readJson.values : [];
+            const targetId = (studentRecord.studentId || '').trim().toLowerCase();
+            const targetName = studentRecord.name.trim().toLowerCase();
+            for (let i = 1; i < rows.length; i++) {
+              const rId = (rows[i]?.[0] || '').trim().toLowerCase();
+              const rName = (rows[i]?.[2] || '').replace(/\([^)]+\)/g, '').trim().toLowerCase();
+              if ((targetId && rId === targetId) || (targetName && rName === targetName)) {
+                existingRowNumber = i + 1;
+                break;
+              }
+            }
+          }
+
+          if (bridgeSheetsAccessToken) {
+            const sRes = existingRowNumber > 1
+              ? await fetch(
+                  `https://sheets.googleapis.com/v4/spreadsheets/${TARGET_SPREADSHEET_ID}/values/Students!A${existingRowNumber}:M${existingRowNumber}?valueInputOption=USER_ENTERED`,
+                  {
+                    method: 'PUT',
+                    headers: {
+                      Authorization: `Bearer ${bridgeSheetsAccessToken}`,
+                      'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                      range: `Students!A${existingRowNumber}:M${existingRowNumber}`,
+                      majorDimension: 'ROWS',
+                      values: [rowValues],
+                    }),
+                  }
+                )
+              : await fetch(
+                  `https://sheets.googleapis.com/v4/spreadsheets/${TARGET_SPREADSHEET_ID}/values/Students!A1:M1:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+                  {
+                    method: 'POST',
+                    headers: {
+                      Authorization: `Bearer ${bridgeSheetsAccessToken}`,
+                      'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                      range: 'Students!A1:M1',
+                      majorDimension: 'ROWS',
+                      values: [rowValues],
+                    }),
+                  }
+                );
+            if (sRes.status === 401) {
+              bridgeSheetsAccessToken = '';
+            } else if (sRes.ok) {
+              const sJson: any = await sRes.json().catch(() => ({}));
+              const confirmedRange = sJson?.updatedRange || sJson?.updates?.updatedRange || '';
+              const confirmedCells = Number(sJson?.updatedCells ?? sJson?.updates?.updatedCells) || 0;
+              if (confirmedRange || confirmedCells > 0) {
+                directSheetWrite = true;
+                updatedRange = confirmedRange;
+              }
+            }
+          }
         } catch {}
       }
       if (!directSheetWrite && bridgeGasWebAppUrl && bridgeGasWebAppUrl.startsWith('https://script.google.com/')) {
@@ -973,9 +1039,22 @@ app.post('/api/students/register', async (req, res) => {
               userEmail: studentRecord.email || `${studentRecord.studentId}@anubalnara.ac.th`,
             }),
           });
-          if (gRes.ok) directSheetWrite = true;
+          const gType = (gRes.headers.get('content-type') || '').toLowerCase();
+          if (gRes.ok && !gType.includes('text/html')) {
+            const gText = await gRes.text().catch(() => '');
+            if (!gText.trimStart().startsWith('<')) {
+              directSheetWrite = true;
+            }
+          }
         } catch {}
       }
+      schedulePersistServerState(classroomAccessLogs, registeredStudentsList, porPor5ServerRecords);
+      return res.json({
+        success: true,
+        totalStudents: registeredStudentsList.length,
+        directSheetWrite,
+        updatedRange,
+      });
     }
     schedulePersistServerState(classroomAccessLogs, registeredStudentsList, porPor5ServerRecords);
     return res.json({ success: true, totalStudents: registeredStudentsList.length, directSheetWrite });

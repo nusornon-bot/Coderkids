@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Award, CheckCircle2, Printer, X, Sparkles, Trophy } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { printElementInIframe } from '../../utils/printDocument.ts';
 
 export type CertificateTrackId = 'core' | 'microbit' | 'master' | 'bebras' | 'coderKids2570';
 
@@ -142,7 +143,12 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
   });
 
   const handlePrint = () => {
-    window.print();
+    printElementInIframe(certRef.current, {
+      title: `${currentTrack.titleTh} - ${displayName}`,
+      orientation: 'landscape',
+      marginMm: 8,
+      preserveColors: true,
+    });
   };
 
   const handleTriggerConfetti = () => {

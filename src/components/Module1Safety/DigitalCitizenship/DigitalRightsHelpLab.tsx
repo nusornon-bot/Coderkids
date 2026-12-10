@@ -15,6 +15,7 @@ import {
   type HelpSeekingCardData,
 } from '../../../utils/digitalCitizenshipLogic.ts';
 import { soundEffects } from '../../../utils/soundEffects.ts';
+import { escapePrintHtml, formatThaiPrintDate, printHtmlDocument } from '../../../utils/printDocument.ts';
 
 interface DigitalRightsHelpLabProps {
   isCompleted: boolean;
@@ -114,9 +115,61 @@ export const DigitalRightsHelpLab: React.FC<DigitalRightsHelpLabProps> = ({
   };
 
   const handlePrintCard = () => {
-    if (typeof window !== 'undefined' && typeof window.print === 'function') {
-      window.print();
-    }
+    soundEffects.play('click');
+    const hotlinesHtml = EMERGENCY_HOTLINES.map(
+      (h) => `
+      <tr>
+        <td class="c mono"><strong>${escapePrintHtml(h.number)}</strong></td>
+        <td><strong>${escapePrintHtml(h.name)}</strong></td>
+        <td>${escapePrintHtml(h.detail)}</td>
+      </tr>`
+    ).join('');
+
+    printHtmlDocument({
+      title: 'การ์ดขอความช่วยเหลือฉุกเฉินทางดิจิทัล',
+      orientation: 'portrait',
+      marginMm: 12,
+      html: `
+        <div class="doc-header">
+          <h1>การ์ดขอความช่วยเหลือฉุกเฉินเมื่อพบภัยออนไลน์</h1>
+          <div class="doc-sub">บทเรียนพลเมืองดิจิทัลและ พ.ร.บ. คอมพิวเตอร์ฯ · พิมพ์เมื่อ ${escapePrintHtml(formatThaiPrintDate())}</div>
+          <div class="doc-meta">เก็บไว้ในกระเป๋านักเรียนหรือติดไว้ใกล้โต๊ะคอมพิวเตอร์ที่บ้าน</div>
+        </div>
+        <div class="summary-grid" style="grid-template-columns: repeat(2, 1fr);">
+          <div class="summary-card">
+            <div class="label">ผู้ใหญ่ที่ไว้ใจคนที่ 1 (ที่บ้าน)</div>
+            <div class="value" style="font-size:15px;">${escapePrintHtml(card.trustedAdult1Name || '........................................')}</div>
+            <div class="doc-meta">${escapePrintHtml(card.trustedAdult1Role || 'ผู้ปกครอง')}</div>
+          </div>
+          <div class="summary-card">
+            <div class="label">ผู้ใหญ่ที่ไว้ใจคนที่ 2 (ที่โรงเรียน)</div>
+            <div class="value" style="font-size:15px;">${escapePrintHtml(card.trustedAdult2Name || '........................................')}</div>
+            <div class="doc-meta">ครูประจำชั้น / ครูแนะแนว</div>
+          </div>
+        </div>
+        <div class="callout-box">
+          <strong>รหัสลับครอบครัว (ใช้ยืนยันตัวตนเมื่อมีคนแอบอ้าง):</strong>
+          ${escapePrintHtml(card.familySecretWord || '................................................')}
+        </div>
+        <div class="section-title">3 ขั้นตอนเก็บหลักฐานเมื่อเจอภัยออนไลน์</div>
+        <div class="card">
+          <div>1. แคปหน้าจอข้อความ ภาพ และเวลาที่เกิดเหตุ (อย่าเพิ่งลบแชท)</div>
+          <div>2. บันทึกชื่อบัญชี (Username) และลิงก์โปรไฟล์ของผู้ก่อเหตุ</div>
+          <div>3. กดบล็อก-รายงานบัญชี และรีบเล่าให้ผู้ใหญ่ที่ไว้ใจฟังทันที</div>
+        </div>
+        <div class="section-title">สายด่วนช่วยเหลือภัยออนไลน์ในประเทศไทย</div>
+        <table>
+          <thead>
+            <tr>
+              <th class="c" style="width:72px">เบอร์โทร</th>
+              <th style="width:210px">หน่วยงาน</th>
+              <th>รายละเอียดการช่วยเหลือ</th>
+            </tr>
+          </thead>
+          <tbody>${hotlinesHtml}</tbody>
+        </table>
+      `,
+    });
   };
 
   const handleClaimCompletion = () => {

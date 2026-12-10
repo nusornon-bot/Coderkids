@@ -22,6 +22,7 @@ import {
   Share2,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { printElementInIframe } from '../../utils/printDocument.ts';
 
 interface PDPAPrivacyGeneratorProps {
   currentProfile?: UserProfile;
@@ -198,8 +199,13 @@ export const PDPAPrivacyGenerator: React.FC<PDPAPrivacyGeneratorProps> = ({
       }
     } catch (err) {
       console.error('PDF export error:', err);
-      // Fallback: Trigger print dialog
-      window.print();
+      // Fallback: Trigger clean A4 print dialog
+      printElementInIframe(printDocumentRef.current, {
+        title: `หนังสือยินยอม PDPA - ${projectTitle}`,
+        orientation: 'portrait',
+        marginMm: 10,
+        preserveColors: true,
+      });
     } finally {
       setIsExportingPdf(false);
     }
@@ -207,7 +213,12 @@ export const PDPAPrivacyGenerator: React.FC<PDPAPrivacyGeneratorProps> = ({
 
   // Browser Print handler
   const handlePrint = () => {
-    window.print();
+    printElementInIframe(printDocumentRef.current, {
+      title: `หนังสือยินยอม PDPA - ${projectTitle}`,
+      orientation: 'portrait',
+      marginMm: 10,
+      preserveColors: true,
+    });
     if (addPoints) {
       addPoints(20, 'พิมพ์เอกสารยินยอม PDPA สำหรับใช้งานจริง', 'safety', {
         uniqueKey: 'pdpa_consent_print',

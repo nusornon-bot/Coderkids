@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Check,
@@ -27,6 +27,7 @@ import {
   formatParentSummaryForLine,
 } from '../utils/parentSummaryDigest.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
+import { printElementInIframe } from '../utils/printDocument.ts';
 
 interface ParentSummaryModalProps {
   isOpen: boolean;
@@ -47,6 +48,7 @@ export const ParentSummaryModal: React.FC<ParentSummaryModalProps> = ({
 }) => {
   const [copiedLine, setCopiedLine] = useState(false);
   const [examHistory, setExamHistory] = useState<LocalExamAttemptRecord[]>(() => loadExamHistory());
+  const summaryRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -89,6 +91,8 @@ export const ParentSummaryModal: React.FC<ParentSummaryModalProps> = ({
       onClick={onClose}
     >
       <div
+        ref={summaryRef}
+        data-print-container="true"
         className="w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-7 space-y-6 print:border-none print:shadow-none print:max-h-none"
         onClick={(e) => e.stopPropagation()}
       >
@@ -121,7 +125,12 @@ export const ParentSummaryModal: React.FC<ParentSummaryModalProps> = ({
               type="button"
               onClick={() => {
                 soundEffects.play('click');
-                window.print();
+                printElementInIframe(summaryRef.current, {
+                  title: `สรุปพัฒนาการผู้ปกครอง - ${digest.studentName}`,
+                  orientation: 'portrait',
+                  marginMm: 10,
+                  preserveColors: false,
+                });
               }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer whitespace-nowrap"
             >

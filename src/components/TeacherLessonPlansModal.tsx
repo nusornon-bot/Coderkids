@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   X,
   Printer,
@@ -14,6 +14,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { soundEffects } from '../utils/soundEffects.ts';
+import { printElementInIframe } from '../utils/printDocument.ts';
 
 interface LessonPlanItem {
   id: number;
@@ -237,6 +238,7 @@ export const TeacherLessonPlansModal: React.FC<{
 }> = ({ isOpen, onClose }) => {
   const [selectedPlanId, setSelectedPlanId] = useState<number>(1);
   const [slideMode, setSlideMode] = useState<boolean>(false);
+  const planSheetRef = useRef<HTMLDivElement | null>(null);
 
   if (!isOpen) return null;
 
@@ -244,12 +246,21 @@ export const TeacherLessonPlansModal: React.FC<{
 
   const handlePrint = () => {
     soundEffects.playClick();
-    window.print();
+    printElementInIframe(planSheetRef.current, {
+      title: `แผนการจัดการเรียนรู้ ${currentPlan.unit} - ${currentPlan.title}`,
+      orientation: 'portrait',
+      marginMm: 10,
+      preserveColors: false,
+    });
   };
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto print:p-0 print:bg-white print:static">
-      <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-5xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-6 max-h-[95vh] overflow-y-auto print:max-w-none print:shadow-none print:border-none print:p-0 print:max-h-none print:text-black">
+      <div
+        ref={planSheetRef}
+        data-print-container="true"
+        className="bg-white dark:bg-slate-900 rounded-3xl max-w-5xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-6 max-h-[95vh] overflow-y-auto print:max-w-none print:shadow-none print:border-none print:p-0 print:max-h-none print:text-black"
+      >
         
         {/* Modal Top Bar */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 print:hidden">

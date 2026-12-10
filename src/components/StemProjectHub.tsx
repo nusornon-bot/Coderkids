@@ -25,6 +25,12 @@ import {
 } from 'lucide-react';
 import { soundEffects } from '../utils/soundEffects.ts';
 import { fireConfetti } from './ConfettiCelebration.tsx';
+import {
+  buildOfficialSignatureHtml,
+  escapePrintHtml,
+  formatThaiPrintDate,
+  printHtmlDocument,
+} from '../utils/printDocument.ts';
 
 export interface StemProject {
   id: string;
@@ -695,7 +701,57 @@ export const StemProjectHub: React.FC<StemProjectHubProps> = ({
 
   const handlePrintCanvas = () => {
     soundEffects.playClick();
-    window.print();
+    printHtmlDocument({
+      title: `แผนงานโครงงาน STEM Canvas - ${selectedProject.title}`,
+      orientation: 'portrait',
+      marginMm: 12,
+      html: `
+        <div class="doc-header">
+          <h1>แผนงานโครงงานนวัตกรรม STEM &amp; วิทยาการคำนวณ (Project Canvas A4)</h1>
+          <div class="doc-sub">${escapePrintHtml(selectedProject.title)} (${escapePrintHtml(selectedProject.grade)} · ${escapePrintHtml(selectedProject.category)})</div>
+          <div class="doc-meta">มาตรฐาน ว 4.2 สพฐ. &amp; สสวท. · วันที่พิมพ์ ${escapePrintHtml(formatThaiPrintDate())}</div>
+        </div>
+        <div class="callout-box">
+          <strong>ผู้จัดทำโครงงาน:</strong> ........................................................................
+          &nbsp;&nbsp; <strong>ชั้น:</strong> ป......./....... &nbsp;&nbsp; <strong>กลุ่มที่:</strong> .........
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th style="width:220px">องค์ประกอบโครงงาน (Design Thinking)</th>
+              <th>รายละเอียดการวางแผนโครงงาน</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. ปัญหาและที่มา (Problem Statement)</strong></td>
+              <td>${escapePrintHtml(canvasProblem || selectedProject.subtitle)}</td>
+            </tr>
+            <tr>
+              <td><strong>2. กลุ่มเป้าหมายผู้ใช้งาน (Target Users)</strong></td>
+              <td>${escapePrintHtml(canvasTargetUser || `นักเรียนและคุณครู (${selectedProject.grade})`)}</td>
+            </tr>
+            <tr>
+              <td><strong>3. อุปกรณ์และเทคโนโลยี (Hardware &amp; Software)</strong></td>
+              <td>${escapePrintHtml(canvasHardware || selectedProject.hardware.join(', '))} · ซอฟต์แวร์: ${escapePrintHtml(selectedProject.software.join(', '))}</td>
+            </tr>
+            <tr>
+              <td><strong>4. แนวคิดและอัลกอริทึม (Algorithm Design)</strong></td>
+              <td>${escapePrintHtml(canvasAlgorithm || selectedProject.steps.map((s) => s.title).join(' -> '))}</td>
+            </tr>
+            <tr>
+              <td><strong>5. การทดสอบและปรับปรุง (Testing &amp; Debugging)</strong></td>
+              <td>${escapePrintHtml(canvasTesting || 'ทดลองในสภาพแวดล้อมจริงและตรวจสอบผลการทำงาน')}</td>
+            </tr>
+            <tr>
+              <td><strong>6. ผลลัพธ์และประโยชน์ที่คาดว่าจะได้รับ (Impact)</strong></td>
+              <td>${escapePrintHtml(canvasImpact || selectedProject.realWorldImpact)}</td>
+            </tr>
+          </tbody>
+        </table>
+        ${buildOfficialSignatureHtml()}
+      `,
+    });
   };
 
   return (

@@ -43,6 +43,7 @@ import { BOOK_POST_ASSESSMENTS } from '../data/bookAssessmentsData.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
 import { DigitalLibrary3DView, HardwareModelType } from './DigitalLibrary3DView.tsx';
 import confetti from 'canvas-confetti';
+import { printElementInIframe } from '../utils/printDocument.ts';
 import type { PointAwardOptions } from '../utils/antiCheatGuard.ts';
 
 interface DigitalLibraryProps {
@@ -2712,7 +2713,11 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             </div>
 
             {/* A4 Sheet Preview */}
-            <div className="p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-4 font-sans text-xs">
+            <div
+              id="digital-library-cheatsheet-a4"
+              data-print-container="true"
+              className="p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-4 font-sans text-xs"
+            >
               <div className="border-b border-slate-300 dark:border-slate-700 pb-3 flex justify-between items-center text-slate-500 dark:text-slate-400">
                 <span className="font-bold text-slate-700 dark:text-slate-300">กลุ่มสาระการเรียนรู้วิทยาศาสตร์และเทคโนโลยี</span>
                 <span>มาตรฐาน ว 4.2</span>
@@ -2754,7 +2759,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               <button
                 onClick={() => {
                   soundEffects.playClick();
-                  window.print();
+                  const sheetEl = document.getElementById('digital-library-cheatsheet-a4');
+                  printElementInIframe(sheetEl, {
+                    title: showCheatsheetModal.downloadableCheatsheet?.title || showCheatsheetModal.title,
+                    orientation: 'portrait',
+                    marginMm: 12,
+                    preserveColors: false,
+                  });
                 }}
                 className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-2 cursor-pointer shadow-md"
               >
