@@ -1,4 +1,32 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const {
+  mockIsCloudReady,
+  mockListPorPor5,
+  mockListAllStudentsTelemetry,
+  mockSavePorPor5,
+} = vi.hoisted(() => ({
+  mockIsCloudReady: vi.fn(() => true),
+  mockListPorPor5: vi.fn(async (): Promise<any[]> => []),
+  mockListAllStudentsTelemetry: vi.fn(async (): Promise<any[]> => []),
+  mockSavePorPor5: vi.fn(async () => true),
+}));
+
+vi.mock('../../services/firestoreService.ts', () => ({
+  isCloudFirestoreReadyForUser: mockIsCloudReady,
+  listPorPor5RecordsFromFirestore: mockListPorPor5,
+  listAllStudentsTelemetryFromFirestore: mockListAllStudentsTelemetry,
+  savePorPor5RecordsToFirestore: mockSavePorPor5,
+}));
+
+vi.mock('../../services/googleSheetsService.ts', () => ({
+  TARGET_SPREADSHEET_ID: 'test-sheet-id',
+  fetchStudentsFromGoogleSheet: vi.fn(async () => ({ students: [], rawRows: [] })),
+  readLogsFromGoogleSheet: vi.fn(async () => ({ rows: [] })),
+  getFirebaseAuthHeaders: vi.fn(async () => ({})),
+  saveProfileToGoogleSheet: vi.fn(async () => ({ success: true, sheetTitle: 'Students' })),
+}));
+
 import {
   computeAutoScoresFromTelemetry,
   computeGradeLevelFromTotal,
@@ -7,6 +35,7 @@ import {
   recalculateFromIndicators,
   recalculateFromModuleScores,
   scoreFromIndicator,
+  syncPorPor5RosterWithCloud,
   type PorPor5StudentRecord,
 } from '../porPor5SyncStore.ts';
 import type { LocalExamAttemptRecord } from '../examHistoryStore.ts';
@@ -46,6 +75,13 @@ function makeBaseRecord(): PorPor5StudentRecord {
 }
 
 describe('porPor5SyncStore calculation helpers', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    if (typeof localStorage !== 'undefined') {
+      localStorage.clear();
+    }
+  });
+
   it('normalizes Thai grade strings and room numbers cleanly', () => {
     expect(parseGradeAndRoom('ป.4/2')).toEqual({
       gradeLevelTag: 'ป.4',
@@ -134,5 +170,104 @@ describe('porPor5SyncStore calculation helpers', () => {
     expect(computed.attendancePercent).toBe(100);
     expect(computed.notes).toContain('4/4 โมดูล');
     expect(computed.notes).toContain('90%');
+  });
+
+  it('merges live Cloud Firestore student telemetry into teacher reports while preserving saved teacher overrides', async () => {
+    mockListPorPor5.mockResolvedValueOnce([
+      {
+        studentId: '10895',
+        name: 'ด.ญ. มะลิวัลย์ ใจดี',
+        gradeRoom: 'ป.6/1',
+        pdpaScore: 24,
+        logicScore: 24,
+        codingScore: 28,
+        showcaseScore: 19,
+        totalScore: 95,
+        indicator1: 4,
+        indicator2: 4,
+        indicator3: 4,
+        indicator4: 4,
+        attendancePercent: 100,
+        notes: 'ครูประเมินผลงานดีเยี่ยม',
+      } as any,
+    ]);
+
+    mockListAllStudentsTelemetry.mockResolvedValueOnce([
+      {
+        uid: 'uid_student_1',
+        studentId: '10894',
+        displayName: 'ด.ช. กิตติภพ สุริยวงศ์',
+        nickname: 'ภพ',
+        avatarEmoji: '🦊',
+        grade: 'ประถมศึกษาปีที่ 6/2',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        classroomCode: 'COD-2026',
+        email: '10894@anubalnara.ac.th',
+        points: 260,
+        completedModulesCount: 3,
+        streakDays: 4,
+        moduleProgress: { safety: true, thinking: true, codingLab: true, showcase: false },
+        claimedActivitiesCount: 12,
+        unlockedBadgesCount: 4,
+        examAttempts: [
+          {
+            id: 'att_1',
+            examMode: 'mock_onet',
+            title: 'O-NET ชุด 1',
+            score: 18,
+            maxScore: 20,
+            percent: 90,
+            correctCount: 18,
+            totalQuestions: 20,
+            durationSeconds: 420,
+            tabSwitchCount: 0,
+            weakestIndicator: 'ว 4.2 ป.6/3',
+            indicatorSummary: [],
+            createdAtMs: 1700000000000,
+          },
+        ],
+        updatedAtLabel: 'วันนี้ 10:15',
+      },
+      {
+        uid: 'uid_student_2',
+        studentId: '10895',
+        displayName: 'ด.ญ. มะลิวัลย์ ใจดี',
+        nickname: 'มะลิ',
+        avatarEmoji: '🐼',
+        grade: 'ประถมศึกษาปีที่ 6/1',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        classroomCode: 'COD-2026',
+        email: '10895@anubalnara.ac.th',
+        points: 180,
+        completedModulesCount: 2,
+        streakDays: 2,
+        moduleProgress: { safety: true, thinking: true, codingLab: false, showcase: false },
+        claimedActivitiesCount: 6,
+        unlockedBadgesCount: 2,
+        examAttempts: [],
+        updatedAtLabel: 'วันนี้ 10:20',
+      },
+    ] as any);
+
+    const res = await syncPorPor5RosterWithCloud({});
+
+    expect(res.records).toHaveLength(2);
+    const stu1 = res.records.find((r) => r.studentId === '10894');
+    const stu2 = res.records.find((r) => r.studentId === '10895');
+
+    expect(stu1).toBeDefined();
+    expect(stu1?.email).toBe('10894@anubalnara.ac.th');
+    expect(stu1?.fullGradeText).toBe('ป.6/2');
+    expect(stu1?.points).toBe(260);
+    expect(stu1?.notes).toContain('3/4 โมดูล');
+    expect(stu1?.notes).toContain('90%');
+
+    // Manual teacher override in porpor5Records must remain intact while gaining live email/points
+    expect(stu2).toBeDefined();
+    expect(stu2?.totalScore).toBe(95);
+    expect(stu2?.notes).toBe('ครูประเมินผลงานดีเยี่ยม');
+    expect(stu2?.email).toBe('10895@anubalnara.ac.th');
+    expect(stu2?.points).toBe(180);
+    expect(res.message).toContain('Cloud Firestore 2 คน');
   });
 });

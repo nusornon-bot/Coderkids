@@ -1216,6 +1216,8 @@ export default function App() {
     googleLogout().catch(() => {});
     hydratingUidRef.current = null;
     hydratedUidRef.current = null;
+    initialCloudSyncedUidRef.current = null;
+    setCloudHydratedUid(null);
     try {
       localStorage.removeItem('coderkids_cloud_owner_uid');
       localStorage.removeItem('coderkids_is_logged_in');
@@ -1896,6 +1898,8 @@ export default function App() {
 
   const hydratingUidRef = useRef<string | null>(null);
   const hydratedUidRef = useRef<string | null>(null);
+  const initialCloudSyncedUidRef = useRef<string | null>(null);
+  const [cloudHydratedUid, setCloudHydratedUid] = useState<string | null>(null);
   const latestLocalStateRef = useRef({
     points,
     moduleProgress,
@@ -2054,6 +2058,7 @@ export default function App() {
           localStorage.setItem('coderkids_cloud_owner_uid', user.uid);
         } catch {}
         hydratedUidRef.current = user.uid;
+        setCloudHydratedUid(user.uid);
 
         void hydrateBattlePointsFromCloud().then((mergedBattle) => {
           if (!cancelled) setBattlePointsState(mergedBattle);
@@ -2064,6 +2069,7 @@ export default function App() {
         console.warn('Cloud Firestore hydration skipped:', err);
         if (auth.currentUser?.uid === user.uid) {
           hydratedUidRef.current = user.uid;
+          setCloudHydratedUid(user.uid);
         }
       })
       .finally(() => {
@@ -2080,7 +2086,10 @@ export default function App() {
   useEffect(() => {
     const user = auth.currentUser;
     if (!isLoggedIn || !user?.emailVerified || hydratedUidRef.current !== user.uid) return;
+    const isInitialSyncForUser = initialCloudSyncedUidRef.current !== user.uid;
+    const syncDelayMs = isInitialSyncForUser ? 150 : 900;
     const timer = window.setTimeout(() => {
+      initialCloudSyncedUidRef.current = user.uid;
       const unlockedBadgeIds = badges.filter((b) => b.unlocked).map((b) => b.id);
       syncUserProfileToFirestore(profile, points, completedCount).catch((err) => {
         console.warn('Firestore profile sync skipped:', err);
@@ -2101,12 +2110,13 @@ export default function App() {
           console.warn('Firestore publicLeaderboard sync skipped:', err);
         });
       }
-    }, 900);
+    }, syncDelayMs);
     return () => window.clearTimeout(timer);
   }, [
     isLoggedIn,
     isAdmin,
     firebaseUserEmail,
+    cloudHydratedUid,
     profile.id,
     profile.role,
     profile.name,

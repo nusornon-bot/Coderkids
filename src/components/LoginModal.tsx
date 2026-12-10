@@ -927,18 +927,15 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           </form>
         )}
 
-        {/* TAB 2: Official Google OAuth Login + Direct School Email Login */}
+        {/* TAB 2: Official Google OAuth Login (Primary Cloud Sync) + Direct School Email Fallback */}
         {activeTab === 'google' && (
           <div className="space-y-4 py-1">
-            {/* Instant School Email / Student ID Sign-In (Works immediately even when Google Popup is in Testing mode 403) */}
-            <form
-              onSubmit={handleDirectSchoolEmailLogin}
-              className="p-4 sm:p-5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border-2 border-emerald-300 dark:border-emerald-700 space-y-3 text-left"
-            >
+            {/* Primary: Official Google OAuth Sign-In Card (Syncs to Cloud Firestore & Teacher Reports) */}
+            <div className="p-4 sm:p-5 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/35 border-2 border-emerald-400 dark:border-emerald-700 space-y-3 text-left">
               <div className="flex items-center justify-between gap-2">
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>เข้าเรียนได้ทันที (ไม่ติดบล็อก 403 ป๊อปอัป)</span>
+                  <span>แนะนำ — ส่งรายงานผลถึงคุณครูอัตโนมัติ</span>
                 </div>
                 <span className="text-[11px] font-mono font-bold text-emerald-800 dark:text-emerald-300">
                   @{SCHOOL_DOMAIN}
@@ -947,10 +944,64 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
               <div>
                 <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
-                  เข้าสู่ระบบด้วยอีเมลโรงเรียน หรือ รหัสนักเรียน
+                  เข้าสู่ระบบด้วยบัญชี Google โรงเรียน (@{SCHOOL_DOMAIN})
                 </h3>
                 <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
-                  พิมพ์รหัสนักเรียน (เช่น <code className="font-mono font-bold text-emerald-700 dark:text-emerald-300">10894</code>) หรืออีเมลเต็ม (เช่น <code className="font-mono font-bold text-emerald-700 dark:text-emerald-300">10894@{SCHOOL_DOMAIN}</code> หรืออีเมลครูในแท็บ Teachers) เพื่อเข้าเรียนและบันทึกข้อมูลทันที
+                  ลงชื่อเข้าใช้ด้วยบัญชี Google ของโรงเรียน เพื่อบันทึกคะแนนสะสม ความคืบหน้า 4 โมดูล และผลสอบ O-NET ลงฐานข้อมูล <strong>Cloud Firestore</strong> ให้คุณครูดูรายงานได้จากทุกเครื่อง
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleGoogleLogin}
+                disabled={isLoading}
+                className="w-full py-3 px-4 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-slate-900 dark:text-white font-bold border-2 border-emerald-500 dark:border-emerald-600 rounded-xl text-xs sm:text-sm shadow-sm transition-all active:scale-95 flex items-center justify-center gap-2.5 disabled:opacity-50 cursor-pointer"
+              >
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 48 48">
+                  <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+                  <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+                  <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+                  <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+                </svg>
+                <span>
+                  {isLoading
+                    ? 'กำลังยืนยันตัวตนกับ Google...'
+                    : 'เข้าสู่ระบบด้วยบัญชี Google โรงเรียน / บัญชีครู'}
+                </span>
+              </button>
+
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => setOauthBlockedHelp((prev) => !prev)}
+                  className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  <span>หากป๊อปอัป Google แจ้ง "403: access_denied" คลิกดูวิธีปลดล็อกสำหรับผู้ดูแลระบบ</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Divider */}
+            <div className="relative flex items-center justify-center">
+              <div className="border-t border-slate-200 dark:border-slate-700 w-full" />
+              <span className="bg-white dark:bg-slate-900 px-3 text-[11px] text-slate-400 font-semibold whitespace-nowrap">
+                โหมดสำรอง (กรณีเข้าผ่าน Google ป๊อปอัปไม่ได้)
+              </span>
+              <div className="border-t border-slate-200 dark:border-slate-700 w-full" />
+            </div>
+
+            {/* Secondary Fallback: Direct School Email / Student ID Sign-In */}
+            <form
+              onSubmit={handleDirectSchoolEmailLogin}
+              className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-3 text-left"
+            >
+              <div>
+                <h3 className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100">
+                  กรอกอีเมลโรงเรียน หรือ รหัสนักเรียน (โหมดฝึกเรียนเฉพาะเครื่องนี้)
+                </h3>
+                <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-1 leading-relaxed">
+                  หมายเหตุ: การพิมพ์อีเมลเองโดยไม่ผ่านปุ่ม Google ด้านบน จะเก็บคะแนนเฉพาะในเบราว์เซอร์เครื่องนี้ (ไม่ซิงก์เข้า Cloud Firestore เพื่อให้คุณครูดูรายงานรวม) แนะนำให้กดปุ่ม Google ด้านบนเป็นหลักครับ
                 </p>
               </div>
 
@@ -960,7 +1011,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     อีเมลโรงเรียน หรือ รหัสประจำตัวนักเรียน 5 หลัก *
                   </label>
                   <div className="relative">
-                    <Mail className="w-4 h-4 text-emerald-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       required
@@ -968,7 +1019,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                       onChange={(e) => setDirectSchoolEmail(e.target.value)}
                       placeholder={`เช่น 10894 หรือ 10894@${SCHOOL_DOMAIN}`}
                       style={{ color: '#065f46', caretColor: '#065f46', backgroundColor: '#ffffff' }}
-                      className="w-full pl-10 pr-3.5 py-2.5 bg-white border-2 border-emerald-300 rounded-xl focus:ring-2 focus:ring-emerald-500 text-xs sm:text-sm font-bold text-emerald-900 placeholder:text-slate-400"
+                      className="w-full pl-10 pr-3.5 py-2.5 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 text-xs sm:text-sm font-bold text-emerald-900 placeholder:text-slate-400"
                     />
                   </div>
                 </div>
@@ -1006,57 +1057,17 @@ export const LoginModal: React.FC<LoginModalProps> = ({
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs sm:text-sm shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                className="w-full py-2.5 px-4 bg-slate-700 hover:bg-slate-800 text-white font-bold rounded-xl text-xs sm:text-sm shadow-xs transition-all active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
                 <UserCheck className="w-4 h-4" />
                 <span>
                   {isLoading
                     ? 'กำลังตรวจสอบและบันทึกข้อมูล...'
-                    : 'เข้าสู่ระบบด้วยอีเมลโรงเรียนทันที'}
+                    : 'เข้าใช้งานโหมดสำรองด้วยอีเมลโรงเรียน'}
                 </span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
-
-            {/* Divider */}
-            <div className="relative flex items-center justify-center">
-              <div className="border-t border-slate-200 dark:border-slate-700 w-full" />
-              <span className="bg-white dark:bg-slate-900 px-3 text-[11px] text-slate-400 font-semibold whitespace-nowrap">
-                หรือ ยืนยันผ่านป๊อปอัป Google OAuth
-              </span>
-              <div className="border-t border-slate-200 dark:border-slate-700 w-full" />
-            </div>
-
-            {/* Official Google OAuth Sign-In Card */}
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-3 text-center">
-              <button
-                type="button"
-                onClick={handleGoogleLogin}
-                disabled={isLoading}
-                className="w-full py-3 px-4 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-white font-bold border border-slate-300 dark:border-slate-700 hover:border-indigo-500 rounded-xl text-xs sm:text-sm shadow-xs transition-all active:scale-95 flex items-center justify-center gap-2.5 disabled:opacity-50 cursor-pointer"
-              >
-                <svg className="w-4 h-4 shrink-0" viewBox="0 0 48 48">
-                  <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
-                  <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
-                  <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
-                  <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
-                </svg>
-                <span>
-                  {isLoading
-                    ? 'กำลังยืนยันตัวตนกับ Google...'
-                    : 'เปิดป๊อปอัปเข้าสู่ระบบด้วยบัญชี Google'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setOauthBlockedHelp((prev) => !prev)}
-                className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
-              >
-                <AlertCircle className="w-3.5 h-3.5" />
-                <span>ทำไมป๊อปอัป Google จึงแจ้ง "403: access_denied (แอปอยู่ระหว่างการทดสอบ)"? คลิกดูวิธีปลดล็อก</span>
-              </button>
-            </div>
           </div>
         )}
 

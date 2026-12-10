@@ -8,6 +8,7 @@ import {
 } from '../services/googleSheetsService.ts';
 import {
   isCloudFirestoreReadyForUser,
+  listAllStudentsTelemetryFromFirestore,
   listPorPor5RecordsFromFirestore,
   savePorPor5RecordsToFirestore,
 } from '../services/firestoreService.ts';
@@ -647,10 +648,12 @@ export async function syncPorPor5RosterWithCloud(options: {
   const initialList = getImmediatePorPor5Roster(options);
   const mergedMap = new Map<string, PorPor5StudentRecord>();
 
-  const findExistingKey = (studentId?: string, name?: string): string | null => {
+  const findExistingKey = (studentId?: string, name?: string, email?: string): string | null => {
     const cleanId = (studentId || '').trim().toLowerCase();
     const cleanName = (name || '').replace(/\([^)]+\)/g, '').trim().toLowerCase();
+    const cleanEmail = (email || '').trim().toLowerCase();
     for (const [k, r] of mergedMap.entries()) {
+      if (cleanEmail && r.email && r.email.trim().toLowerCase() === cleanEmail) return k;
       if (cleanId && r.studentId.trim().toLowerCase() === cleanId) return k;
       if (cleanName && r.name.trim().toLowerCase() === cleanName) return k;
     }
@@ -662,14 +665,22 @@ export async function syncPorPor5RosterWithCloud(options: {
     mergedMap.set(key, r);
   }
 
-  // 0. Fetch directly from Cloud Firestore (/porpor5Records) when authenticated
+  const teacherSavedKeys = new Set<string>();
+  let firestoreStudentCount = 0;
+
+  // 0. Fetch directly from Cloud Firestore (/porpor5Records + live student telemetry from /publicLeaderboard & /users/{uid})
   try {
     if (isCloudFirestoreReadyForUser()) {
-      const cloudRecords = await listPorPor5RecordsFromFirestore();
+      const [cloudRecords, cloudStudents] = await Promise.all([
+        listPorPor5RecordsFromFirestore().catch(() => []),
+        listAllStudentsTelemetryFromFirestore().catch(() => []),
+      ]);
+
       for (const rec of cloudRecords) {
         if (!rec || (!rec.studentId && !rec.name)) continue;
         const existingKey = findExistingKey(rec.studentId, rec.name);
         if (existingKey) {
+          teacherSavedKeys.add(existingKey);
           const prev = mergedMap.get(existingKey)!;
           const next = recalculateFromModuleScores(
             {
@@ -694,6 +705,7 @@ export async function syncPorPor5RosterWithCloud(options: {
           });
         } else {
           const key = String(rec.studentId || rec.name).trim().toLowerCase();
+          teacherSavedKeys.add(key);
           mergedMap.set(
             key,
             buildRecordFromStudentData({
@@ -723,6 +735,105 @@ export async function syncPorPor5RosterWithCloud(options: {
               },
             })
           );
+        }
+      }
+
+      // 0B. Merge every real student who signed in with Google/school email in Cloud Firestore
+      for (const stu of cloudStudents) {
+        if (!stu || !stu.displayName) continue;
+        firestoreStudentCount++;
+        const existingKey = findExistingKey(stu.studentId, stu.displayName, stu.email);
+        const mappedExams: LocalExamAttemptRecord[] = (stu.examAttempts || []).map((ex) => ({
+          id: ex.id,
+          examMode: ex.examMode,
+          title: ex.title,
+          score: ex.score,
+          maxScore: ex.maxScore,
+          percent: ex.percent,
+          correctCount: ex.correctCount,
+          totalQuestions: ex.totalQuestions,
+          durationSeconds: ex.durationSeconds,
+          tabSwitchCount: ex.tabSwitchCount,
+          weakestIndicator: ex.weakestIndicator,
+          indicatorSummary: ex.indicatorSummary,
+          createdAtMs: ex.createdAtMs,
+          dateLabel: new Date(ex.createdAtMs).toLocaleDateString('th-TH'),
+        }));
+
+        const hasLiveTelemetry = Boolean(
+          stu.moduleProgress || mappedExams.length > 0 || stu.points > 0
+        );
+
+        if (existingKey) {
+          const prev = mergedMap.get(existingKey)!;
+          const mergedBase: PorPor5StudentRecord = {
+            ...prev,
+            studentId:
+              prev.studentId && !prev.studentId.startsWith('FS-')
+                ? prev.studentId
+                : stu.studentId || prev.studentId,
+            nickname: prev.nickname || stu.nickname,
+            avatarEmoji: stu.avatarEmoji || prev.avatarEmoji,
+            email: stu.email || prev.email,
+            school: stu.school || prev.school,
+            points: Math.max(prev.points, stu.points),
+            isRealStudent: true,
+            lastUpdated: stu.updatedAtLabel || prev.lastUpdated,
+            sourceLabel: teacherSavedKeys.has(existingKey)
+              ? 'Cloud Firestore (ปพ.5 + ข้อมูลนักเรียนจริง)'
+              : prev.isCurrentActiveUser
+              ? 'กำลังใช้งานจริงขณะนี้ + Cloud Firestore'
+              : 'Cloud Firestore (นักเรียนเข้าเรียนจริง)',
+          };
+
+          if (!teacherSavedKeys.has(existingKey) && hasLiveTelemetry) {
+            mergedMap.set(
+              existingKey,
+              computeAutoScoresFromTelemetry({
+                baseRecord: mergedBase,
+                points: mergedBase.points,
+                moduleProgress: stu.moduleProgress,
+                examHistory: mappedExams,
+                attendanceCount: Math.max(1, stu.streakDays || 1),
+              })
+            );
+          } else {
+            mergedMap.set(existingKey, mergedBase);
+          }
+        } else {
+          const key = (stu.studentId || stu.email || stu.displayName).trim().toLowerCase();
+          const saved = savedMap.get(key) || savedMap.get(stu.displayName.trim().toLowerCase());
+          const built = buildRecordFromStudentData({
+            id: `fs_stu_${stu.uid}`,
+            studentId: stu.studentId || `FS-${stu.uid.slice(0, 6).toUpperCase()}`,
+            name: stu.displayName,
+            nickname: stu.nickname || '',
+            rawGrade: stu.grade || 'ป.4/1',
+            school: stu.school || 'โรงเรียนอนุบาลนราธิวาส',
+            avatarEmoji: stu.avatarEmoji || '🐱',
+            email: stu.email || '',
+            points: stu.points,
+            moduleProgress: stu.moduleProgress,
+            isRealStudent: true,
+            isCurrentActiveUser: false,
+            sourceLabel: 'Cloud Firestore (นักเรียนเข้าเรียนจริง)',
+            existingSaved: saved,
+          });
+
+          const finalStudentRec = hasLiveTelemetry && !saved
+            ? computeAutoScoresFromTelemetry({
+                baseRecord: built,
+                points: stu.points,
+                moduleProgress: stu.moduleProgress,
+                examHistory: mappedExams,
+                attendanceCount: Math.max(1, stu.streakDays || 1),
+              })
+            : built;
+
+          mergedMap.set(key, {
+            ...finalStudentRec,
+            lastUpdated: stu.updatedAtLabel || finalStudentRec.lastUpdated,
+          });
         }
       }
     }
@@ -968,7 +1079,10 @@ export async function syncPorPor5RosterWithCloud(options: {
 
   return {
     records: finalRecords,
-    sheetSyncedCount,
-    message: `ซิงก์ข้อมูลผู้เรียนจริงสำเร็จ (${finalRecords.length} คน) เชื่อมโยงข้อมูลตรงกันทั้งศูนย์คุณครู ว 4.2 และรายงานผลสัมฤทธิ์ ปพ.5`,
+    sheetSyncedCount: sheetSyncedCount + firestoreStudentCount,
+    message:
+      firestoreStudentCount > 0
+        ? `ซิงก์ข้อมูลผู้เรียนจริงสำเร็จ (${finalRecords.length} คน · ดึงจาก Cloud Firestore ${firestoreStudentCount} คน) เชื่อมโยงข้อมูลตรงกันทั้งศูนย์คุณครู ว 4.2 และรายงานผลสัมฤทธิ์ ปพ.5`
+        : `ซิงก์ข้อมูลผู้เรียนจริงสำเร็จ (${finalRecords.length} คน) เชื่อมโยงข้อมูลตรงกันทั้งศูนย์คุณครู ว 4.2 และรายงานผลสัมฤทธิ์ ปพ.5`,
   };
 }

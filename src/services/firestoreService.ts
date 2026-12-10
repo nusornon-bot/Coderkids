@@ -2826,6 +2826,263 @@ export async function listPublicLeaderboardFromFirestore(): Promise<LeaderboardE
   }
 }
 
+export interface CloudStudentTelemetryRecord {
+  uid: string;
+  studentId: string;
+  displayName: string;
+  nickname: string;
+  avatarEmoji: string;
+  grade: string;
+  school: string;
+  classroomCode: string;
+  email: string;
+  points: number;
+  completedModulesCount: number;
+  streakDays: number;
+  moduleProgress?: {
+    safety: boolean;
+    thinking: boolean;
+    codingLab: boolean;
+    showcase: boolean;
+  };
+  claimedActivitiesCount: number;
+  unlockedBadgesCount: number;
+  examAttempts: Array<{
+    id: string;
+    examMode: 'mock_onet' | 'exam_arena';
+    title: string;
+    score: number;
+    maxScore: number;
+    percent: number;
+    correctCount: number;
+    totalQuestions: number;
+    durationSeconds: number;
+    tabSwitchCount: number;
+    weakestIndicator: string;
+    indicatorSummary: string[];
+    createdAtMs: number;
+  }>;
+  updatedAtLabel: string;
+}
+
+/**
+ * Fetches all real students who signed in with Google/school email and synced to Cloud Firestore.
+ * Uses bounded queries on publicLeaderboard and (for teacher/admin accounts) enriches each student
+ * with their real progress state, school email/studentId, and O-NET exam history.
+ */
+export async function listAllStudentsTelemetryFromFirestore(
+  maxStudents = 120
+): Promise<CloudStudentTelemetryRecord[]> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
+    return [];
+  }
+
+  const boundedLimit = Math.max(1, Math.min(150, Math.round(maxStudents)));
+  const studentsByUid = new Map<string, CloudStudentTelemetryRecord>();
+
+  // 1. Primary roster discovery from /publicLeaderboard (active students synced via Google OAuth)
+  try {
+    const q = query(
+      collection(db, 'publicLeaderboard'),
+      where('status', '==', 'active'),
+      limit(boundedLimit)
+    );
+    const snap = await getDocs(q);
+    for (const d of snap.docs) {
+      const uid = d.id;
+      if (!isSafeUid(uid)) continue;
+      const data = d.data();
+      const updatedMs =
+        typeof data.updatedAt?.toMillis === 'function' ? data.updatedAt.toMillis() : 0;
+      const updatedAtLabel = updatedMs
+        ? new Date(updatedMs).toLocaleString('th-TH', {
+            timeZone: 'Asia/Bangkok',
+            day: '2-digit',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : '';
+
+      studentsByUid.set(uid, {
+        uid,
+        studentId: '',
+        displayName: String(data.displayName || 'ผู้เรียน Coder Kids').trim() || 'ผู้เรียน Coder Kids',
+        nickname: typeof data.nickname === 'string' ? data.nickname.trim() : '',
+        avatarEmoji: typeof data.avatarEmoji === 'string' && data.avatarEmoji.trim() ? data.avatarEmoji.trim() : '🐱',
+        grade: String(data.grade || 'ประถมศึกษาปีที่ 4/1').trim() || 'ประถมศึกษาปีที่ 4/1',
+        school: String(data.school || 'โรงเรียนอนุบาลนราธิวาส').trim() || 'โรงเรียนอนุบาลนราธิวาส',
+        classroomCode: typeof data.classroomCode === 'string' ? data.classroomCode.trim() : 'COD-2026',
+        email: '',
+        points:
+          typeof data.points === 'number' && Number.isFinite(data.points)
+            ? Math.max(0, Math.round(data.points))
+            : 0,
+        completedModulesCount:
+          typeof data.completedModulesCount === 'number' && Number.isFinite(data.completedModulesCount)
+            ? Math.max(0, Math.min(4, Math.round(data.completedModulesCount)))
+            : 0,
+        streakDays:
+          typeof data.streakDays === 'number' && Number.isFinite(data.streakDays)
+            ? Math.max(1, Math.round(data.streakDays))
+            : 1,
+        claimedActivitiesCount: 0,
+        unlockedBadgesCount: 0,
+        examAttempts: [],
+        updatedAtLabel,
+      });
+    }
+  } catch (error) {
+    console.warn('Could not list publicLeaderboard for teacher telemetry:', error);
+  }
+
+  // 2. Secondary discovery from /homeworkSubmissions (admin only; catches students who submitted work)
+  const callerEmail = (user.email || '').trim().toLowerCase();
+  const isBootstrappedTeacher = KNOWN_ADMIN_EMAILS.some(
+    (known) => callerEmail === known.toLowerCase()
+  );
+
+  if (isBootstrappedTeacher) {
+    try {
+      const hwSnap = await getDocs(query(collection(db, 'homeworkSubmissions'), limit(80)));
+      for (const d of hwSnap.docs) {
+        const data = d.data();
+        const uid = typeof data.ownerId === 'string' ? data.ownerId.trim() : '';
+        if (!isSafeUid(uid) || studentsByUid.has(uid)) continue;
+        studentsByUid.set(uid, {
+          uid,
+          studentId: '',
+          displayName: String(data.studentName || 'ผู้เรียน Coder Kids').trim() || 'ผู้เรียน Coder Kids',
+          nickname: '',
+          avatarEmoji: '🐱',
+          grade: String(data.studentClass || 'ประถมศึกษาปีที่ 4/1').trim() || 'ประถมศึกษาปีที่ 4/1',
+          school: 'โรงเรียนอนุบาลนราธิวาส',
+          classroomCode: 'COD-2026',
+          email: '',
+          points: 75,
+          completedModulesCount: 0,
+          streakDays: 1,
+          claimedActivitiesCount: 0,
+          unlockedBadgesCount: 0,
+          examAttempts: [],
+          updatedAtLabel: '',
+        });
+      }
+    } catch {
+      // Non-admin or empty homework collection — continue with discovered students
+    }
+  }
+
+  // 3. Enrich discovered students with their real private info (school email & studentId),
+  //    4-module progress state, and O-NET/Exam Arena history (bounded batches of 8 for quota efficiency)
+  const allEntries = Array.from(studentsByUid.values());
+  const enrichTargets = allEntries.slice(0, 80);
+  const BATCH_SIZE = 8;
+
+  for (let i = 0; i < enrichTargets.length; i += BATCH_SIZE) {
+    const batch = enrichTargets.slice(i, i + BATCH_SIZE);
+    await Promise.all(
+      batch.map(async (entry) => {
+        const [privateSnap, progressSnap, examSnap] = await Promise.all([
+          getDoc(doc(db, 'users', entry.uid, 'private', 'info')).catch(() => null),
+          getDoc(doc(db, 'users', entry.uid, 'progress', 'state')).catch(() => null),
+          getDocs(
+            query(
+              collection(db, 'users', entry.uid, 'examHistory'),
+              where('uid', '==', entry.uid),
+              limit(15)
+            )
+          ).catch(() => null),
+        ]);
+
+        if (privateSnap && privateSnap.exists()) {
+          const pData = privateSnap.data();
+          if (typeof pData.contactEmail === 'string' && pData.contactEmail.trim()) {
+            entry.email = pData.contactEmail.trim().toLowerCase();
+          }
+          if (typeof pData.studentId === 'string' && pData.studentId.trim()) {
+            entry.studentId = pData.studentId.trim();
+          }
+        }
+
+        if (progressSnap && progressSnap.exists()) {
+          const prog = progressSnap.data();
+          const progPoints = Number(prog.points);
+          if (Number.isFinite(progPoints) && progPoints > entry.points) {
+            entry.points = Math.max(0, Math.round(progPoints));
+          }
+          if (prog.moduleProgress && typeof prog.moduleProgress === 'object') {
+            const mp = {
+              safety: Boolean(prog.moduleProgress.safety),
+              thinking: Boolean(prog.moduleProgress.thinking),
+              codingLab: Boolean(prog.moduleProgress.codingLab),
+              showcase: Boolean(prog.moduleProgress.showcase),
+            };
+            entry.moduleProgress = mp;
+            entry.completedModulesCount = Object.values(mp).filter(Boolean).length;
+          }
+          if (Array.isArray(prog.claimedActivities)) {
+            entry.claimedActivitiesCount = prog.claimedActivities.length;
+          }
+          if (Array.isArray(prog.unlockedBadgeIds)) {
+            entry.unlockedBadgesCount = prog.unlockedBadgeIds.length;
+          }
+          if (!entry.updatedAtLabel && typeof prog.updatedAt?.toMillis === 'function') {
+            entry.updatedAtLabel = new Date(prog.updatedAt.toMillis()).toLocaleString('th-TH', {
+              timeZone: 'Asia/Bangkok',
+              day: '2-digit',
+              month: 'short',
+              hour: '2-digit',
+              minute: '2-digit',
+            });
+          }
+        }
+
+        if (examSnap && !examSnap.empty) {
+          entry.examAttempts = examSnap.docs
+            .map((ed) => {
+              const edata = ed.data();
+              return {
+                id: ed.id,
+                examMode: (edata.examMode === 'exam_arena' ? 'exam_arena' : 'mock_onet') as
+                  | 'mock_onet'
+                  | 'exam_arena',
+                title: String(edata.title || 'แบบทดสอบ O-NET'),
+                score: Math.max(0, Math.round(Number(edata.score || 0))),
+                maxScore: Math.max(1, Math.round(Number(edata.maxScore || 100))),
+                percent: Math.max(0, Math.min(100, Math.round(Number(edata.percent || 0)))),
+                correctCount: Math.max(0, Math.round(Number(edata.correctCount || 0))),
+                totalQuestions: Math.max(1, Math.round(Number(edata.totalQuestions || 1))),
+                durationSeconds: Math.max(0, Math.round(Number(edata.durationSeconds || 0))),
+                tabSwitchCount: Math.max(0, Math.round(Number(edata.tabSwitchCount || 0))),
+                weakestIndicator: String(edata.weakestIndicator || ''),
+                indicatorSummary: Array.isArray(edata.indicatorSummary)
+                  ? edata.indicatorSummary.map(String)
+                  : [],
+                createdAtMs:
+                  typeof edata.createdAt?.toMillis === 'function'
+                    ? edata.createdAt.toMillis()
+                    : Date.now(),
+              };
+            })
+            .sort((a, b) => a.createdAtMs - b.createdAtMs);
+        }
+
+        // Infer studentId from school email prefix (e.g. 10894@anubalnara.ac.th -> 10894) if still missing
+        if (!entry.studentId && entry.email && entry.email.includes('@')) {
+          entry.studentId = entry.email.split('@')[0].trim();
+        }
+        if (!entry.studentId) {
+          entry.studentId = `FS-${entry.uid.slice(0, 6).toUpperCase()}`;
+        }
+      })
+    );
+  }
+
+  return allEntries;
+}
+
 // ---------------------------------------------------------------------------
 // Isolated Battle XP Wallet Cloud Sync (/users/{uid}/battleStats/state)
 // ---------------------------------------------------------------------------
