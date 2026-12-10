@@ -17,8 +17,44 @@ const SHEETS = {
   QUIZ_RESULTS: 'QuizResults',
   SHOWCASE: 'ShowcaseProjects',
   LOGIN_LOGS: 'Logs',
+  PORPOR5: 'PorPor5',
   LEADERBOARD: 'Leaderboard'
 };
+
+const STUDENTS_HEADERS = [
+  'เลขประจำตัว',
+  'วันที่อัปเดต',
+  'ชื่อ-นามสกุล',
+  'ระดับชั้น/ห้อง',
+  'โรงเรียน',
+  'อวตาร',
+  'ฉายาที่เลือก',
+  'คำแนะนำตัว (Bio)',
+  'แต้มสะสม',
+  'เลเวล',
+  'ภารกิจที่สำเร็จ (จาก 4)',
+  'เหรียญตราที่ปลดล็อก',
+  'อีเมลผู้ใช้งาน'
+];
+
+const PORPOR5_HEADERS = [
+  'รหัสนักเรียน',
+  'ชื่อ-นามสกุล',
+  'ชั้น',
+  'PDPA (25)',
+  'การคิดเชิงคำนวณ (25)',
+  'Coding Lab (30)',
+  'Showcase (20)',
+  'รวม (100)',
+  'เกรด',
+  'ผลการประเมิน',
+  'ตัวชี้วัด ว 4.2/1',
+  'ตัวชี้วัด ว 4.2/2',
+  'ตัวชี้วัด ว 4.2/3',
+  'ตัวชี้วัด ว 4.2/4',
+  'หมายเหตุ',
+  'อัปเดตล่าสุด'
+];
 
 /**
  * ฟังก์ชันเริ่มต้นสำหรับ Web App (HTTP GET)
@@ -59,7 +95,13 @@ function doPost(e) {
         result = saveMultipleProfilesToSheet(postData.profiles, postData.userEmail);
         break;
       case 'recordLogin':
-        result = recordStudentLogin(postData.profile, postData.userEmail);
+        result = recordStudentLogin(postData.profile, postData.userEmail, postData.logAction, postData.activeModule);
+        break;
+      case 'batchSyncLogs':
+        result = batchSyncLogsToSheet(postData.logs, postData.userEmail);
+        break;
+      case 'savePorPor5':
+        result = savePorPor5ToSheet(postData.records, postData.userEmail);
         break;
       case 'saveDailyJournal':
         result = saveDailyJournal(postData.entry, postData.userEmail);
@@ -150,33 +192,62 @@ function getOrCreateSheet(sheetName, headers) {
  * ============================================================================
  */
 function saveProfileToSheet(profile, points, completedCount, badges, userEmail) {
-  const sheet = getOrCreateSheet(SHEETS.STUDENTS, [
-    'วันที่อัปเดต', 'ชื่อ-นามสกุล', 'ระดับชั้น/ห้อง', 'โรงเรียน', 'อวตาร',
-    'ฉายาที่เลือก', 'คำแนะนำตัว (Bio)', 'แต้มสะสม', 'เลเวล',
-    'ภารกิจที่สำเร็จ (จาก 4)', 'เหรียญตราที่ปลดล็อก', 'อีเมลผู้ใช้งาน'
-  ]);
+  const sheet = getOrCreateSheet(SHEETS.STUDENTS, STUDENTS_HEADERS);
+  const p = profile || {};
+  const safePoints = Math.max(0, Math.round(Number(points) || 0));
+  const safeCompleted = Math.max(0, Math.min(4, Math.round(Number(completedCount) || 0)));
 
   const nowThai = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
-  const level = Math.max(1, Math.floor((points || 0) / 75) + 1);
-  const badgeTitles = Array.isArray(badges) ? badges.map(b => b.title || b).join(', ') : '';
+  const level = Math.max(1, Math.floor(safePoints / 75) + 1);
+  const badgeTitles = Array.isArray(badges)
+    ? badges.map(b => (typeof b === 'object' && b !== null ? (b.title || b.name || '') : String(b))).filter(Boolean).join(', ')
+    : '';
+  const resolvedEmail = String(userEmail || p.contactEmail || Session.getActiveUser().getEmail() || '').trim();
+  const resolvedStudentId = String(
+    p.studentId ||
+    (resolvedEmail.indexOf('@') > 0 ? resolvedEmail.split('@')[0] : '') ||
+    'CK-000'
+  ).trim();
+  const displayName = (p.name || '') + (p.nickname ? ` (${p.nickname})` : '');
 
   const row = [
+    resolvedStudentId,
     nowThai,
-    (profile.name || '') + (profile.nickname ? ` (${profile.nickname})` : '') + (profile.studentId ? ` [${profile.studentId}]` : ''),
-    profile.grade || '',
-    profile.school || '',
-    `${profile.avatarEmoji || '🐱'} (${profile.avatarId || 'avatar_1'})`,
-    profile.selectedTitle || 'นักเขียนโค้ดมือใหม่',
-    (profile.bio || '') + (profile.motto ? ` | ${profile.motto}` : ''),
-    points || 0,
+    displayName,
+    p.grade || '',
+    p.school || '',
+    `${p.avatarEmoji || '🐱'} (${p.avatarId || 'avatar_1'})`,
+    p.selectedTitle || 'นักเขียนโค้ดมือใหม่',
+    (p.bio || '') + (p.motto ? ` | ${p.motto}` : ''),
+    safePoints,
     `LV.${level}`,
-    `${completedCount || 0}/4`,
-    badgeTitles || 'เริ่มต้นการเรียนรู้',
-    userEmail || profile.contactEmail || Session.getActiveUser().getEmail() || 'นักเรียน Coder Kids'
+    `${safeCompleted}/4`,
+    badgeTitles || 'ยังไม่มีเหรียญตรา',
+    resolvedEmail || 'นักเรียน Coder Kids'
   ];
 
+  // Upsert existing row by studentId or email (13-column layout)
+  const existingData = sheet.getDataRange().getValues();
+  let matchedRowIndex = -1;
+  for (let i = 1; i < existingData.length; i++) {
+    const rowId = String(existingData[i][0] || '').trim();
+    const rowEmail = String(existingData[i][12] || '').trim().toLowerCase();
+    if (
+      (resolvedStudentId && rowId === resolvedStudentId) ||
+      (resolvedEmail && rowEmail && rowEmail === resolvedEmail.toLowerCase())
+    ) {
+      matchedRowIndex = i + 1;
+      break;
+    }
+  }
+
+  if (matchedRowIndex > 1) {
+    sheet.getRange(matchedRowIndex, 1, 1, row.length).setValues([row]);
+    return { success: true, updatedRow: matchedRowIndex, overwritten: true };
+  }
+
   sheet.appendRow(row);
-  return { success: true, updatedRow: sheet.getLastRow() };
+  return { success: true, updatedRow: sheet.getLastRow(), overwritten: false };
 }
 
 function saveMultipleProfilesToSheet(profiles, userEmail) {
@@ -184,28 +255,32 @@ function saveMultipleProfilesToSheet(profiles, userEmail) {
     return { success: false, message: 'ไม่มีข้อมูลโปรไฟล์' };
   }
 
-  const sheet = getOrCreateSheet(SHEETS.STUDENTS, [
-    'วันที่อัปเดต', 'ชื่อ-นามสกุล', 'ระดับชั้น/ห้อง', 'โรงเรียน', 'อวตาร',
-    'ฉายาที่เลือก', 'คำแนะนำตัว (Bio)', 'แต้มสะสม', 'เลเวล',
-    'ภารกิจที่สำเร็จ (จาก 4)', 'เหรียญตราที่ปลดล็อก', 'อีเมลผู้ใช้งาน'
-  ]);
-
+  const sheet = getOrCreateSheet(SHEETS.STUDENTS, STUDENTS_HEADERS);
   const nowThai = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
   const rows = profiles.map(p => {
-    const level = Math.max(1, Math.floor((p.points || 65) / 75) + 1);
+    const safePoints = Math.max(0, Math.round(Number(p.points) || 0));
+    const safeCompleted = Math.max(0, Math.min(4, Math.round(Number(p.completedModulesCount) || 0)));
+    const level = Math.max(1, Math.floor(safePoints / 75) + 1);
+    const resolvedEmail = String(p.contactEmail || userEmail || Session.getActiveUser().getEmail() || '').trim();
+    const resolvedStudentId = String(
+      p.studentId ||
+      (resolvedEmail.indexOf('@') > 0 ? resolvedEmail.split('@')[0] : '') ||
+      'CK-000'
+    ).trim();
     return [
+      resolvedStudentId,
       nowThai,
-      (p.name || '') + (p.nickname ? ` (${p.nickname})` : '') + (p.studentId ? ` [${p.studentId}]` : ''),
+      (p.name || '') + (p.nickname ? ` (${p.nickname})` : ''),
       p.grade || '',
       p.school || '',
       `${p.avatarEmoji || '🐱'} (${p.avatarId || 'avatar_1'})`,
       p.selectedTitle || 'นักเขียนโค้ดมือใหม่',
       (p.bio || '') + (p.motto ? ` | ${p.motto}` : ''),
-      p.points || 65,
+      safePoints,
       `LV.${level}`,
-      `${p.completedModulesCount || 0}/4`,
-      p.unlockedBadgesText || 'เริ่มต้นการเรียนรู้',
-      userEmail || p.contactEmail || Session.getActiveUser().getEmail() || 'นักเรียน Coder Kids'
+      `${safeCompleted}/4`,
+      p.unlockedBadgesText || 'ยังไม่มีเหรียญตรา',
+      resolvedEmail || 'นักเรียน Coder Kids'
     ];
   });
 
@@ -217,28 +292,98 @@ function saveMultipleProfilesToSheet(profiles, userEmail) {
 /**
  * บันทึกการลงชื่อเข้าใช้งานของนักเรียน (Classroom Login Logs)
  */
-function recordStudentLogin(profile, userEmail) {
+function recordStudentLogin(profile, userEmail, logAction, activeModule) {
+  const sheet = getOrCreateSheet(SHEETS.LOGIN_LOGS, [
+    'วันเวลาที่เข้าเรียน', 'ชื่อนักเรียน', 'ระดับชั้น', 'โรงเรียน', 'อวตาร',
+    'การดำเนินการ', 'หมายเหตุ', 'สถานะ Streak', 'บทเรียนที่กำลังศึกษา', 'อีเมล'
+  ]);
+
+  const p = profile || {};
+  const nowThai = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
+  const row = [
+    nowThai,
+    (p.name || '') + (p.nickname ? ` (${p.nickname})` : ''),
+    p.grade || '',
+    p.school || '',
+    p.avatarEmoji || '🐱',
+    logAction || 'ลงชื่อเข้าใช้งานห้องเรียน Coder Kids',
+    'เข้าเรียนผ่านระบบคลาวด์ Google Apps Script',
+    `Streak ${p.streakDays || 1} วัน`,
+    activeModule || p.activeModule || 'Dashboard',
+    userEmail || Session.getActiveUser().getEmail() || 'นักเรียน'
+  ];
+
+  sheet.appendRow(row);
+  return { success: true };
+}
+
+/**
+ * บันทึกประวัติการเข้าเรียนแบบชุด (Batch Sync Logs)
+ */
+function batchSyncLogsToSheet(logs, userEmail) {
+  if (!Array.isArray(logs) || logs.length === 0) {
+    return { success: false, message: 'ไม่มีข้อมูลบันทึกการเข้าเรียน' };
+  }
+
   const sheet = getOrCreateSheet(SHEETS.LOGIN_LOGS, [
     'วันเวลาที่เข้าเรียน', 'ชื่อนักเรียน', 'ระดับชั้น', 'โรงเรียน', 'อวตาร',
     'การดำเนินการ', 'หมายเหตุ', 'สถานะ Streak', 'บทเรียนที่กำลังศึกษา', 'อีเมล'
   ]);
 
   const nowThai = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
-  const row = [
-    nowThai,
-    (profile.name || '') + (profile.nickname ? ` (${profile.nickname})` : ''),
-    profile.grade || '',
-    profile.school || '',
-    profile.avatarEmoji || '🐱',
-    'ลงชื่อเข้าใช้งานห้องเรียน Coder Kids',
-    'เข้าเรียนผ่านระบบคลาวด์ Google Apps Script',
-    `Streak ${profile.streakDays || 1} วัน`,
-    profile.activeModule || 'Dashboard',
-    userEmail || Session.getActiveUser().getEmail() || 'นักเรียน'
-  ];
+  const rows = logs.map(l => [
+    l.timestamp || nowThai,
+    l.studentName || '',
+    l.grade || '',
+    l.school || '',
+    l.avatar || '🐱',
+    l.action || 'เข้าใช้งานห้องเรียน Coder Kids',
+    l.note || 'ซิงก์ผ่าน Google Apps Script',
+    l.streak || 'Streak 1 วัน',
+    l.activeModule || 'Dashboard',
+    l.email || userEmail || ''
+  ]);
 
-  sheet.appendRow(row);
-  return { success: true };
+  const startRow = sheet.getLastRow() + 1;
+  sheet.getRange(startRow, 1, rows.length, rows[0].length).setValues(rows);
+  return { success: true, count: rows.length };
+}
+
+/**
+ * บันทึกคะแนน ปพ.5 ลงแท็บ PorPor5 (รองรับการอัปเดตทั้งตาราง)
+ */
+function savePorPor5ToSheet(records, userEmail) {
+  if (!Array.isArray(records) || records.length === 0) {
+    return { success: false, message: 'ไม่มีข้อมูล ปพ.5' };
+  }
+
+  const sheet = getOrCreateSheet(SHEETS.PORPOR5, PORPOR5_HEADERS);
+  const nowThai = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
+
+  const rows = records.map(r => [
+    r.studentId || '',
+    r.studentName || '',
+    r.grade || '',
+    Number(r.pdpaScore) || 0,
+    Number(r.logicScore) || 0,
+    Number(r.codingScore) || 0,
+    Number(r.showcaseScore) || 0,
+    Number(r.totalScore) || 0,
+    r.gradeLevel || '0',
+    r.status || 'รอประเมิน',
+    Number(r.indicator1) || 0,
+    Number(r.indicator2) || 0,
+    Number(r.indicator3) || 0,
+    Number(r.indicator4) || 0,
+    r.notes || '',
+    r.updatedAt || nowThai
+  ]);
+
+  if (sheet.getLastRow() > 1) {
+    sheet.getRange(2, 1, sheet.getLastRow() - 1, PORPOR5_HEADERS.length).clearContent();
+  }
+  sheet.getRange(2, 1, rows.length, PORPOR5_HEADERS.length).setValues(rows);
+  return { success: true, count: rows.length, updatedBy: userEmail || '' };
 }
 
 /**
@@ -336,18 +481,23 @@ function getLeaderboard() {
     return { success: true, leaderboard: [] };
   }
 
+  const header = data[0] || [];
+  const hasIdCol = String(header[0] || '').indexOf('เลขประจำตัว') >= 0 || String(header[0] || '').indexOf('รหัส') >= 0;
+  const offset = hasIdCol ? 1 : 0;
+
   const students = [];
   // แถวแรกเป็น Header
   for (let i = 1; i < data.length; i++) {
     const row = data[i];
     students.push({
-      name: row[1],
-      grade: row[2],
-      school: row[3],
-      avatar: row[4],
-      points: parseInt(row[7], 10) || 0,
-      level: row[8],
-      completedModules: row[9]
+      studentId: hasIdCol ? row[0] : '',
+      name: row[1 + offset],
+      grade: row[2 + offset],
+      school: row[3 + offset],
+      avatar: row[4 + offset],
+      points: parseInt(row[7 + offset], 10) || 0,
+      level: row[8 + offset],
+      completedModules: row[9 + offset]
     });
   }
 
@@ -450,32 +600,8 @@ function sendCertificateEmail(studentEmail, studentName, courseTitle) {
  * ============================================================================
  */
 function setupCoderKidsDatabase() {
-  const ss = getDatabaseSpreadsheet();
-  
-  // 1. แผ่นงานนักเรียน
-  const studentSheet = getOrCreateSheet(SHEETS.STUDENTS, [
-    'วันที่อัปเดต', 'ชื่อ-นามสกุล', 'ระดับชั้น/ห้อง', 'โรงเรียน', 'อวตาร',
-    'ฉายาที่เลือก', 'คำแนะนำตัว (Bio)', 'แต้มสะสม', 'เลเวล',
-    'ภารกิจที่สำเร็จ (จาก 4)', 'เหรียญตราที่ปลดล็อก', 'อีเมลผู้ใช้งาน'
-  ]);
-
-  // ตัวอย่างข้อมูลเริ่มต้น
-  if (studentSheet.getLastRow() === 1) {
-    studentSheet.appendRow([
-      Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss'),
-      'ด.ช. ภัทรพล เจริญศิลป์ (ภัทร)',
-      'ป.5/1',
-      'โรงเรียนสาธิตนวัตกรรมคอมพิวเตอร์',
-      '🐱 (avatar_1)',
-      'เซียนโค้ดดิ้งรุ่นจิ๋ว',
-      'ชอบสร้างเกม Scratch และต่อวงจร Micro:bit',
-      120,
-      'LV.2',
-      '3/4',
-      '🛡️ ผู้พิทักษ์ข้อมูล, 🧩 ยอดนักคิดอัลกอริทึม',
-      'student1@coderkids.school'
-    ]);
-  }
+  // 1. แผ่นงานนักเรียน (13 คอลัมน์ มาตรฐานเดียวกับเว็บแอป)
+  getOrCreateSheet(SHEETS.STUDENTS, STUDENTS_HEADERS);
 
   // 2. แผ่นงานบันทึกประจำวัน
   getOrCreateSheet(SHEETS.DAILY_JOURNALS, [
@@ -502,6 +628,9 @@ function setupCoderKidsDatabase() {
     'การดำเนินการ', 'หมายเหตุ', 'สถานะ Streak', 'บทเรียนที่กำลังศึกษา', 'อีเมล'
   ]);
 
-  Logger.log('✅ ติดตั้งฐานข้อมูล Coder Kids บน Google Sheets เรียบร้อยแล้ว!');
+  // 6. แผ่นงาน ปพ.5
+  getOrCreateSheet(SHEETS.PORPOR5, PORPOR5_HEADERS);
+
+  Logger.log('✅ ติดตั้งฐานข้อมูล Coder Kids (13 คอลัมน์ + ปพ.5) บน Google Sheets เรียบร้อยแล้ว!');
   return 'Database setup completed successfully!';
 }

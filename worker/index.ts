@@ -4,7 +4,7 @@
  * Google Sheets Bridge, Classroom Logs, Student Registration, and PorPor 5 (ปพ.5) Sync.
  * Fully compatible with Cloudflare Workers (Static Assets) and Cloudflare Pages (Free Tier — no Google Cloud Billing required).
  */
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import {
   verifyFirebaseIdToken,
   isVerifiedTeacherToken,
@@ -58,18 +58,41 @@ const bookCatalogCache = new Map<string, any>();
 // serve curated educational synthesis immediately without requiring Google Cloud Billing
 let geminiQuotaCooldownUntil = 0;
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-};
+function getSafeCorsHeaders(request?: Request): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    Vary: 'Origin',
+  };
+  const origin = request?.headers.get('Origin')?.trim() || '';
+  if (!origin) return headers;
+  try {
+    const parsed = new URL(origin);
+    const requestUrl = request ? new URL(request.url) : null;
+    const isSameOrigin = Boolean(requestUrl && parsed.origin === requestUrl.origin);
+    const isAllowedHost =
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname.endsWith('.run.app') ||
+      parsed.hostname.endsWith('.pages.dev') ||
+      parsed.hostname.endsWith('.workers.dev') ||
+      parsed.hostname.endsWith('.web.app') ||
+      parsed.hostname.endsWith('.firebaseapp.com');
+    if (isSameOrigin || (parsed.protocol === 'https:' && isAllowedHost) || (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'))) {
+      headers['Access-Control-Allow-Origin'] = parsed.origin;
+    }
+  } catch {
+    // Ignore malformed Origin header
+  }
+  return headers;
+}
 
-function jsonResponse(data: any, status: number = 200): Response {
+function jsonResponse(data: any, status: number = 200, request?: Request): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      ...corsHeaders,
+      ...getSafeCorsHeaders(request),
     },
   });
 }
@@ -83,7 +106,8 @@ async function requireVerifiedTeacherWorker(request: Request) {
       ok: false as const,
       response: jsonResponse(
         { success: false, error: 'Authentication required (valid Firebase ID token)' },
-        401
+        401,
+        request
       ),
     };
   }
@@ -92,7 +116,8 @@ async function requireVerifiedTeacherWorker(request: Request) {
       ok: false as const,
       response: jsonResponse(
         { success: false, error: 'Forbidden: verified teacher account required' },
-        403
+        403,
+        request
       ),
     };
   }
@@ -105,7 +130,7 @@ export default {
 
     // Handle CORS preflight
     if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: corsHeaders });
+      return new Response(null, { status: 204, headers: getSafeCorsHeaders(request) });
     }
 
     // ------------------ API ROUTES ------------------
@@ -386,6 +411,158 @@ export default {
         }
       }
 
+      // 1B-2. AI PROMPT LAB EVALUATION API (Real Gemini 4 Hydrogen)
+      if (url.pathname === '/api/prompt-lab/evaluate' && request.method === 'POST') {
+        try {
+          const body = (await request.json().catch(() => ({}))) as any;
+          const cleanRole = clampString(body.role, 200, '');
+          const cleanTask = clampString(body.task, 600, '');
+          const cleanStyle = clampString(body.style, 200, '');
+          const cleanConstraint = clampString(body.constraint, 300, '');
+          const cleanMission = clampString(body.missionTitle, 160, '');
+
+          if (!cleanTask && !cleanRole) {
+            return jsonResponse(
+              {
+                success: false,
+                errorCode: 'INVALID_PROMPT',
+                error: 'กรุณาระบุบทบาท (Role) หรือคำสั่งงาน (Task) ก่อนส่งให้ AI ประเมินครับ',
+              },
+              400,
+              request
+            );
+          }
+
+          const apiKey = env.GEMINI_API_KEY;
+          if (!apiKey) {
+            return jsonResponse(
+              {
+                success: false,
+                errorCode: 'GEMINI_KEY_MISSING',
+                error: 'ยังไม่ได้ตั้งค่า GEMINI_API_KEY บนเซิร์ฟเวอร์',
+              },
+              503,
+              request
+            );
+          }
+
+          if (Date.now() < geminiQuotaCooldownUntil) {
+            return jsonResponse(
+              {
+                success: false,
+                errorCode: 'QUOTA_COOLDOWN',
+                error: 'ขณะนี้มีการเรียกใช้งาน AI จำนวนมาก กรุณารอสักครู่แล้วลองใหม่อีกครั้งครับ',
+              },
+              429,
+              request
+            );
+          }
+
+          const ai = new GoogleGenAI({
+            apiKey,
+            httpOptions: {
+              headers: {
+                'User-Agent': 'aistudio-build',
+              },
+            },
+          });
+
+          const composedPrompt = [
+            cleanMission ? `ภารกิจอ้างอิง: ${cleanMission}` : '',
+            `Role (บทบาท): ${cleanRole || '(ไม่ได้ระบุ)'}`,
+            `Task (คำสั่งหลัก): ${cleanTask || '(ไม่ได้ระบุ)'}`,
+            `Style / Audience (สไตล์/กลุ่มเป้าหมาย): ${cleanStyle || '(ไม่ได้ระบุ)'}`,
+            `Constraint (เงื่อนไข/ข้อจำกัด): ${cleanConstraint || '(ไม่ได้ระบุ)'}`,
+          ]
+            .filter(Boolean)
+            .join('\n');
+
+          const response = await ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: `ช่วยตอบคำสั่ง Prompt ด้านล่างนี้ให้เด็กประถมอ่านเข้าใจง่าย และให้คะแนนคุณภาพการเขียน Prompt ทั้ง 4 องค์ประกอบ (คะแนนเต็มช่องละ 25 คะแนน รวม 100 คะแนน):\n\n${composedPrompt}`,
+            config: {
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              systemInstruction:
+                'คุณคือ "ครูพี่ AI Prompt Coach" สำหรับนักเรียนประถม (ป.4-ป.6) ทำหน้าที่ 2 อย่างในคำตอบเดียว: 1) แสดงผลลัพธ์คำตอบจริงตาม Role/Task/Style/Constraint ของนักเรียนอย่างสร้างสรรค์ ปลอดภัยต่อเด็ก และสุภาพ (aiReply ความยาวพอเหมาะ อ่านสนุก 4-7 บรรทัด) 2) ประเมินคุณภาพ Prompt ตามเกณฑ์ 4 ด้าน ด้านละ 0-25 คะแนน (roleScore, taskScore, styleScore, constraintScore) พร้อมจุดเด่น (strength) และคำแนะนำเพื่ออัปเกรด Prompt (improvementTip) ตอบเป็น JSON เท่านั้น',
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  aiReply: { type: Type.STRING },
+                  roleScore: { type: Type.INTEGER },
+                  taskScore: { type: Type.INTEGER },
+                  styleScore: { type: Type.INTEGER },
+                  constraintScore: { type: Type.INTEGER },
+                  strength: { type: Type.STRING },
+                  improvementTip: { type: Type.STRING },
+                },
+                required: [
+                  'aiReply',
+                  'roleScore',
+                  'taskScore',
+                  'styleScore',
+                  'constraintScore',
+                  'strength',
+                  'improvementTip',
+                ],
+              },
+            },
+          });
+
+          const parsed = JSON.parse((response.text ?? '{}').trim());
+          const clampRubric = (val: unknown) =>
+            Math.max(0, Math.min(25, Math.round(Number(val) || 0)));
+
+          const roleScore = clampRubric(parsed.roleScore);
+          const taskScore = clampRubric(parsed.taskScore);
+          const styleScore = clampRubric(parsed.styleScore);
+          const constraintScore = clampRubric(parsed.constraintScore);
+
+          return jsonResponse(
+            {
+              success: true,
+              source: 'gemini',
+              aiReply: String(parsed.aiReply || '').trim(),
+              rubric: {
+                roleScore,
+                taskScore,
+                styleScore,
+                constraintScore,
+                totalScore: roleScore + taskScore + styleScore + constraintScore,
+                strength: String(parsed.strength || 'วางโครงสร้างคำสั่งได้ดี'),
+                improvementTip: String(
+                  parsed.improvementTip || 'ลองเพิ่มตัวอย่างหรือข้อจำกัดด้านรูปแบบคำตอบให้ชัดเจนขึ้น'
+                ),
+              },
+            },
+            200,
+            request
+          );
+        } catch (error: any) {
+          if (isQuotaOrRateLimitError(error)) {
+            geminiQuotaCooldownUntil = Date.now() + 60_000;
+            return jsonResponse(
+              {
+                success: false,
+                errorCode: 'RATE_LIMITED',
+                error: 'โควตาการใช้งาน Gemini API เต็มชั่วคราว (429) กรุณารอ 1 นาทีแล้วลองใหม่ครับ',
+              },
+              429,
+              request
+            );
+          }
+          return jsonResponse(
+            {
+              success: false,
+              errorCode: 'GEMINI_UPSTREAM_ERROR',
+              error: error?.message || 'ไม่สามารถเชื่อมต่อ Gemini API ได้ในขณะนี้',
+            },
+            502,
+            request
+          );
+        }
+      }
+
       // 1C. GOOGLE SHEETS BRIDGE TOKEN / GAS WEBAPP CONFIG (Protected by verified teacher Firebase ID token)
       if (url.pathname === '/api/sheets/bridge') {
         const authCheck = await requireVerifiedTeacherWorker(request);
@@ -503,13 +680,15 @@ export default {
       if (url.pathname === '/api/logs/record' && request.method === 'POST') {
         try {
           const authHeader = request.headers.get('Authorization');
-          if (authHeader) {
-            const verified = await verifyFirebaseIdToken(authHeader, {
-              projectId: FIREBASE_PROJECT_ID,
-            });
-            if (!verified) {
-              return jsonResponse({ success: false, error: 'Invalid Firebase ID token' }, 401);
-            }
+          const verified = await verifyFirebaseIdToken(authHeader, {
+            projectId: FIREBASE_PROJECT_ID,
+          });
+          if (!verified || !verified.emailVerified) {
+            return jsonResponse(
+              { success: false, error: 'Authentication required (verified Firebase ID token)' },
+              401,
+              request
+            );
           }
           const log = (await request.json().catch(() => ({}))) as any;
           let directSheetWrite = false;
@@ -525,7 +704,9 @@ export default {
               note: clampString(log.note, 300, 'บันทึกการเข้าเรียนอัตโนมัติ') || 'บันทึกการเข้าเรียนอัตโนมัติ',
               streak: clampString(log.streak, 40, 'Streak 1 วัน') || 'Streak 1 วัน',
               activeModule: clampString(log.activeModule, 60, 'dashboard') || 'dashboard',
-              email: clampString(log.email, 160, ''),
+              email: isVerifiedTeacherToken(verified)
+                ? clampString(log.email, 160, verified.email)
+                : verified.email,
             };
 
             inMemoryLogs.unshift(logItem);
@@ -628,17 +809,18 @@ export default {
       // 4. REGISTER STUDENT PROFILE
       if (url.pathname === '/api/students/register' && request.method === 'POST') {
         try {
-          let verifiedUser: Awaited<ReturnType<typeof verifyFirebaseIdToken>> = null;
           const authHeader = request.headers.get('Authorization');
-          if (authHeader) {
-            verifiedUser = await verifyFirebaseIdToken(authHeader, {
-              projectId: FIREBASE_PROJECT_ID,
-            });
-            if (!verifiedUser) {
-              return jsonResponse({ success: false, error: 'Invalid Firebase ID token' }, 401);
-            }
+          const verifiedUser = await verifyFirebaseIdToken(authHeader, {
+            projectId: FIREBASE_PROJECT_ID,
+          });
+          if (!verifiedUser || !verifiedUser.emailVerified) {
+            return jsonResponse(
+              { success: false, error: 'Authentication required (verified Firebase ID token)' },
+              401,
+              request
+            );
           }
-          const isTeacherReq = Boolean(verifiedUser && isVerifiedTeacherToken(verifiedUser));
+          const isTeacherReq = isVerifiedTeacherToken(verifiedUser);
           const student = (await request.json().catch(() => ({}))) as any;
           let directSheetWrite = false;
           if (student && typeof student.name === 'string' && student.name.trim()) {
@@ -651,22 +833,24 @@ export default {
                 (s.name && cleanName && s.name.trim().toLowerCase() === cleanName.toLowerCase())
             );
 
-            let safePoints = 65;
+            let safePoints = 0;
             const requestedPts = Number.isFinite(Number(student.points))
               ? Math.round(Number(student.points))
-              : 65;
+              : 0;
+            const safeCompletedCount = Number.isFinite(Number(student.completedModulesCount))
+              ? Math.max(0, Math.min(4, Math.round(Number(student.completedModulesCount))))
+              : 0;
 
             if (existingIdx >= 0) {
               const existing = inMemoryStudents[existingIdx];
               if (
                 !isTeacherReq &&
                 existing.email &&
-                verifiedUser?.email &&
                 existing.email.toLowerCase() !== verifiedUser.email.toLowerCase()
               ) {
-                return jsonResponse({ success: false, error: 'Cannot overwrite another student record' }, 403);
+                return jsonResponse({ success: false, error: 'Cannot overwrite another student record' }, 403, request);
               }
-              const prevPts = Number(existing.points) || 65;
+              const prevPts = Number(existing.points) || 0;
               safePoints = isTeacherReq
                 ? Math.max(0, Math.min(100_000, requestedPts))
                 : Math.max(0, Math.min(50_000, Math.min(prevPts + 250, requestedPts)));
@@ -686,7 +870,9 @@ export default {
               avatarId: clampString(student.avatarId, 40, 'avatar_cat') || 'avatar_cat',
               avatarEmoji: clampString(student.avatarEmoji, 16, '🐱') || '🐱',
               registeredAt: clampString(student.registeredAt, 40, nowThai) || nowThai,
-              email: verifiedUser?.email || clampString(student.email || student.contactEmail, 160, ''),
+              email: isTeacherReq
+                ? clampString(student.email || student.contactEmail, 160, verifiedUser.email)
+                : verifiedUser.email,
               points: safePoints,
               bio: clampString(student.bio, 400, 'พร้อมเริ่มต้นเรียนรู้วิทยาการคำนวณและสะสมแต้มผลงาน'),
               role: 'student',
@@ -716,7 +902,7 @@ export default {
 
             if (bridgeToken) {
               try {
-                const pts = studentRecord.points || 65;
+                const pts = studentRecord.points;
                 const userLevel = Math.max(1, Math.floor(pts / 75) + 1);
                 const displayName =
                   studentRecord.name + (studentRecord.nickname ? ` (${studentRecord.nickname})` : '');
@@ -731,7 +917,7 @@ export default {
                   studentRecord.bio || 'พร้อมเรียนรู้วิทยาการคำนวณ',
                   pts,
                   `LV.${userLevel}`,
-                  '1/4',
+                  `${safeCompletedCount}/4`,
                   'เริ่มต้นการเรียนรู้',
                   studentRecord.email || `${studentRecord.studentId}@anubalnara.ac.th`,
                 ];
@@ -762,8 +948,8 @@ export default {
                     action: 'saveProfile',
                     spreadsheetId: TARGET_SPREADSHEET_ID,
                     profile: studentRecord,
-                    points: studentRecord.points || 65,
-                    completedCount: 1,
+                    points: studentRecord.points,
+                    completedCount: safeCompletedCount,
                     badges: [],
                     userEmail: studentRecord.email || `${studentRecord.studentId}@anubalnara.ac.th`,
                   }),

@@ -31,6 +31,10 @@ import {
   recordStudentLoginToGoogleSheet,
   saveProfileToGoogleSheet,
 } from '../services/googleSheetsService.ts';
+import {
+  isCloudFirestoreReadyForUser,
+  listAllStudentsTelemetryFromFirestore,
+} from '../services/firestoreService.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
 
 export interface TeacherNotificationItem {
@@ -49,7 +53,7 @@ export interface TeacherNotificationItem {
   pointsEarned?: number;
   totalPoints?: number;
   completedModulesText?: string;
-  sourceTab: 'Logs' | 'Students' | 'LiveSync';
+  sourceTab: 'Logs' | 'Students' | 'LiveSync' | 'Firestore';
   isRead: boolean;
 }
 
@@ -95,11 +99,11 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
 
   // Monitoring controls
   const [isLiveMonitoring, setIsLiveMonitoring] = useState<boolean>(true);
-  const [pollIntervalSec, setPollIntervalSec] = useState<number>(12);
+  const [pollIntervalSec, setPollIntervalSec] = useState<number>(30);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [isCheckingNow, setIsCheckingNow] = useState<boolean>(false);
   const [lastCheckedTime, setLastCheckedTime] = useState<string>('กำลังเตรียมซิงก์...');
-  const [secondsUntilNextCheck, setSecondsUntilNextCheck] = useState<number>(12);
+  const [secondsUntilNextCheck, setSecondsUntilNextCheck] = useState<number>(30);
   const [sheetSyncStats, setSheetSyncStats] = useState<{
     studentsInSheet: number;
     logsInSheet: number;
@@ -232,7 +236,7 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
       setSheetSyncStats((prev) => ({ ...prev, status: 'syncing' }));
 
       try {
-        const [studentsSheetRes, logsSheetRes, serverLogsRes] = await Promise.all([
+        const [studentsSheetRes, logsSheetRes, serverLogsRes, cloudStudents] = await Promise.all([
           readProfilesFromGoogleSheet(TARGET_SPREADSHEET_ID, STUDENTS_SHEET_TITLE, {
             forceRefresh: isManualTrigger,
           }).catch(() => ({
@@ -252,6 +256,9 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
             const r = await fetch('/api/logs/list', { headers: authHeaders });
             return r.ok ? r.json() : { logs: [] };
           })().catch(() => ({ logs: [] })),
+          isCloudFirestoreReadyForUser()
+            ? listAllStudentsTelemetryFromFirestore(120, { forceRefresh: isManualTrigger }).catch(() => [])
+            : Promise.resolve([]),
         ]);
 
         const studentRows = studentsSheetRes.rows || [];
@@ -347,6 +354,82 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
           }
 
           studentSnapshotsRef.current.set(key, currentSnap);
+        }
+
+        // 1B. Process Cloud Firestore student telemetry snapshots (catches live progress from other devices without Sheets write access)
+        for (const stu of cloudStudents) {
+          if (!stu || !stu.displayName) continue;
+          const key = (stu.email || stu.studentId || stu.displayName).toLowerCase();
+          const prevSnap = studentSnapshotsRef.current.get(key);
+          const completedModules = `${stu.completedModulesCount || 0}/4`;
+          const points = Number(stu.points) || 0;
+          const updatedAt = stu.updatedAtLabel || new Date().toLocaleTimeString('th-TH');
+
+          if (!isInitialLoadRef.current && prevSnap) {
+            const prevModNum = parseInt(prevSnap.completedModules.split('/')[0] || '0', 10) || 0;
+            const currModNum = stu.completedModulesCount || 0;
+
+            if (currModNum > prevModNum) {
+              pushNewNotification(
+                {
+                  id: `fs_stu_mod_${key}_${currModNum}_${points}`,
+                  timestamp: updatedAt,
+                  studentName: stu.displayName,
+                  studentId: stu.studentId,
+                  grade: stu.grade,
+                  school: stu.school,
+                  avatar: stu.avatarEmoji || '🐱',
+                  email: stu.email,
+                  eventType: 'module_complete',
+                  title: `ผ่านโมดูลการเรียนรู้เพิ่มเป็น ${completedModules} โมดูล!`,
+                  detail: `ซิงก์แบบเรียลไทม์จาก Cloud Firestore (คะแนนสะสมรวม ${points} XP)`,
+                  moduleName: `ความก้าวหน้า ${completedModules}`,
+                  pointsEarned: Math.max(50, points - prevSnap.points),
+                  totalPoints: points,
+                  completedModulesText: completedModules,
+                  sourceTab: 'Firestore',
+                  isRead: false,
+                },
+                true
+              );
+            } else if (points > prevSnap.points) {
+              const diffPts = points - prevSnap.points;
+              pushNewNotification(
+                {
+                  id: `fs_stu_pts_${key}_${points}`,
+                  timestamp: updatedAt,
+                  studentName: stu.displayName,
+                  studentId: stu.studentId,
+                  grade: stu.grade,
+                  school: stu.school,
+                  avatar: stu.avatarEmoji || '🐱',
+                  email: stu.email,
+                  eventType: 'mission_complete',
+                  title: `ทำภารกิจสำเร็จและรับแต้มสะสมเพิ่ม +${diffPts} XP (รวม ${points} XP)`,
+                  detail: `ซิงก์ความคืบหน้าล่าสุดจาก Cloud Firestore (ผ่าน ${completedModules} โมดูล)`,
+                  moduleName: 'Cloud Firestore Sync',
+                  pointsEarned: diffPts,
+                  totalPoints: points,
+                  completedModulesText: completedModules,
+                  sourceTab: 'Firestore',
+                  isRead: false,
+                },
+                true
+              );
+            }
+          }
+
+          const existingModNum = prevSnap ? parseInt(prevSnap.completedModules.split('/')[0] || '0', 10) || 0 : 0;
+          studentSnapshotsRef.current.set(key, {
+            studentId: stu.studentId || prevSnap?.studentId || '',
+            name: stu.displayName,
+            grade: stu.grade || prevSnap?.grade || 'ป.4/1',
+            avatar: stu.avatarEmoji || prevSnap?.avatar || '🐱',
+            points: Math.max(prevSnap?.points || 0, points),
+            completedModules: `${Math.max(existingModNum, stu.completedModulesCount || 0)}/4`,
+            updatedAt,
+            email: stu.email || prevSnap?.email || '',
+          });
         }
 
         // 2. Process "Logs" Tab rows from Google Sheet
@@ -461,7 +544,7 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
         });
         setLastCheckedTime(nowStr);
         setSheetSyncStats({
-          studentsInSheet: dataStudentRows.length,
+          studentsInSheet: Math.max(dataStudentRows.length, studentSnapshotsRef.current.size),
           logsInSheet: Math.max(dataLogRows.length, combinedLogs.length),
           status: 'connected',
         });
@@ -1004,7 +1087,14 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
                     <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                       <span>{item.moduleName}</span>
                       <span aria-hidden="true">·</span>
-                      <span>ซิงก์จากแท็บ {item.sourceTab === 'LiveSync' ? 'Logs & Students (Live)' : item.sourceTab}</span>
+                      <span>
+                        ซิงก์จาก{' '}
+                        {item.sourceTab === 'LiveSync'
+                          ? 'Logs & Students (Live)'
+                          : item.sourceTab === 'Firestore'
+                          ? 'Cloud Firestore'
+                          : `แท็บ ${item.sourceTab}`}
+                      </span>
                       {item.completedModulesText && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -1047,10 +1137,10 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
               }}
               className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono tabular-nums text-slate-700 dark:text-slate-200"
             >
-              <option value={8}>ทุก 8 วินาที</option>
-              <option value={12}>ทุก 12 วินาที (แนะนำ)</option>
-              <option value={20}>ทุก 20 วินาที</option>
-              <option value={30}>ทุก 30 วินาที</option>
+              <option value={15}>ทุก 15 วินาที</option>
+              <option value={30}>ทุก 30 วินาที (แนะนำ)</option>
+              <option value={45}>ทุก 45 วินาที</option>
+              <option value={60}>ทุก 60 วินาที</option>
             </select>
           </div>
 

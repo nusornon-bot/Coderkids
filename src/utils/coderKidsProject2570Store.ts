@@ -918,7 +918,9 @@ export function computeProject2570Summary(params: {
   const { roster, examHistory, sessions, behaviorRecords, surveys, contestEntries } = params;
 
   const totalStudentsAssessed = roster.length;
-  const passedStudentsCount = roster.filter((r) => r.status === 'ผ่านเกณฑ์' || r.totalScore >= 60).length;
+  const passedStudentsCount = roster.filter((r) =>
+    r.status ? r.status === 'ผ่านเกณฑ์' : r.totalScore >= 50
+  ).length;
   const passedStudentsPercent =
     totalStudentsAssessed > 0 ? Math.round((passedStudentsCount / totalStudentsAssessed) * 100) : 0;
 
@@ -926,7 +928,7 @@ export function computeProject2570Summary(params: {
     totalStudentsAssessed > 0
       ? Number(
           (
-            roster.reduce((acc, r) => acc + (Number(r.indicator1) || 3), 0) /
+            roster.reduce((acc, r) => acc + (Number(r.indicator1) || 0), 0) /
             totalStudentsAssessed
           ).toFixed(2)
         )
@@ -990,17 +992,22 @@ export interface Project2570LocalState {
   budgetSpentByActivity: Record<ProjectActivityNo, number>;
 }
 
-const STORAGE_KEY = 'coderkids_project_2570_hub_v1';
+const STORAGE_KEY = 'coderkids_project_2570_hub_v2';
 
 export function getDefaultProject2570State(): Project2570LocalState {
   return {
-    sessions: INITIAL_PRACTICE_SESSIONS_2570,
-    behaviorRecords: INITIAL_BEHAVIOR_RECORDS_2570,
-    surveys: INITIAL_SATISFACTION_SURVEYS_2570,
-    contestRubrics: INITIAL_CONTEST_RUBRICS_2570,
-    contestExtraVotes: { proj_1: 12, proj_2: 10, proj_3: 8 },
+    sessions: INITIAL_PRACTICE_SESSIONS_2570.map((s) => ({
+      ...s,
+      status: 'planned' as const,
+      participantCount: 0,
+      notes: '',
+    })),
+    behaviorRecords: [],
+    surveys: [],
+    contestRubrics: {},
+    contestExtraVotes: {},
     votedProjectIds: [],
-    budgetSpentByActivity: { 1: 3000, 2: 3000, 3: 2000, 4: 2000 },
+    budgetSpentByActivity: { 1: 0, 2: 0, 3: 0, 4: 0 },
   };
 }
 
@@ -1028,10 +1035,10 @@ export function loadProject2570LocalState(): Project2570LocalState {
       budgetSpentByActivity:
         parsed.budgetSpentByActivity && typeof parsed.budgetSpentByActivity === 'object'
           ? {
-              1: Number(parsed.budgetSpentByActivity[1] ?? 3000),
-              2: Number(parsed.budgetSpentByActivity[2] ?? 3000),
-              3: Number(parsed.budgetSpentByActivity[3] ?? 2000),
-              4: Number(parsed.budgetSpentByActivity[4] ?? 2000),
+              1: Number(parsed.budgetSpentByActivity[1] ?? 0),
+              2: Number(parsed.budgetSpentByActivity[2] ?? 0),
+              3: Number(parsed.budgetSpentByActivity[3] ?? 0),
+              4: Number(parsed.budgetSpentByActivity[4] ?? 0),
             }
           : fallback.budgetSpentByActivity,
     };

@@ -724,13 +724,11 @@ app.get('/api/sheets/read', async (req, res) => {
 
 app.post('/api/logs/record', async (req, res) => {
   try {
-    if (req.headers.authorization) {
-      const verified = await verifyFirebaseIdToken(req.headers.authorization, {
-        projectId: FIREBASE_PROJECT_ID,
-      });
-      if (!verified) {
-        return res.status(401).json({ success: false, error: 'Invalid Firebase ID token' });
-      }
+    const verified = await verifyFirebaseIdToken(req.headers.authorization, {
+      projectId: FIREBASE_PROJECT_ID,
+    });
+    if (!verified || !verified.emailVerified) {
+      return res.status(401).json({ success: false, error: 'Authentication required (verified Firebase ID token)' });
     }
     const log = req.body;
     let directSheetWrite = false;
@@ -746,11 +744,13 @@ app.post('/api/logs/record', async (req, res) => {
         note: clampString(log.note, 300, 'บันทึกการเข้าเรียนอัตโนมัติ') || 'บันทึกการเข้าเรียนอัตโนมัติ',
         streak: clampString(log.streak, 40, 'Streak 1 วัน') || 'Streak 1 วัน',
         activeModule: clampString(log.activeModule, 60, 'dashboard') || 'dashboard',
-        email: clampString(log.email, 160, ''),
+        email: isVerifiedTeacherToken(verified)
+          ? clampString(log.email, 160, verified.email)
+          : verified.email,
       };
       classroomAccessLogs.unshift(item);
       if (classroomAccessLogs.length > 500) classroomAccessLogs.length = 500;
-      console.log(`[Log Recorded] ${log.studentName} (${log.email || '-'}): ${log.action}`);
+      console.log(`[Log Recorded] ${item.studentName} (${item.email || '-'}): ${item.action}`);
 
       // Relay to Google Sheet TAB "Logs" if teacher token or GAS URL is available
       if (bridgeSheetsAccessToken) {
@@ -844,16 +844,13 @@ const registeredStudentsList: RegisteredStudentData[] = [...initialPersistedStat
 
 app.post('/api/students/register', async (req, res) => {
   try {
-    let verifiedUser: Awaited<ReturnType<typeof verifyFirebaseIdToken>> = null;
-    if (req.headers.authorization) {
-      verifiedUser = await verifyFirebaseIdToken(req.headers.authorization, {
-        projectId: FIREBASE_PROJECT_ID,
-      });
-      if (!verifiedUser) {
-        return res.status(401).json({ success: false, error: 'Invalid Firebase ID token' });
-      }
+    const verifiedUser = await verifyFirebaseIdToken(req.headers.authorization, {
+      projectId: FIREBASE_PROJECT_ID,
+    });
+    if (!verifiedUser || !verifiedUser.emailVerified) {
+      return res.status(401).json({ success: false, error: 'Authentication required (verified Firebase ID token)' });
     }
-    const isTeacherReq = Boolean(verifiedUser && isVerifiedTeacherToken(verifiedUser));
+    const isTeacherReq = isVerifiedTeacherToken(verifiedUser);
     const student = req.body;
     let directSheetWrite = false;
     if (student && typeof student.name === 'string' && student.name.trim()) {
@@ -866,22 +863,24 @@ app.post('/api/students/register', async (req, res) => {
           (s.name && cleanName && s.name.trim().toLowerCase() === cleanName.toLowerCase())
       );
 
-      let safePoints = 65;
+      let safePoints = 0;
       const requestedPts = Number.isFinite(Number(student.points))
         ? Math.round(Number(student.points))
-        : 65;
+        : 0;
+      const safeCompletedCount = Number.isFinite(Number(student.completedModulesCount))
+        ? Math.max(0, Math.min(4, Math.round(Number(student.completedModulesCount))))
+        : 0;
 
       if (existingIdx >= 0) {
         const existing = registeredStudentsList[existingIdx];
         if (
           !isTeacherReq &&
           existing.email &&
-          verifiedUser?.email &&
           existing.email.toLowerCase() !== verifiedUser.email.toLowerCase()
         ) {
           return res.status(403).json({ success: false, error: 'Cannot overwrite another student record' });
         }
-        const prevPts = Number(existing.points) || 65;
+        const prevPts = Number(existing.points) || 0;
         safePoints = isTeacherReq
           ? Math.max(0, Math.min(100_000, requestedPts))
           : Math.max(0, Math.min(50_000, Math.min(prevPts + 250, requestedPts)));
@@ -901,7 +900,9 @@ app.post('/api/students/register', async (req, res) => {
         avatarId: clampString(student.avatarId, 40, 'avatar_cat') || 'avatar_cat',
         avatarEmoji: clampString(student.avatarEmoji, 16, '🐱') || '🐱',
         registeredAt: clampString(student.registeredAt, 40, nowThai) || nowThai,
-        email: verifiedUser?.email || clampString(student.email || student.contactEmail, 160, ''),
+        email: isTeacherReq
+          ? clampString(student.email || student.contactEmail, 160, verifiedUser.email)
+          : verifiedUser.email,
         points: safePoints,
         bio: clampString(student.bio, 400, 'พร้อมเริ่มต้นเรียนรู้วิทยาการคำนวณและสะสมแต้มผลงาน'),
         role: 'student',
@@ -915,12 +916,12 @@ app.post('/api/students/register', async (req, res) => {
         registeredStudentsList.push(studentRecord);
         if (registeredStudentsList.length > 500) registeredStudentsList.shift();
       }
-      console.log(`[Student Registered] ${student.name} (${studentRecord.studentId})`);
+      console.log(`[Student Registered] ${studentRecord.name} (${studentRecord.studentId})`);
 
       // Relay to Google Sheet TAB "Students" if teacher token or GAS URL is available
       if (bridgeSheetsAccessToken) {
         try {
-          const pts = studentRecord.points || 65;
+          const pts = studentRecord.points;
           const userLevel = Math.max(1, Math.floor(pts / 75) + 1);
           const displayName =
             studentRecord.name + (studentRecord.nickname ? ` (${studentRecord.nickname})` : '');
@@ -935,7 +936,7 @@ app.post('/api/students/register', async (req, res) => {
             studentRecord.bio || 'พร้อมเรียนรู้วิทยาการคำนวณ',
             pts,
             `LV.${userLevel}`,
-            '1/4',
+            `${safeCompletedCount}/4`,
             'เริ่มต้นการเรียนรู้',
             studentRecord.email || `${studentRecord.studentId}@anubalnara.ac.th`,
           ];
@@ -966,8 +967,8 @@ app.post('/api/students/register', async (req, res) => {
               action: 'saveProfile',
               spreadsheetId: TARGET_SPREADSHEET_ID,
               profile: studentRecord,
-              points: studentRecord.points || 65,
-              completedCount: 1,
+              points: studentRecord.points,
+              completedCount: safeCompletedCount,
               badges: [],
               userEmail: studentRecord.email || `${studentRecord.studentId}@anubalnara.ac.th`,
             }),

@@ -53,56 +53,57 @@ interface HomeworkDropzoneProps {
   isTeacher?: boolean;
 }
 
-const INITIAL_SUBMISSIONS: HomeworkSubmission[] = [
+const REFERENCE_SAMPLE_SUBMISSIONS: HomeworkSubmission[] = [
   {
-    id: 'sub_1',
+    id: 'sample_1',
     topic: 'ผังงาน (Flowchart) การแก้ปัญหาในชีวิตประจำวัน',
-    title: 'ผังงานการต้มไข่และการคัดแยกขยะในโรงเรียน',
-    studentName: 'ด.ช. พณสร ไทยจินดา',
-    studentClass: 'ป.4/1',
+    title: 'ตัวอย่าง: ผังงานการต้มไข่และการคัดแยกขยะในโรงเรียน',
+    studentName: 'ตัวอย่างผลงาน (ระดับชั้น ป.4)',
+    studentClass: 'ป.4',
     imageUrl: 'https://images.unsplash.com/photo-1588072432836-e10032774350?auto=format&fit=crop&w=600&q=80',
-    reflection: 'ได้ฝึกใช้สัญลักษณ์สี่เหลี่ยมผืนผ้าสำหรับการประมวลผล และสี่เหลี่ยมข้าวหลามตัดสำหรับการตัดสินใจครับ',
-    submittedAt: '09/11/2026 08:45 น.',
+    reflection: 'ตัวอย่างการสะท้อนคิด: ฝึกใช้สัญลักษณ์สี่เหลี่ยมผืนผ้าสำหรับการประมวลผล และสี่เหลี่ยมข้าวหลามตัดสำหรับการตัดสินใจ',
+    submittedAt: 'ตัวอย่างอ้างอิง',
     status: 'graded',
     gradeScore: 5,
-    teacherFeedback: 'ยอดเยี่ยมมาก! ผังงานมีจุดเริ่มต้น-สิ้นสุดครบถ้วน ลำดับขั้นตอนถูกต้องตามมาตรฐาน สพฐ.',
+    teacherFeedback: 'ตัวอย่างคำติชม: ผังงานมีจุดเริ่มต้น-สิ้นสุดครบถ้วน ลำดับขั้นตอนถูกต้องตามมาตรฐาน สพฐ.',
   },
   {
-    id: 'sub_2',
+    id: 'sample_2',
     topic: 'โปรเจกต์ Scratch บล็อกคำสั่งนับคะแนน',
-    title: 'เกมแมวเก็บปลาหลบปูยักษ์ (พร้อมตัวนับคะแนน)',
-    studentName: 'ด.ญ. กัญญาพัชร มณีโชติ',
-    studentClass: 'ป.5/2',
+    title: 'ตัวอย่าง: เกมแมวเก็บปลาหลบปูยักษ์ (พร้อมตัวนับคะแนน)',
+    studentName: 'ตัวอย่างผลงาน (ระดับชั้น ป.5)',
+    studentClass: 'ป.5',
     projectUrl: 'https://scratch.mit.edu/projects/sample-game',
-    reflection: 'ได้สร้างตัวแปร score และใช้ลูป forever พร้อม if touching color ครับ',
-    submittedAt: '08/11/2026 14:20 น.',
+    reflection: 'ตัวอย่างการสะท้อนคิด: สร้างตัวแปร score และใช้ลูป forever พร้อมเงื่อนไข if touching color',
+    submittedAt: 'ตัวอย่างอ้างอิง',
     status: 'graded',
     gradeScore: 5,
-    teacherFeedback: 'เกมสนุกและโค้ดสะอาดมาก มีการใช้ตัวแปรได้ถูกต้องและมีระบบเช็คเงื่อนไขชนะ-แพ้',
+    teacherFeedback: 'ตัวอย่างคำติชม: เกมสนุกและโค้ดสะอาด มีการใช้ตัวแปรและเงื่อนไขชนะ-แพ้ถูกต้อง',
   },
   {
-    id: 'sub_3',
+    id: 'sample_3',
     topic: 'โค้ด Micro:bit วัดอุณหภูมิ & ส่งสัญญาณเตือน',
-    title: 'ระบบเตือนอากาศร้อนในห้องคอมพิวเตอร์ด้วย LED 5×5',
-    studentName: 'ด.ช. ธนกฤต ศรีสุวรรณ',
-    studentClass: 'ป.5/1',
+    title: 'ตัวอย่าง: ระบบเตือนอากาศร้อนในห้องคอมพิวเตอร์ด้วย LED 5×5',
+    studentName: 'ตัวอย่างผลงาน (ระดับชั้น ป.5)',
+    studentClass: 'ป.5',
     projectUrl: 'https://makecode.microbit.org/',
-    reflection: 'ใช้บล็อก input.temperature() เปรียบเทียบกับค่า 32 องศา ถ้าเกินจะร้องเตือนเสียงดัง',
-    submittedAt: '10/11/2026 10:15 น.',
+    reflection: 'ตัวอย่างการสะท้อนคิด: ใช้บล็อก input.temperature() เปรียบเทียบกับค่า 32 องศา เพื่อส่งสัญญาณเตือน',
+    submittedAt: 'ตัวอย่างอ้างอิง',
     status: 'graded',
     gradeScore: 5,
-    teacherFeedback: 'การกำหนดเงื่อนไข Threshold ชัดเจนมาก ช่วยประหยัดไฟในห้องเรียนได้จริงครับ!',
+    teacherFeedback: 'ตัวอย่างคำติชม: กำหนดเงื่อนไข Threshold ชัดเจน ประยุกต์ใช้ในห้องเรียนได้จริง',
   },
   {
-    id: 'sub_4',
+    id: 'sample_4',
     topic: 'รหัสลับเลขฐานสอง Binary Pixel Art 8×8',
-    title: 'ภาพพิกเซลอาร์ทจรวดอวกาศ 8×8 พร้อมรหัสเลขฐานสิบหก (Hex)',
-    studentName: 'ด.ญ. นภัสสร วงศ์สุวรรณ',
-    studentClass: 'ป.6/1',
+    title: 'ตัวอย่าง: ภาพพิกเซลอาร์ทจรวดอวกาศ 8×8 พร้อมรหัสเลขฐานสิบหก (Hex)',
+    studentName: 'ตัวอย่างผลงาน (ระดับชั้น ป.6)',
+    studentClass: 'ป.6',
     imageUrl: 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=600&q=80',
-    reflection: 'เรียนรู้วิธีแปลงเลขฐานสอง 8 บิตเป็นตัวเลขฐานสิบและแสดงภาพกราฟิกด้วยตนเองค่ะ',
-    submittedAt: '11/11/2026 15:40 น.',
-    status: 'pending',
+    reflection: 'ตัวอย่างการสะท้อนคิด: แปลงเลขฐานสอง 8 บิตเป็นตัวเลขฐานสิบและสร้างภาพกราฟิกด้วยตนเอง',
+    submittedAt: 'ตัวอย่างอ้างอิง',
+    status: 'graded',
+    gradeScore: 5,
   },
 ];
 
@@ -834,7 +835,7 @@ export const HomeworkDropzone: React.FC<HomeworkDropzoneProps> = ({
                     </button>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {INITIAL_SUBMISSIONS.map((sub) => (
+                    {REFERENCE_SAMPLE_SUBMISSIONS.map((sub) => (
                       <div
                         key={`ref_${sub.id}`}
                         className="p-4 rounded-2xl border border-dashed border-amber-300 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/20 space-y-2"
@@ -949,7 +950,7 @@ export const HomeworkDropzone: React.FC<HomeworkDropzoneProps> = ({
                   <div className="text-xs font-bold text-amber-700 dark:text-amber-300">
                     ตัวอย่างผลงานนักเรียนสำหรับสาธิตการให้คะแนน:
                   </div>
-                  {INITIAL_SUBMISSIONS.map((sub) => (
+                  {REFERENCE_SAMPLE_SUBMISSIONS.map((sub) => (
                     <div key={`tref_${sub.id}`} className="text-xs text-slate-700 dark:text-slate-300 flex items-center justify-between gap-2">
                       <span>• {sub.title} ({sub.studentName})</span>
                       <span className="font-mono text-amber-600">⭐ {sub.gradeScore || 5}/5</span>

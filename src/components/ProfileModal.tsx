@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { UserProfile, AchievementBadge } from '../types/index.ts';
 import { AVATAR_OPTIONS } from '../data/learningData.ts';
 import { CategorizedAvatarSelector, AvatarSelectionPayload } from './CategorizedAvatarSelector.tsx';
@@ -34,6 +34,17 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [selectedAvatarId, setSelectedAvatarId] = useState(profile.avatarId);
   const [selectedAvatarEmoji, setSelectedAvatarEmoji] = useState(profile.avatarEmoji || '🐱');
   const [selectedTitle, setSelectedTitle] = useState(profile.selectedTitle);
+
+  useEffect(() => {
+    setName(profile.name);
+    setSchool(profile.school || 'โรงเรียนอนุบาลนราธิวาส');
+    setGrade(profile.grade || 'ประถมศึกษาปีที่ 4/1');
+    setBio(profile.bio);
+    setSelectedAvatarId(profile.avatarId);
+    setSelectedAvatarEmoji(profile.avatarEmoji || '🐱');
+    setSelectedTitle(profile.selectedTitle);
+    setIsEditing(false);
+  }, [profile, isOpen]);
 
   if (!isOpen) return null;
 
@@ -103,7 +114,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               <div
                 className={`w-20 h-20 rounded-2xl ${currentAvatar.color} flex items-center justify-center text-4xl shadow-xl ring-4 ring-white/20`}
               >
-                {currentAvatar.emoji}
+                {selectedAvatarEmoji || currentAvatar.emoji}
               </div>
               <div className="absolute -bottom-2 -right-2 px-2 py-0.5 bg-amber-400 text-slate-950 rounded-md font-mono text-[10px] font-extrabold uppercase shadow">
                 LV.{userLevel}

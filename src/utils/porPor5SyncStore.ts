@@ -54,6 +54,12 @@ export interface PorPor5StudentRecord {
     showcase?: boolean;
   };
   examAttempts?: LocalExamAttemptRecord[];
+  gradedHomework?: Array<{
+    id: string;
+    topic: string;
+    title: string;
+    gradeScore: number;
+  }>;
   streakDays?: number;
   isManualOverride?: boolean;
 }
@@ -314,18 +320,78 @@ function extractDomainExamPercents(exams: readonly LocalExamAttemptRecord[]): {
   };
 }
 
+type GradedHomeworkEvidence = {
+  id: string;
+  topic: string;
+  title: string;
+  gradeScore: number;
+};
+
+function extractDomainHomeworkPercents(homeworkList: readonly GradedHomeworkEvidence[]): {
+  pdpa: number | null;
+  logic: number | null;
+  coding: number | null;
+  showcase: number | null;
+  general: number | null;
+} {
+  const buckets = {
+    pdpa: [] as number[],
+    logic: [] as number[],
+    coding: [] as number[],
+    showcase: [] as number[],
+    general: [] as number[],
+  };
+
+  for (const hw of homeworkList) {
+    if (!hw || !(Number(hw.gradeScore) > 0)) continue;
+    const pct = Math.max(0, Math.min(100, Math.round((Number(hw.gradeScore) / 5) * 100)));
+    const text = `${hw.topic || ''} ${hw.title || ''}`.toLowerCase();
+    if (/pdpa|ปลอดภัย|พลเมืองดิจิทัล|ไซเบอร์|มารยาท/.test(text)) {
+      buckets.pdpa.push(pct);
+    } else if (/ผังงาน|flowchart|unplugged|คิดเชิงคำนวณ|ตรรกะ|อัลกอริทึม|binary|เลขฐานสอง/.test(text)) {
+      buckets.logic.push(pct);
+    } else if (/scratch|micro:?bit|python|javascript|coding|โค้ด|โปรแกรม|ai|machine learning|music/.test(text)) {
+      buckets.coding.push(pct);
+    } else if (/โครงงาน|stem|5e|canvas|นำเสนอ|วิเคราะห์ข้อมูล|csv|iot data|showcase/.test(text)) {
+      buckets.showcase.push(pct);
+    } else {
+      buckets.general.push(pct);
+    }
+  }
+
+  const avg = (arr: number[]): number | null =>
+    arr.length > 0 ? arr.reduce((sum, n) => sum + n, 0) / arr.length : null;
+
+  return {
+    pdpa: avg(buckets.pdpa),
+    logic: avg(buckets.logic),
+    coding: avg(buckets.coding),
+    showcase: avg(buckets.showcase),
+    general: avg(buckets.general),
+  };
+}
+
+function combineDomainEvidencePct(examPct: number | null, homeworkPct: number | null): number | null {
+  if (examPct !== null && homeworkPct !== null) {
+    return (examPct + homeworkPct) / 2;
+  }
+  return examPct ?? homeworkPct;
+}
+
 function computeDomainScore(params: {
   completed: boolean;
   domainExamPct: number | null;
+  domainHomeworkPct?: number | null;
   generalExamPct: number | null;
   xpFactor: number;
   maxScore: number;
 }): number {
-  const { completed, domainExamPct, generalExamPct, xpFactor, maxScore } = params;
+  const { completed, domainExamPct, domainHomeworkPct = null, generalExamPct, xpFactor, maxScore } = params;
+  const domainEvidencePct = combineDomainEvidencePct(domainExamPct, domainHomeworkPct);
   if (completed) {
     const qualityRatio =
-      domainExamPct !== null
-        ? domainExamPct / 100
+      domainEvidencePct !== null
+        ? domainEvidencePct / 100
         : generalExamPct !== null
         ? generalExamPct / 100
         : xpFactor;
@@ -334,19 +400,19 @@ function computeDomainScore(params: {
       Math.min(maxScore, Math.round(maxScore * (0.8 + 0.2 * qualityRatio)))
     );
   }
-  if (domainExamPct !== null) {
-    // Only credit up to 40% of domain max score from real domain-specific quiz/exam results before module completion
+  if (domainEvidencePct !== null) {
+    // Only credit up to 40% of domain max score from real domain-specific quiz/exam or graded homework before module completion
     return Math.max(
       0,
-      Math.min(Math.round(maxScore * 0.4), Math.round(maxScore * 0.4 * (domainExamPct / 100)))
+      Math.min(Math.round(maxScore * 0.4), Math.round(maxScore * 0.4 * (domainEvidencePct / 100)))
     );
   }
   return 0;
 }
 
 /**
- * Computes authentic PorPor 5 scores strictly from a student's completed modules
- * and domain-specific exam results. Uncompleted modules without exam evidence score 0.
+ * Computes authentic PorPor 5 scores strictly from a student's completed modules,
+ * domain-specific exam results, and teacher-graded homework. Uncompleted modules without evidence score 0.
  */
 export function computeAutoScoresFromTelemetry(params: {
   baseRecord: PorPor5StudentRecord;
@@ -358,22 +424,26 @@ export function computeAutoScoresFromTelemetry(params: {
     showcase?: boolean;
   };
   examHistory?: LocalExamAttemptRecord[];
+  gradedHomework?: GradedHomeworkEvidence[];
   attendanceCount?: number;
 }): PorPor5StudentRecord {
   const { baseRecord } = params;
   const pts = Math.max(0, Math.round(params.points ?? baseRecord.points ?? 0));
   const xpFactor = Math.min(1, pts / 300);
   const exams = params.examHistory ?? baseRecord.examAttempts ?? [];
+  const homeworkList = params.gradedHomework ?? baseRecord.gradedHomework ?? [];
   const avgExamPct =
     exams.length > 0
       ? exams.reduce((sum, e) => sum + (e.percent || 0), 0) / exams.length
       : null;
   const domainExams = extractDomainExamPercents(exams);
+  const domainHw = extractDomainHomeworkPercents(homeworkList);
 
   const mp = params.moduleProgress ?? baseRecord.completedModules ?? {};
   const pdpaScore = computeDomainScore({
     completed: Boolean(mp.safety),
     domainExamPct: domainExams.pdpa,
+    domainHomeworkPct: domainHw.pdpa,
     generalExamPct: domainExams.general,
     xpFactor,
     maxScore: 25,
@@ -381,6 +451,7 @@ export function computeAutoScoresFromTelemetry(params: {
   const logicScore = computeDomainScore({
     completed: Boolean(mp.thinking),
     domainExamPct: domainExams.logic,
+    domainHomeworkPct: domainHw.logic,
     generalExamPct: domainExams.general,
     xpFactor,
     maxScore: 25,
@@ -388,6 +459,7 @@ export function computeAutoScoresFromTelemetry(params: {
   const codingScore = computeDomainScore({
     completed: Boolean(mp.codingLab),
     domainExamPct: domainExams.coding,
+    domainHomeworkPct: domainHw.coding,
     generalExamPct: domainExams.general,
     xpFactor,
     maxScore: 30,
@@ -395,6 +467,7 @@ export function computeAutoScoresFromTelemetry(params: {
   const showcaseScore = computeDomainScore({
     completed: Boolean(mp.showcase),
     domainExamPct: domainExams.showcase,
+    domainHomeworkPct: domainHw.showcase,
     generalExamPct: domainExams.general,
     xpFactor,
     maxScore: 20,
@@ -414,6 +487,9 @@ export function computeAutoScoresFromTelemetry(params: {
   if (avgExamPct !== null) {
     noteParts.push(`เฉลี่ยสอบ ${Math.round(avgExamPct)}% (${exams.length} ครั้ง)`);
   }
+  if (homeworkList.length > 0) {
+    noteParts.push(`การบ้านตรวจแล้ว ${homeworkList.length} ชิ้น`);
+  }
 
   return recalculateFromModuleScores(
     {
@@ -426,6 +502,7 @@ export function computeAutoScoresFromTelemetry(params: {
         showcase: Boolean(mp.showcase),
       },
       examAttempts: exams,
+      gradedHomework: homeworkList,
       streakDays: params.attendanceCount ?? baseRecord.streakDays,
     },
     {
@@ -441,8 +518,8 @@ export function computeAutoScoresFromTelemetry(params: {
 }
 
 /**
- * Derive a student's real PorPor 5 scores strictly from their actual moduleProgress
- * (or saved manual teacher override). Uncompleted modules default to 0.
+ * Derive a student's real PorPor 5 scores strictly from their actual moduleProgress,
+ * graded homework, and domain exams (or saved manual teacher override). Uncompleted modules default to 0.
  */
 function buildRecordFromStudentData(params: {
   id: string;
@@ -461,6 +538,7 @@ function buildRecordFromStudentData(params: {
     showcase?: boolean;
   };
   examAttempts?: LocalExamAttemptRecord[];
+  gradedHomework?: GradedHomeworkEvidence[];
   streakDays?: number;
   isRealStudent: boolean;
   isCurrentActiveUser: boolean;
@@ -472,11 +550,13 @@ function buildRecordFromStudentData(params: {
   const xpFactor = Math.min(1, pts / 300);
   const mp = params.moduleProgress || {};
   const domainExams = extractDomainExamPercents(params.examAttempts || []);
+  const domainHw = extractDomainHomeworkPercents(params.gradedHomework || []);
 
-  // Only award scores for modules actually completed (or real domain-specific quiz evidence); otherwise 0
+  // Only award scores for modules actually completed (or real domain-specific quiz/homework evidence); otherwise 0
   const basePdpa = computeDomainScore({
     completed: Boolean(mp.safety),
     domainExamPct: domainExams.pdpa,
+    domainHomeworkPct: domainHw.pdpa,
     generalExamPct: domainExams.general,
     xpFactor,
     maxScore: 25,
@@ -484,6 +564,7 @@ function buildRecordFromStudentData(params: {
   const baseLogic = computeDomainScore({
     completed: Boolean(mp.thinking),
     domainExamPct: domainExams.logic,
+    domainHomeworkPct: domainHw.logic,
     generalExamPct: domainExams.general,
     xpFactor,
     maxScore: 25,
@@ -491,6 +572,7 @@ function buildRecordFromStudentData(params: {
   const baseCoding = computeDomainScore({
     completed: Boolean(mp.codingLab),
     domainExamPct: domainExams.coding,
+    domainHomeworkPct: domainHw.coding,
     generalExamPct: domainExams.general,
     xpFactor,
     maxScore: 30,
@@ -498,6 +580,7 @@ function buildRecordFromStudentData(params: {
   const baseShowcase = computeDomainScore({
     completed: Boolean(mp.showcase),
     domainExamPct: domainExams.showcase,
+    domainHomeworkPct: domainHw.showcase,
     generalExamPct: domainExams.general,
     xpFactor,
     maxScore: 20,
@@ -578,6 +661,7 @@ function buildRecordFromStudentData(params: {
         }
       : saved?.completedModules,
     examAttempts: params.examAttempts ?? saved?.examAttempts,
+    gradedHomework: params.gradedHomework ?? saved?.gradedHomework,
     streakDays: params.streakDays ?? saved?.streakDays,
     isManualOverride: hasManualSaved,
   };
@@ -860,6 +944,7 @@ export async function syncPorPor5RosterWithCloud(options: {
   };
   examHistory?: LocalExamAttemptRecord[];
   writeBackToGoogleSheets?: boolean;
+  forceRefresh?: boolean;
 }): Promise<{
   records: PorPor5StudentRecord[];
   sheetSyncedCount: number;
@@ -894,7 +979,7 @@ export async function syncPorPor5RosterWithCloud(options: {
     if (isCloudFirestoreReadyForUser()) {
       const [cloudRecords, cloudStudents] = await Promise.all([
         listPorPor5RecordsFromFirestore().catch(() => []),
-        listAllStudentsTelemetryFromFirestore().catch(() => []),
+        listAllStudentsTelemetryFromFirestore(120, { forceRefresh: options.forceRefresh }).catch(() => []),
       ]);
 
       for (const rec of cloudRecords) {
@@ -1006,8 +1091,9 @@ export async function syncPorPor5RosterWithCloud(options: {
           dateLabel: new Date(ex.createdAtMs).toLocaleDateString('th-TH'),
         }));
 
+        const mappedHomework = Array.isArray(stu.gradedHomework) ? stu.gradedHomework : [];
         const hasLiveTelemetry = Boolean(
-          stu.moduleProgress || mappedExams.length > 0 || stu.points > 0
+          stu.moduleProgress || mappedExams.length > 0 || mappedHomework.length > 0 || stu.points > 0
         );
 
         if (existingKey) {
@@ -1027,6 +1113,7 @@ export async function syncPorPor5RosterWithCloud(options: {
             lastUpdated: stu.updatedAtLabel || prev.lastUpdated,
             completedModules: stu.moduleProgress ?? prev.completedModules,
             examAttempts: mappedExams.length > 0 ? mappedExams : prev.examAttempts,
+            gradedHomework: mappedHomework.length > 0 ? mappedHomework : prev.gradedHomework,
             streakDays: stu.streakDays || prev.streakDays,
             sourceLabel: teacherSavedKeys.has(existingKey)
               ? 'Cloud Firestore (ปพ.5 + ข้อมูลนักเรียนจริง)'
@@ -1043,6 +1130,7 @@ export async function syncPorPor5RosterWithCloud(options: {
                 points: mergedBase.points,
                 moduleProgress: stu.moduleProgress,
                 examHistory: mappedExams,
+                gradedHomework: mappedHomework,
                 attendanceCount: Math.max(1, stu.streakDays || 1),
               })
             );
@@ -1065,6 +1153,7 @@ export async function syncPorPor5RosterWithCloud(options: {
             points: Number(stu.points) || 0,
             moduleProgress: stu.moduleProgress,
             examAttempts: mappedExams,
+            gradedHomework: mappedHomework,
             streakDays: stu.streakDays,
             isRealStudent: true,
             isCurrentActiveUser: false,
@@ -1079,6 +1168,7 @@ export async function syncPorPor5RosterWithCloud(options: {
                   points: Number(stu.points) || 0,
                   moduleProgress: stu.moduleProgress,
                   examHistory: mappedExams,
+                  gradedHomework: mappedHomework,
                   attendanceCount: Math.max(1, stu.streakDays || 1),
                 })
               : built;

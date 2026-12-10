@@ -1277,7 +1277,8 @@ export default function App() {
     amount: number,
     reason: string = 'ผ่านภารกิจการเรียนรู้',
     category: 'safety' | 'thinking' | 'coding' | 'showcase' | 'classroom' = 'classroom',
-    options?: PointAwardOptions
+    options?: PointAwardOptions,
+    completedModulesCountOverride?: number
   ): boolean => {
     const now = Date.now();
     const todayKey = getThailandDateKey();
@@ -1355,7 +1356,7 @@ export default function App() {
           type: 'milestone_points',
           title: `⚡ ยอดเยี่ยมมาก! สะสมแต้มทะลุ ${reached} แต้มแล้ว!`,
           subtitle: `คุณทำกิจกรรมและพัฒนาทักษะวิทยาการคำนวณอย่างต่อเนื่อง สะสมแต้มไปแลกของรางวัลและฉายาพิเศษได้เลย`,
-          pointsAwarded: 20,
+          pointsAwarded: 0,
           totalPoints: newTotal,
           badgeEmoji: '🪙',
           nextStepTitle: 'เปิดศูนย์แลกแต้มรางวัล 🎁',
@@ -1366,7 +1367,10 @@ export default function App() {
 
     // 3. Real-time Notification Broadcast & Automatic Google Sheets Sync
     if (awardedAmount > 0) {
-      const completedCountNow = Object.values(moduleProgress).filter(Boolean).length;
+      const completedCountNow =
+        typeof completedModulesCountOverride === 'number'
+          ? completedModulesCountOverride
+          : Object.values(moduleProgress).filter(Boolean).length;
       const isModuleCompletionReason = reason.includes('สำเร็จการเรียนรู้โมดูล:');
       const eventPayload = {
         id: `rt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1463,114 +1467,115 @@ export default function App() {
   };
 
   const markModuleComplete = (moduleKey: 'safety' | 'thinking' | 'codingLab' | 'showcase') => {
-    setModuleProgress((prev) => {
-      const isAlreadyDone = prev[moduleKey];
-      const updated = { ...prev, [moduleKey]: true };
-      const allDone = Object.values(updated).every(Boolean);
+    const isAlreadyDone = Boolean(moduleProgress[moduleKey]);
+    const updated = { ...moduleProgress, [moduleKey]: true };
+    const allDone = Object.values(updated).every(Boolean);
+    const newCompletedCount = Object.values(updated).filter(Boolean).length;
 
-      // Unlock badges based on module completion
-      setBadges((bList) =>
-        bList.map((b) => {
-          if (moduleKey === 'safety' && b.id === 'badge_pdpa') return { ...b, unlocked: true };
-          if (moduleKey === 'thinking' && b.id === 'badge_logic') return { ...b, unlocked: true };
-          if (moduleKey === 'codingLab' && (b.id === 'badge_scratch_star' || b.id === 'badge_microbit_hacker')) return { ...b, unlocked: true };
-          if (moduleKey === 'showcase' && (b.id === 'badge_peer_champion' || b.id === 'badge_reflector')) return { ...b, unlocked: true };
-          if (allDone && b.id === 'badge_all_rounder') return { ...b, unlocked: true };
-          return b;
-        })
+    setModuleProgress(updated);
+
+    // Unlock badges based on module completion (kept pure outside state updater)
+    const nextBadges = badges.map((b) => {
+      if (moduleKey === 'safety' && b.id === 'badge_pdpa') return { ...b, unlocked: true };
+      if (moduleKey === 'thinking' && b.id === 'badge_logic') return { ...b, unlocked: true };
+      if (moduleKey === 'codingLab' && (b.id === 'badge_scratch_star' || b.id === 'badge_microbit_hacker')) return { ...b, unlocked: true };
+      if (moduleKey === 'showcase' && (b.id === 'badge_peer_champion' || b.id === 'badge_reflector')) return { ...b, unlocked: true };
+      if (allDone && b.id === 'badge_all_rounder') return { ...b, unlocked: true };
+      return b;
+    });
+    setBadges(nextBadges);
+
+    // Trigger ConfettiCelebration particle animation whenever student completes a module or milestone
+    if (!isAlreadyDone) {
+      const awarded = addPoints(
+        50,
+        `สำเร็จการเรียนรู้โมดูล: ${moduleKey}`,
+        moduleKey === 'codingLab' ? 'coding' : moduleKey,
+        { uniqueKey: `module_complete_${moduleKey}` },
+        newCompletedCount
       );
+      const updatedPointsTotal = awarded ? points + 50 : points;
 
-      // Trigger ConfettiCelebration particle animation whenever student completes a module or milestone
-      if (!isAlreadyDone) {
-        addPoints(
-          50,
-          `สำเร็จการเรียนรู้โมดูล: ${moduleKey}`,
-          moduleKey === 'codingLab' ? 'coding' : moduleKey,
-          { uniqueKey: `module_complete_${moduleKey}` }
-        );
+      const moduleMeta: Record<string, { title: string; subtitle: string; emoji: string; next?: string; nextTitle?: string }> = {
+        safety: {
+          title: '🎉 ผ่านโมดูล 1: ความปลอดภัยดิจิทัล & PDPA สำเร็จ!',
+          subtitle: 'ยอดเยี่ยมมาก! คุณได้เรียนรู้การคุ้มครองข้อมูลส่วนบุคคล รหัสผ่าน และมารยาทไซเบอร์ พร้อมรับเกราะคุ้มกันดิจิทัล',
+          emoji: '🛡️',
+          next: 'thinking',
+          nextTitle: 'ลุยโมดูล 2: การคิดเชิงคำนวณและอัลกอริทึม 🚀',
+        },
+        thinking: {
+          title: '🎉 ผ่านโมดูล 2: การคิดเชิงคำนวณและอัลกอริทึม สำเร็จ!',
+          subtitle: 'เก่งมาก! คุณเข้าใจ 4 เสาหลักการคิดเชิงคำนวณ ผังงาน และตรรกะแบบวนซ้ำ พร้อมนำไปเขียนโปรแกรมจริง',
+          emoji: '🧩',
+          next: 'codingLab',
+          nextTitle: 'ลุยโมดูล 3: ปฏิบัติการ Scratch & Micro:bit 🚀',
+        },
+        codingLab: {
+          title: '🎉 ผ่านโมดูล 3: ปฏิบัติการ Scratch & Micro:bit สำเร็จ!',
+          subtitle: 'สุดยอดผลงาน! คุณสร้างโค้ดดิ้งบล็อกและจำลองการทำงานของฮาร์ดแวร์ Micro:bit ได้อย่างสมบูรณ์แบบ',
+          emoji: '💻',
+          next: 'showcase',
+          nextTitle: 'ลุยโมดูล 4: แสดงผลงานและสะท้อนคิด 🚀',
+        },
+        showcase: {
+          title: '🎉 ผ่านโมดูล 4: แสดงผลงานและสะท้อนคิด สำเร็จ!',
+          subtitle: 'ยินดีด้วย! คุณได้แบ่งปันผลงาน ให้ข้อคิดเห็น 2 Stars & A Wish และบันทึกการเรียนรู้อย่างสร้างสรรค์',
+          emoji: '🏆',
+          next: 'dashboard',
+          nextTitle: 'ดูแผนที่ความสำเร็จและเกียรติบัตร 🎓',
+        },
+      };
 
-        const moduleMeta: Record<string, { title: string; subtitle: string; emoji: string; next?: string; nextTitle?: string }> = {
-          safety: {
-            title: '🎉 ผ่านโมดูล 1: ความปลอดภัยดิจิทัล & PDPA สำเร็จ!',
-            subtitle: 'ยอดเยี่ยมมาก! คุณได้เรียนรู้การคุ้มครองข้อมูลส่วนบุคคล รหัสผ่าน และมารยาทไซเบอร์ พร้อมรับเกราะคุ้มกันดิจิทัล',
-            emoji: '🛡️',
-            next: 'thinking',
-            nextTitle: 'ลุยโมดูล 2: การคิดเชิงคำนวณและอัลกอริทึม 🚀',
-          },
-          thinking: {
-            title: '🎉 ผ่านโมดูล 2: การคิดเชิงคำนวณและอัลกอริทึม สำเร็จ!',
-            subtitle: 'เก่งมาก! คุณเข้าใจ 4 เสาหลักการคิดเชิงคำนวณ ผังงาน และตรรกะแบบวนซ้ำ พร้อมนำไปเขียนโปรแกรมจริง',
-            emoji: '🧩',
-            next: 'codingLab',
-            nextTitle: 'ลุยโมดูล 3: ปฏิบัติการ Scratch & Micro:bit 🚀',
-          },
-          codingLab: {
-            title: '🎉 ผ่านโมดูล 3: ปฏิบัติการ Scratch & Micro:bit สำเร็จ!',
-            subtitle: 'สุดยอดผลงาน! คุณสร้างโค้ดดิ้งบล็อกและจำลองการทำงานของฮาร์ดแวร์ Micro:bit ได้อย่างสมบูรณ์แบบ',
-            emoji: '💻',
-            next: 'showcase',
-            nextTitle: 'ลุยโมดูล 4: แสดงผลงานและสะท้อนคิด 🚀',
-          },
-          showcase: {
-            title: '🎉 ผ่านโมดูล 4: แสดงผลงานและสะท้อนคิด สำเร็จ!',
-            subtitle: 'ยินดีด้วย! คุณได้แบ่งปันผลงาน ให้ข้อคิดเห็น 2 Stars & A Wish และบันทึกการเรียนรู้อย่างสร้างสรรค์',
-            emoji: '🏆',
-            next: 'dashboard',
-            nextTitle: 'ดูแผนที่ความสำเร็จและเกียรติบัตร 🎓',
-          },
-        };
+      const meta = moduleMeta[moduleKey];
 
-        const meta = moduleMeta[moduleKey];
-
-        if (allDone) {
-          setCelebrationEvent({
-            id: `celebrate_all_${Date.now()}`,
-            type: 'certificate_unlocked',
-            title: '🎓 ยินดีด้วยอย่างยิ่ง! ผ่านครบทั้ง 4 โมดูลแล้ว!',
-            subtitle: 'คุณสำเร็จหลักสูตรวิทยาการคำนวณและเทคโนโลยีครบทุกด่าน พร้อมขอรับเกียรติบัตรรับรองมาตรฐาน สพฐ. & สสวท.',
-            pointsAwarded: 100,
-            badgeEmoji: '👑',
-            nextStepTitle: 'เปิดดูเกียรติบัตรอย่างเป็นทางการ 🎓',
-            nextStepModule: 'certificate',
-          });
-        } else if (meta) {
-          setCelebrationEvent({
-            id: `celebrate_${moduleKey}_${Date.now()}`,
-            type: 'module_complete',
-            title: meta.title,
-            subtitle: meta.subtitle,
-            pointsAwarded: 50,
-            badgeEmoji: meta.emoji,
-            nextStepTitle: meta.nextTitle,
-            nextStepModule: meta.next,
-          });
-        }
-
-        // Sync completed module status immediately to Google Sheet (Students & Logs tabs)
-        if (localStorage.getItem('coderkids_sync_to_sheets') !== 'nosync') {
-          const newCompletedCount = Object.values(updated).filter(Boolean).length;
-          const activeEmail = auth.currentUser?.email || profile.contactEmail || '';
-          const moduleTitleLabel = meta ? meta.title.replace('🎉 ', '') : `ผ่านโมดูล ${moduleKey} สำเร็จ`;
-          recordStudentLoginToGoogleSheet(
-            TARGET_SPREADSHEET_ID,
-            profile,
-            activeEmail,
-            `${moduleTitleLabel} (+50 XP | สะสม ${newCompletedCount}/4 โมดูล)`,
-            moduleKey
-          ).catch(() => {});
-          saveProfileToGoogleSheet(
-            TARGET_SPREADSHEET_ID,
-            profile,
-            points + 50,
-            newCompletedCount,
-            badges,
-            activeEmail
-          ).catch(() => {});
-        }
+      if (allDone) {
+        setCelebrationEvent({
+          id: `celebrate_all_${Date.now()}`,
+          type: 'certificate_unlocked',
+          title: '🎓 ยินดีด้วยอย่างยิ่ง! ผ่านครบทั้ง 4 โมดูลแล้ว!',
+          subtitle: 'คุณสำเร็จหลักสูตรวิทยาการคำนวณและเทคโนโลยีครบทุกด่าน พร้อมขอรับเกียรติบัตรรับรองมาตรฐาน สพฐ. & สสวท.',
+          pointsAwarded: awarded ? 50 : 0,
+          totalPoints: updatedPointsTotal,
+          badgeEmoji: '👑',
+          nextStepTitle: 'เปิดดูเกียรติบัตรอย่างเป็นทางการ 🎓',
+          nextStepModule: 'certificate',
+        });
+      } else if (meta) {
+        setCelebrationEvent({
+          id: `celebrate_${moduleKey}_${Date.now()}`,
+          type: 'module_complete',
+          title: meta.title,
+          subtitle: meta.subtitle,
+          pointsAwarded: awarded ? 50 : 0,
+          totalPoints: updatedPointsTotal,
+          badgeEmoji: meta.emoji,
+          nextStepTitle: meta.nextTitle,
+          nextStepModule: meta.next,
+        });
       }
 
-      return updated;
-    });
+      // Sync completed module status immediately to Google Sheet (Students & Logs tabs)
+      if (localStorage.getItem('coderkids_sync_to_sheets') !== 'nosync') {
+        const activeEmail = auth.currentUser?.email || profile.contactEmail || '';
+        const moduleTitleLabel = meta ? meta.title.replace('🎉 ', '') : `ผ่านโมดูล ${moduleKey} สำเร็จ`;
+        recordStudentLoginToGoogleSheet(
+          TARGET_SPREADSHEET_ID,
+          profile,
+          activeEmail,
+          `${moduleTitleLabel} (+50 XP | สะสม ${newCompletedCount}/4 โมดูล)`,
+          moduleKey
+        ).catch(() => {});
+        saveProfileToGoogleSheet(
+          TARGET_SPREADSHEET_ID,
+          profile,
+          updatedPointsTotal,
+          newCompletedCount,
+          nextBadges,
+          activeEmail
+        ).catch(() => {});
+      }
+    }
   };
 
   const handleLikeProject = (projId: string) => {

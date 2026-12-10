@@ -123,7 +123,9 @@ export const postToGasWebApp = async (payload: Record<string, any>): Promise<boo
 let isSigningIn = false;
 let cachedAccessToken: string | null = (() => {
   try {
-    return sessionStorage.getItem('coderkids_sheets_access_token') || localStorage.getItem('coderkids_sheets_access_token') || null;
+    // Clean up legacy localStorage token if present; keep OAuth access token in sessionStorage/memory only
+    localStorage.removeItem('coderkids_sheets_access_token');
+    return sessionStorage.getItem('coderkids_sheets_access_token') || null;
   } catch {
     return null;
   }
@@ -167,7 +169,6 @@ export const initAuth = (
       const token =
         cachedAccessToken ||
         sessionStorage.getItem('coderkids_sheets_access_token') ||
-        localStorage.getItem('coderkids_sheets_access_token') ||
         '';
       if (token) {
         cachedAccessToken = token;
@@ -198,7 +199,7 @@ export const googleSignIn = async (
       resetSheetReadCooldown();
       try {
         sessionStorage.setItem('coderkids_sheets_access_token', cachedAccessToken);
-        localStorage.setItem('coderkids_sheets_access_token', cachedAccessToken);
+        localStorage.removeItem('coderkids_sheets_access_token');
         const idToken = await result.user.getIdToken().catch(() => '');
         fetch('/api/sheets/bridge', {
           method: 'POST',
@@ -306,7 +307,7 @@ export const connectTeacherSheetsScope = async (): Promise<{ success: boolean; t
 export const getAccessToken = async (): Promise<string | null> => {
   if (cachedAccessToken) return cachedAccessToken;
   try {
-    const stored = sessionStorage.getItem('coderkids_sheets_access_token') || localStorage.getItem('coderkids_sheets_access_token');
+    const stored = sessionStorage.getItem('coderkids_sheets_access_token');
     if (stored) {
       cachedAccessToken = stored;
       return stored;

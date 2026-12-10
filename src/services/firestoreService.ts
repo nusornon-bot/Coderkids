@@ -2862,16 +2862,35 @@ export interface CloudStudentTelemetryRecord {
     indicatorSummary: string[];
     createdAtMs: number;
   }>;
+  gradedHomework?: Array<{
+    id: string;
+    topic: string;
+    title: string;
+    gradeScore: number;
+  }>;
   updatedAtLabel: string;
+}
+
+const STUDENTS_TELEMETRY_CACHE_TTL_MS = 60_000;
+let studentsTelemetryCache: {
+  key: string;
+  fetchedAt: number;
+  data: CloudStudentTelemetryRecord[];
+} | null = null;
+
+export function invalidateStudentsTelemetryCache(): void {
+  studentsTelemetryCache = null;
 }
 
 /**
  * Fetches all real students who signed in with Google/school email and synced to Cloud Firestore.
  * Uses bounded queries on publicLeaderboard and (for teacher/admin accounts) enriches each student
- * with their real progress state, school email/studentId, and O-NET exam history.
+ * with their real progress state, school email/studentId, graded homework, and O-NET exam history.
+ * Includes a 60-second in-memory TTL cache to protect Firestore read quotas.
  */
 export async function listAllStudentsTelemetryFromFirestore(
-  maxStudents = 120
+  maxStudents = 120,
+  options?: { forceRefresh?: boolean }
 ): Promise<CloudStudentTelemetryRecord[]> {
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
@@ -2879,6 +2898,22 @@ export async function listAllStudentsTelemetryFromFirestore(
   }
 
   const boundedLimit = Math.max(1, Math.min(150, Math.round(maxStudents)));
+  const cacheKey = `${user.uid}:${boundedLimit}`;
+  const now = Date.now();
+  if (
+    !options?.forceRefresh &&
+    studentsTelemetryCache &&
+    studentsTelemetryCache.key === cacheKey &&
+    now - studentsTelemetryCache.fetchedAt < STUDENTS_TELEMETRY_CACHE_TTL_MS
+  ) {
+    return studentsTelemetryCache.data.map((entry) => ({
+      ...entry,
+      moduleProgress: entry.moduleProgress ? { ...entry.moduleProgress } : undefined,
+      examAttempts: [...entry.examAttempts],
+      gradedHomework: entry.gradedHomework ? [...entry.gradedHomework] : undefined,
+    }));
+  }
+
   const studentsByUid = new Map<string, CloudStudentTelemetryRecord>();
 
   // 1. Primary roster discovery from /publicLeaderboard (active students synced via Google OAuth)
@@ -2930,6 +2965,7 @@ export async function listAllStudentsTelemetryFromFirestore(
         claimedActivitiesCount: 0,
         unlockedBadgesCount: 0,
         examAttempts: [],
+        gradedHomework: [],
         updatedAtLabel,
       });
     }
@@ -2937,40 +2973,69 @@ export async function listAllStudentsTelemetryFromFirestore(
     console.warn('Could not list publicLeaderboard for teacher telemetry:', error);
   }
 
-  // 2. Secondary discovery from /homeworkSubmissions (admin only; catches students who submitted work)
+  // 2. Secondary discovery & graded homework aggregation from /homeworkSubmissions (admin only)
   const callerEmail = (user.email || '').trim().toLowerCase();
   const isBootstrappedTeacher = KNOWN_ADMIN_EMAILS.some(
     (known) => callerEmail === known.toLowerCase()
   );
 
+  const homeworkByUid = new Map<
+    string,
+    Array<{ id: string; topic: string; title: string; gradeScore: number }>
+  >();
+
   if (isBootstrappedTeacher) {
     try {
-      const hwSnap = await getDocs(query(collection(db, 'homeworkSubmissions'), limit(80)));
+      const hwSnap = await getDocs(query(collection(db, 'homeworkSubmissions'), limit(120)));
       for (const d of hwSnap.docs) {
         const data = d.data();
         const uid = typeof data.ownerId === 'string' ? data.ownerId.trim() : '';
-        if (!isSafeUid(uid) || studentsByUid.has(uid)) continue;
-        studentsByUid.set(uid, {
-          uid,
-          studentId: '',
-          displayName: String(data.studentName || 'ผู้เรียน Coder Kids').trim() || 'ผู้เรียน Coder Kids',
-          nickname: '',
-          avatarEmoji: '🐱',
-          grade: String(data.studentClass || 'ประถมศึกษาปีที่ 4/1').trim() || 'ประถมศึกษาปีที่ 4/1',
-          school: 'โรงเรียนอนุบาลนราธิวาส',
-          classroomCode: 'COD-2026',
-          email: '',
-          points: 75,
-          completedModulesCount: 0,
-          streakDays: 1,
-          claimedActivitiesCount: 0,
-          unlockedBadgesCount: 0,
-          examAttempts: [],
-          updatedAtLabel: '',
-        });
+        if (!isSafeUid(uid)) continue;
+
+        if (!studentsByUid.has(uid)) {
+          studentsByUid.set(uid, {
+            uid,
+            studentId: '',
+            displayName: String(data.studentName || 'ผู้เรียน Coder Kids').trim() || 'ผู้เรียน Coder Kids',
+            nickname: '',
+            avatarEmoji: '🐱',
+            grade: String(data.studentClass || 'ประถมศึกษาปีที่ 4/1').trim() || 'ประถมศึกษาปีที่ 4/1',
+            school: 'โรงเรียนอนุบาลนราธิวาส',
+            classroomCode: 'COD-2026',
+            email: '',
+            points: 0,
+            completedModulesCount: 0,
+            streakDays: 1,
+            claimedActivitiesCount: 0,
+            unlockedBadgesCount: 0,
+            examAttempts: [],
+            gradedHomework: [],
+            updatedAtLabel: '',
+          });
+        }
+
+        if (data.status === 'graded' && Number(data.gradeScore) > 0) {
+          const score = Math.max(1, Math.min(5, Math.round(Number(data.gradeScore))));
+          const list = homeworkByUid.get(uid) || [];
+          list.push({
+            id: d.id,
+            topic: String(data.topic || ''),
+            title: String(data.title || ''),
+            gradeScore: score,
+          });
+          homeworkByUid.set(uid, list);
+        }
       }
     } catch {
       // Non-admin or empty homework collection — continue with discovered students
+    }
+  }
+
+  // Attach aggregated graded homework to each student record
+  for (const [uid, hwList] of homeworkByUid.entries()) {
+    const entry = studentsByUid.get(uid);
+    if (entry) {
+      entry.gradedHomework = hwList;
     }
   }
 
@@ -3079,6 +3144,12 @@ export async function listAllStudentsTelemetryFromFirestore(
       })
     );
   }
+
+  studentsTelemetryCache = {
+    key: cacheKey,
+    fetchedAt: Date.now(),
+    data: allEntries,
+  };
 
   return allEntries;
 }
