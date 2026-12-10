@@ -26,6 +26,8 @@
 19. **Append-Only Exam History**: `/users/{userId}/examHistory/{attemptId}` stores immutable Mock O-NET and Exam Arena attempt diagnostics (`score`, `percent`, `tabSwitchCount`, `weakestIndicator`), writable only on `create` by `isOwner(userId)` with `allow update: if false` so historical scores cannot be tampered with.
 20. **Team Battle Arena & Multi-Device Student Buzzer**: Only `isAdmin()` can create `/teamBattleRooms/{roomCode}` and update scores/stages. Enrolled participants (`isOwner(id) || isGuestParticipantId(id)`) can join active rooms, send real-time `/buzzes/{buzzId}` entries (`allow update: if false`), and only delete their participant entry if `buzzCount == 0 && hasAnsweredFirstQuestion == false`.
 21. **QR Classroom Attendance Logs**: `/virtualClassrooms/{roomCode}/attendance/{attendanceId}` records QR scan and manual teacher attendance check-ins inside an active room, isolating student reads/lists to their own `recordedByUid == request.auth.uid` while allowing teachers/room hosts full roster inspection and verification.
+22. **Coder Kids 2570 Project Management Records**: `/project2570Records/{recordId}` stores teacher/admin-managed practice schedule sessions (40-hour tracker), behavior/discussion evaluations, and contest rubric scores. Only `isAdmin()` may create, update, or delete records (immutable `teacherUid` and `createdAt`, `updatedAt == request.time`, bounded `payloadJson <= 8000`). Verified users may read/list active records (`resource.data.status == 'active'`) for transparent contest/schedule views; admins may view all statuses.
+23. **Coder Kids 2570 Student Satisfaction Surveys**: `/project2570Surveys/{surveyId}` stores 5-level Likert satisfaction survey responses (`q1Content..q5Overall` in `1..5`, `favoriteActivity` in `1..4`, optional `suggestion <= 400`). Verified students can create and update only their own survey (`ownerId == request.auth.uid`, immutable `ownerId`/`createdAt`). Reads and list queries are strictly isolated to `resource.data.ownerId == request.auth.uid || isAdmin()`.
 
 ---
 
@@ -53,4 +55,6 @@
 20. **Orphaned Virtual Classroom Member Write**: Creating `/virtualClassrooms/NONEXISTENT/members/guest_1234567890` where parent room does not exist.
 21. **Cross-Tenant Progress Read/Write**: Authenticated student `u2` attempting `get` or `update` on `/users/u1/progress/state`.
 22. **Leaderboard PII Injection / Score Spoof**: Student `u1` creating `/publicLeaderboard/u1` with a `contactEmail` shadow field or updating `points: existing().points + 10000`.
+23. **Unauthorized Project 2570 Record Tampering**: Non-admin student attempting `create` or `update` on `/project2570Records/ps_01` to forge 40-hour logs or contest rubric scores.
+24. **Cross-Tenant Survey Scraping / Out-of-Range Likert Injection**: Student `u2` attempting `list` on `/project2570Surveys` for other users' responses, or submitting `q5Overall: 99` outside `1..5`.
 

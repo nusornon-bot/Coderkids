@@ -8,11 +8,11 @@ import {
 } from '../onetBattleSelector';
 
 describe('onetBattleSelector', () => {
-  it('loads all 230 built-in O-NET questions with unique IDs and 4 valid options', () => {
-    expect(BUILTIN_ONET_BATTLE_QUESTIONS.length).toBe(230);
+  it('loads all 250 built-in O-NET questions with unique IDs and 4 valid options', () => {
+    expect(BUILTIN_ONET_BATTLE_QUESTIONS.length).toBe(250);
 
     const idSet = new Set(BUILTIN_ONET_BATTLE_QUESTIONS.map((q) => q.id));
-    expect(idSet.size).toBe(230);
+    expect(idSet.size).toBe(250);
 
     for (const q of BUILTIN_ONET_BATTLE_QUESTIONS) {
       expect(q.id.startsWith('onet_set')).toBe(true);
@@ -55,14 +55,14 @@ describe('onetBattleSelector', () => {
       setFilter: 'all',
       categoryFilter: 'all',
       difficultyFilter: 'all',
-      count: 23,
+      count: 25,
       shuffleOptions: true,
     });
 
-    expect(drawn).toHaveLength(23);
-    expect(new Set(drawn.map((q) => q.id)).size).toBe(23);
-    // Drawing 23 questions across 23 sets via round-robin yields 23 distinct sets
-    expect(new Set(drawn.map((q) => q.setId)).size).toBe(23);
+    expect(drawn).toHaveLength(25);
+    expect(new Set(drawn.map((q) => q.id)).size).toBe(25);
+    // Drawing 25 questions across 25 sets via round-robin yields 25 distinct sets
+    expect(new Set(drawn.map((q) => q.setId)).size).toBe(25);
   });
 
   it('caps requested count to available filtered pool without failing', () => {
@@ -95,7 +95,7 @@ describe('onetBattleSelector', () => {
 
   it('computes accurate breakdown counts across sets, categories, difficulties, and choices', () => {
     const breakdown = getOnetBankBreakdownCounts(BUILTIN_ONET_BATTLE_QUESTIONS);
-    expect(breakdown.total).toBe(230);
+    expect(breakdown.total).toBe(250);
     expect(breakdown.bySet.set1).toBe(10);
     expect(breakdown.bySet.set10).toBe(10);
     expect(breakdown.bySet.set11).toBe(10);
@@ -103,14 +103,16 @@ describe('onetBattleSelector', () => {
     expect(breakdown.bySet.set21).toBe(10);
     expect(breakdown.bySet.set22).toBe(10);
     expect(breakdown.bySet.set23).toBe(10);
+    expect(breakdown.bySet.set24).toBe(10);
+    expect(breakdown.bySet.set25).toBe(10);
 
     const diffSum =
       breakdown.byDifficulty.easy +
       breakdown.byDifficulty.medium +
       breakdown.byDifficulty.hard;
-    expect(diffSum).toBe(230);
+    expect(diffSum).toBe(250);
 
     const choiceSum = breakdown.byCorrectIndex.reduce((acc, n) => acc + n, 0);
-    expect(choiceSum).toBe(230);
+    expect(choiceSum).toBe(250);
   });
 });

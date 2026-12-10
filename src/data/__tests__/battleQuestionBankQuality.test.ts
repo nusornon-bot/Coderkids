@@ -98,9 +98,9 @@ describe('Coding Battle Question Bank Quality (144 ข้อ)', () => {
   });
 });
 
-describe('O-NET Battle Question Bank Quality (230 ข้อ)', () => {
-  it('distributes correct answers evenly across A/B/C/D (58/58/57/57) with balanced option lengths', () => {
-    expect(BUILTIN_ONET_BATTLE_QUESTIONS).toHaveLength(230);
+describe('O-NET Battle Question Bank Quality (250 ข้อ)', () => {
+  it('distributes correct answers evenly across A/B/C/D (62/63/62/63) with balanced option lengths', () => {
+    expect(BUILTIN_ONET_BATTLE_QUESTIONS).toHaveLength(250);
     const counts = [0, 0, 0, 0];
     let strictLongestCorrectCount = 0;
 
@@ -128,8 +128,8 @@ describe('O-NET Battle Question Bank Quality (230 ข้อ)', () => {
       }
     }
 
-    expect(counts).toEqual([58, 58, 57, 57]);
-    expect(strictLongestCorrectCount).toBeLessThanOrEqual(78);
+    expect(counts).toEqual([62, 63, 62, 63]);
+    expect(strictLongestCorrectCount).toBeLessThanOrEqual(84);
   });
 });
 
@@ -185,13 +185,13 @@ describe('O-NET Exam Sets 11–20 (Must-Know Indicators & Scenario Synthesis)', 
   });
 });
 
-describe('O-NET & Live Battle Digital Citizenship Sets 21–23 (30 ข้อ)', () => {
+describe('O-NET & Live Battle Digital Citizenship Sets 21–25 (50 ข้อ)', () => {
   const dcQuestions = BUILTIN_ONET_BATTLE_QUESTIONS.filter(
-    (q) => q.setNumber >= 21 && q.setNumber <= 23
+    (q) => q.setNumber >= 21 && q.setNumber <= 25
   );
 
-  it('contains 30 unique Digital Citizenship questions across sets 21–23 (10 each) covering easy/medium/hard', () => {
-    expect(dcQuestions).toHaveLength(30);
+  it('contains 50 unique Digital Citizenship questions across sets 21–25 (10 each) covering easy/medium/hard with detailed explanations', () => {
+    expect(dcQuestions).toHaveLength(50);
     const setCounts: Record<string, number> = {};
     const difficultyBySet: Record<string, Set<string>> = {};
 
@@ -200,18 +200,23 @@ describe('O-NET & Live Battle Digital Citizenship Sets 21–23 (30 ข้อ)', 
       expect(q.indicator).toBe('ว 4.2 ป.6/4');
       expect(q.isMustKnow).toBe(true);
       expect(new Set(q.options.map((o) => o.trim())).size).toBe(4);
+      if (q.setId === 'set25') {
+        expect(q.explanation.trim().length).toBeGreaterThanOrEqual(150);
+      }
       setCounts[q.setId] = (setCounts[q.setId] || 0) + 1;
       if (!difficultyBySet[q.setId]) difficultyBySet[q.setId] = new Set();
       difficultyBySet[q.setId].add(q.difficulty);
     }
 
-    expect(setCounts).toEqual({ set21: 10, set22: 10, set23: 10 });
+    expect(setCounts).toEqual({ set21: 10, set22: 10, set23: 10, set24: 10, set25: 10 });
     expect(Array.from(difficultyBySet.set21)).toEqual(['easy']);
     expect(Array.from(difficultyBySet.set22)).toEqual(['medium']);
     expect(Array.from(difficultyBySet.set23)).toEqual(['hard']);
+    expect(Array.from(difficultyBySet.set24)).toEqual(['medium']);
+    expect(Array.from(difficultyBySet.set25)).toEqual(['hard']);
   });
 
-  it('distributes correct answers [8, 8, 7, 7], >= 2 per choice per set, zero duplicate streaks, and balanced option lengths', () => {
+  it('distributes correct answers [12, 13, 12, 13], >= 2 per choice per set, zero duplicate streaks, and balanced option lengths', () => {
     const globalCounts = [0, 0, 0, 0];
     const perSetCounts: Record<string, [number, number, number, number]> = {};
     let maxStreak = 1;
@@ -251,9 +256,9 @@ describe('O-NET & Live Battle Digital Citizenship Sets 21–23 (30 ข้อ)', 
       }
     });
 
-    expect(globalCounts).toEqual([8, 8, 7, 7]);
+    expect(globalCounts).toEqual([12, 13, 12, 13]);
     expect(maxStreak).toBeLessThanOrEqual(1);
-    expect(strictLongestCorrectCount).toBeLessThanOrEqual(10);
+    expect(strictLongestCorrectCount).toBeLessThanOrEqual(15);
     for (const counts of Object.values(perSetCounts)) {
       for (const c of counts) {
         expect(c).toBeGreaterThanOrEqual(2);

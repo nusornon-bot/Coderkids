@@ -21,7 +21,9 @@ export type OnetExamSetId =
   | 'set20'
   | 'set21'
   | 'set22'
-  | 'set23';
+  | 'set23'
+  | 'set24'
+  | 'set25';
 
 export interface ExamQuestion {
   id: number;

@@ -1611,6 +1611,76 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Project2570Record": {
+      "title": "Project2570Record",
+      "description": "Teacher/Admin-managed record for Coder Kids Project 2570 (practice sessions, behavior/discussion logs, or contest rubrics).",
+      "type": "object",
+      "properties": {
+        "recordType": {
+          "type": "string",
+          "enum": ["practice_session", "behavior_eval", "contest_rubric"]
+        },
+        "activityNo": { "type": "integer" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 8000 },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "teacherUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "recordType",
+        "activityNo",
+        "title",
+        "payloadJson",
+        "status",
+        "teacherUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Project2570Survey": {
+      "title": "Project2570Survey",
+      "description": "Student satisfaction survey response (5-level Likert scale) for Coder Kids Project 2570.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "respondentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "gradeRoom": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "q1Content": { "type": "integer" },
+        "q2CodingFun": { "type": "integer" },
+        "q3SafetyAware": { "type": "integer" },
+        "q4ToolsMedia": { "type": "integer" },
+        "q5Overall": { "type": "integer" },
+        "favoriteActivity": { "type": "integer" },
+        "suggestion": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "respondentName",
+        "gradeRoom",
+        "q1Content",
+        "q2CodingFun",
+        "q3SafetyAware",
+        "q4ToolsMedia",
+        "q5Overall",
+        "favoriteActivity",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1721,6 +1791,14 @@
     "/virtualClassrooms/{roomCode}/attendance/{attendanceId}": {
       "schema": { "$ref": "#/entities/VirtualClassroomAttendance" },
       "description": "Real QR Pass and teacher-verified attendance records inside a VirtualClassroom."
+    },
+    "/project2570Records/{recordId}": {
+      "schema": { "$ref": "#/entities/Project2570Record" },
+      "description": "Teacher-managed Coder Kids 2570 practice sessions, behavior/discussion logs, and contest rubrics."
+    },
+    "/project2570Surveys/{surveyId}": {
+      "schema": { "$ref": "#/entities/Project2570Survey" },
+      "description": "Student satisfaction survey responses for Coder Kids Project 2570."
     }
   }
 }

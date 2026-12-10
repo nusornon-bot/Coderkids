@@ -148,6 +148,9 @@ const ComputingGlossaryModal = lazyNamed(() => import('./components/ComputingGlo
 const OnboardingWizardModal = lazyNamed(() => import('./components/OnboardingWizardModal.tsx'), 'OnboardingWizardModal');
 const FullMockOnetExamModal = lazyNamed(() => import('./components/FullMockOnetExamModal.tsx'), 'FullMockOnetExamModal');
 const ParentSummaryModal = lazyNamed(() => import('./components/ParentSummaryModal.tsx'), 'ParentSummaryModal');
+const CoderKidsProject2570Modal = lazyNamed(() => import('./components/CoderKidsProject2570Modal.tsx'), 'CoderKidsProject2570Modal');
+import type { Project2570TabId } from './components/CoderKidsProject2570Modal.tsx';
+import type { CertificateTrackId } from './components/Module4Showcase/CertificateModal.tsx';
 
 import {
   INITIAL_SHOWCASE_PROJECTS,
@@ -542,6 +545,16 @@ export default function App() {
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [isFullMockOnetOpen, setIsFullMockOnetOpen] = useState(false);
   const [isParentSummaryOpen, setIsParentSummaryOpen] = useState(false);
+  const [project2570Hub, setProject2570Hub] = useState<{
+    open: boolean;
+    tab: Project2570TabId;
+  }>({ open: false, tab: 'schedule' });
+  const [certificatePrefill, setCertificatePrefill] = useState<{
+    track: CertificateTrackId;
+    studentName?: string;
+    awardTitle?: string;
+    projectTitle?: string;
+  } | null>(null);
   const [showcaseDraft, setShowcaseDraft] = useState<LabShowcaseDraft | null>(null);
   const [examBattleHub, setExamBattleHub] = useState<{
     open: boolean;
@@ -2192,6 +2205,9 @@ export default function App() {
         onChangeColorTone={handleSetColorTone}
         onOpenGasExport={() => setIsGasExportModalOpen(true)}
         onOpenAssessmentReport={() => setIsAssessmentReportOpen(true)}
+        onOpenProject2570={(tab: Project2570TabId = 'schedule') =>
+          setProject2570Hub({ open: true, tab })
+        }
         onOpenUnpluggedWorksheets={() => setIsUnpluggedWorksheetsOpen(true)}
         onOpenBugHunter={() => setIsBugHunterOpen(true)}
         onOpenExamArena={() => setIsExamArenaOpen(true)}
@@ -2311,6 +2327,9 @@ export default function App() {
             onOpenAITutor={() => setIsAITutorOpen(true)}
             onOpenGasExport={() => setIsGasExportModalOpen(true)}
             onOpenAssessmentReport={() => setIsAssessmentReportOpen(true)}
+            onOpenProject2570={(tab: Project2570TabId = 'schedule') =>
+              setProject2570Hub({ open: true, tab })
+            }
             onOpenUnpluggedWorksheets={() => setIsUnpluggedWorksheetsOpen(true)}
             onOpenBugHunter={() => setIsBugHunterOpen(true)}
             onOpenExamArena={() => setIsExamArenaOpen(true)}
@@ -2823,6 +2842,18 @@ export default function App() {
               >
                 <span>📊 5. จัดการข้อมูล &amp; Blog (ป.4/4, ป.5/4)</span>
               </button>
+              <button
+                onClick={() => setProject2570Hub({ open: true, tab: 'contest' })}
+                className="flex-1 min-w-[165px] py-2 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap bg-amber-500 hover:bg-amber-600 text-white shadow-sm cursor-pointer"
+              >
+                🏆 ประกวดโครงงาน 2570
+              </button>
+              <button
+                onClick={() => setProject2570Hub({ open: true, tab: 'satisfaction' })}
+                className="flex-1 min-w-[155px] py-2 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm cursor-pointer"
+              >
+                ⭐ ประเมินความพึงพอใจ
+              </button>
             </div>
 
             {showcaseSubTab === 'gallery' && (
@@ -3051,11 +3082,17 @@ export default function App() {
         {isCertificateModalOpen && (
           <CertificateModal
             isOpen={isCertificateModalOpen}
-            onClose={() => setIsCertificateModalOpen(false)}
-            studentName={profile.name}
+            onClose={() => {
+              setIsCertificateModalOpen(false);
+              setCertificatePrefill(null);
+            }}
+            studentName={certificatePrefill?.studentName || profile.name}
             schoolName={profile.school}
             points={points}
             completedCount={completedCount}
+            initialTrack={certificatePrefill?.track || 'core'}
+            initialAwardTitle={certificatePrefill?.awardTitle}
+            initialProjectTitle={certificatePrefill?.projectTitle}
           />
         )}
 
@@ -3329,6 +3366,7 @@ export default function App() {
             onOpenClassroomBattle={() => setIsClassroomBattleOpen(true)}
             onOpenOnetBattle={() => setIsOnetBattleOpen(true)}
             onOpenExamBattleHub={(section = 'practice') => setExamBattleHub({ open: true, section })}
+            onOpenProject2570={(tab = 'schedule') => setProject2570Hub({ open: true, tab })}
           />
         )}
 
@@ -3500,6 +3538,31 @@ export default function App() {
             points={points}
             moduleProgress={moduleProgress}
             transactions={transactions}
+          />
+        )}
+
+        {project2570Hub.open && (
+          <CoderKidsProject2570Modal
+            isOpen={project2570Hub.open}
+            onClose={() => setProject2570Hub((prev) => ({ ...prev, open: false }))}
+            initialTab={project2570Hub.tab}
+            currentProfile={profile}
+            profiles={profiles}
+            currentPoints={points}
+            moduleProgress={moduleProgress}
+            projects={projects}
+            isAdmin={isAdmin}
+            onIssueContestCertificate={(payload) => {
+              setProject2570Hub((prev) => ({ ...prev, open: false }));
+              setCertificatePrefill({
+                track: 'coderKids2570',
+                studentName: payload.studentName,
+                awardTitle: payload.awardTitle,
+                projectTitle: payload.projectTitle,
+              });
+              setIsCertificateModalOpen(true);
+            }}
+            onRewardPoints={(pts, reason, opts) => addPoints(pts, reason, 'showcase', opts)}
           />
         )}
       </Suspense>

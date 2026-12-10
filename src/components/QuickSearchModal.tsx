@@ -64,6 +64,7 @@ interface QuickSearchModalProps {
   onOpenDigitalPassport?: () => void;
   onOpenCertificate?: () => void;
   onOpenExamBattleHub?: (section?: 'practice' | 'battle') => void;
+  onOpenProject2570?: (tab?: 'schedule' | 'behavior' | 'satisfaction' | 'contest' | 'reports') => void;
 }
 
 export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
@@ -91,6 +92,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
   onOpenDigitalPassport,
   onOpenCertificate,
   onOpenExamBattleHub,
+  onOpenProject2570,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -188,6 +190,43 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
             },
           ]
         : []),
+      ...(onOpenProject2570
+        ? [
+            {
+              id: 'feature_project_2570_hub',
+              title: 'ศูนย์บริหารโครงการ Coder Kids 2570 (40 ชม. / รายงานผล A4)',
+              category: 'teacher' as const,
+              categoryLabel: 'บริหารโครงการ 2570',
+              desc: 'ตารางฝึกปฏิบัติ 40 ชม., บันทึกพฤติกรรม ICT & อภิปราย, ประเมินความพึงพอใจ และรายงานผลกิจกรรม 1–4 พิมพ์ A4',
+              keywords: ['2570', 'โครงการ', '40 ชั่วโมง', 'ตารางฝึกปฏิบัติ', 'พฤติกรรม', 'อภิปราย', 'รายงานผล', 'a4', 'อนุบาลนราธิวาส'],
+              icon: FileText,
+              action: () => onOpenProject2570('schedule'),
+              badge: 'ปี 2570',
+            },
+            {
+              id: 'feature_project_2570_contest',
+              title: 'เวทีประกวด "สุดยอดนักสร้างสรรค์ดิจิทัล" & เกียรติบัตร 2570',
+              category: 'modules' as const,
+              categoryLabel: 'กิจกรรมที่ 4',
+              desc: 'ประกวดโครงงาน ป.4–ป.6 คะแนน Rubric กรรมการ + Popular Vote และพิมพ์เกียรติบัตรผู้ชนะทันที',
+              keywords: ['ประกวด', 'สุดยอดนักสร้างสรรค์ดิจิทัล', 'rubric', 'โหวต', 'เกียรติบัตร', 'contest', 'ชนะเลิศ'],
+              icon: Trophy,
+              action: () => onOpenProject2570('contest'),
+              badge: 'ประกวด',
+            },
+            {
+              id: 'feature_project_2570_survey',
+              title: 'แบบประเมินความพึงพอใจโครงการ Coder Kids 2570 (5 ระดับ)',
+              category: 'modules' as const,
+              categoryLabel: 'ประเมินผลโครงการ',
+              desc: 'นักเรียนประเมินความพึงพอใจ 5 ระดับ พร้อมสรุปร้อยละระดับดีขึ้นไปอัตโนมัติ',
+              keywords: ['ความพึงพอใจ', 'แบบประเมิน', 'survey', 'likert', '5 ระดับ'],
+              icon: Sparkles,
+              action: () => onOpenProject2570('satisfaction'),
+              badge: 'แบบสอบถาม',
+            },
+          ]
+        : []),
       ...(onOpenMazeRunner
         ? [
             {
@@ -253,7 +292,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
               title: 'ศูนย์สอบ O-NET & สังเวียนประลองสด (Exam & Battle Hub)',
               category: 'modules' as const,
               categoryLabel: 'สอบ & แข่งสด',
-              desc: 'รวมสอบเดี่ยว O-NET 23 ชุด, Smart Exam, Bebras และ Live Battle 60 วินาทีไว้ที่เดียว',
+              desc: 'รวมสอบเดี่ยว O-NET 25 ชุด, Smart Exam, Bebras และ Live Battle 60 วินาทีไว้ที่เดียว',
               keywords: ['exam', 'battle', 'hub', 'onet', 'สอบ', 'ประลองสด', '60 วินาที', 'bebras'],
               icon: Rocket,
               action: () => onOpenExamBattleHub('practice'),
@@ -384,7 +423,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
               title: 'Live Classroom O-NET Battle ประลอง O-NET สด',
               category: 'teacher' as const,
               categoryLabel: 'เครื่องมือห้องเรียน',
-              desc: 'แข่งขันคลังข้อสอบ O-NET ป.6 (230 ข้อ · รวมพลเมืองดิจิทัล 3 ชุด) สดในห้องเรียนด้วยรหัส Game PIN',
+              desc: 'แข่งขันคลังข้อสอบ O-NET ป.6 (250 ข้อ · รวมพลเมืองดิจิทัล 5 ชุด) สดในห้องเรียนด้วยรหัส Game PIN',
               keywords: ['onet', 'o-net', 'battle', 'onet battle', 'ประลองสด', 'ข้อสอบ', 'pin', 'ห้องเรียน'],
               icon: GraduationCap,
               action: onOpenOnetBattle,

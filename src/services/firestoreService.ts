@@ -3552,3 +3552,162 @@ export async function listPorPor5RecordsFromFirestore(): Promise<CloudPorPor5Rec
     return [];
   }
 }
+
+// ---------------------------------------------------------------------------
+// Direct Firestore Persistence for Coder Kids Project 2570
+// (/project2570Records & /project2570Surveys)
+// ---------------------------------------------------------------------------
+export interface CloudProject2570RecordInput {
+  id: string;
+  recordType: 'practice_session' | 'behavior_eval' | 'contest_rubric';
+  activityNo: 1 | 2 | 3 | 4;
+  title: string;
+  payloadJson: string;
+  status?: 'active' | 'archived';
+}
+
+export async function saveProject2570RecordToFirestore(
+  input: CloudProject2570RecordInput
+): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
+  const safeId = clampStr(input.id, 100, `rec_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const path = `project2570Records/${safeId}`;
+  try {
+    const ref = doc(db, 'project2570Records', safeId);
+    const snap = await getDoc(ref);
+    const payload: Record<string, unknown> = {
+      recordType: input.recordType,
+      activityNo: Math.max(1, Math.min(4, Math.round(input.activityNo || 1))),
+      title: clampStr(input.title, 200, 'รายการโครงการ 2570') || 'รายการโครงการ 2570',
+      payloadJson: clampStr(input.payloadJson, 8000, '{}') || '{}',
+      status: input.status === 'archived' ? 'archived' : 'active',
+      teacherUid: snap.exists() ? String(snap.data()?.teacherUid || user.uid) : user.uid,
+      createdAt: snap.exists() ? snap.data()?.createdAt || serverTimestamp() : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(ref, payload, { merge: false });
+    return true;
+  } catch (error) {
+    console.warn(`[Firestore] Skipped project2570Record write (${path}):`, error);
+    return false;
+  }
+}
+
+export async function listProject2570RecordsFromFirestore(): Promise<CloudProject2570RecordInput[]> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified) return [];
+  try {
+    const q = query(
+      collection(db, 'project2570Records'),
+      where('status', '==', 'active'),
+      limit(150)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      const rt = data.recordType;
+      const recordType: CloudProject2570RecordInput['recordType'] =
+        rt === 'behavior_eval' || rt === 'contest_rubric' ? rt : 'practice_session';
+      const actRaw = Number(data.activityNo || 1);
+      const activityNo = (actRaw >= 1 && actRaw <= 4 ? Math.round(actRaw) : 1) as 1 | 2 | 3 | 4;
+      return {
+        id: d.id,
+        recordType,
+        activityNo,
+        title: String(data.title || ''),
+        payloadJson: String(data.payloadJson || '{}'),
+        status: data.status === 'archived' ? 'archived' : 'active',
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export interface CloudProject2570SurveyInput {
+  id: string;
+  respondentName: string;
+  gradeRoom: string;
+  q1Content: number;
+  q2CodingFun: number;
+  q3SafetyAware: number;
+  q4ToolsMedia: number;
+  q5Overall: number;
+  favoriteActivity: 1 | 2 | 3 | 4;
+  suggestion?: string;
+}
+
+export async function saveProject2570SurveyToFirestore(
+  input: CloudProject2570SurveyInput
+): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
+  const safeId = clampStr(input.id, 100, `sat_${user.uid}`).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const path = `project2570Surveys/${safeId}`;
+  const clamp5 = (n: number) => Math.max(1, Math.min(5, Math.round(Number(n) || 5)));
+  try {
+    const ref = doc(db, 'project2570Surveys', safeId);
+    const snap = await getDoc(ref);
+    const payload: Record<string, unknown> = {
+      ownerId: snap.exists() ? String(snap.data()?.ownerId || user.uid) : user.uid,
+      respondentName: clampStr(input.respondentName, 120, 'ผู้เรียน') || 'ผู้เรียน',
+      gradeRoom: clampStr(input.gradeRoom, 40, 'ป.5/1') || 'ป.5/1',
+      q1Content: clamp5(input.q1Content),
+      q2CodingFun: clamp5(input.q2CodingFun),
+      q3SafetyAware: clamp5(input.q3SafetyAware),
+      q4ToolsMedia: clamp5(input.q4ToolsMedia),
+      q5Overall: clamp5(input.q5Overall),
+      favoriteActivity: Math.max(1, Math.min(4, Math.round(input.favoriteActivity || 3))),
+      ...(input.suggestion && input.suggestion.trim().length > 0
+        ? { suggestion: clampStr(input.suggestion, 400, '') }
+        : {}),
+      createdAt: snap.exists() ? snap.data()?.createdAt || serverTimestamp() : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(ref, payload, { merge: false });
+    return true;
+  } catch (error) {
+    console.warn(`[Firestore] Skipped project2570Survey write (${path}):`, error);
+    return false;
+  }
+}
+
+export async function listProject2570SurveysFromFirestore(
+  isTeacherAdmin: boolean
+): Promise<(CloudProject2570SurveyInput & { ownerId: string; createdAtIso: string })[]> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return [];
+  try {
+    const q = isTeacherAdmin
+      ? query(collection(db, 'project2570Surveys'), limit(200))
+      : query(
+          collection(db, 'project2570Surveys'),
+          where('ownerId', '==', user.uid),
+          limit(20)
+        );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      const favRaw = Number(data.favoriteActivity || 3);
+      const createdTs = data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : new Date().toISOString();
+      return {
+        id: d.id,
+        ownerId: String(data.ownerId || ''),
+        respondentName: String(data.respondentName || 'ผู้เรียน'),
+        gradeRoom: String(data.gradeRoom || 'ป.5/1'),
+        q1Content: Number(data.q1Content || 5),
+        q2CodingFun: Number(data.q2CodingFun || 5),
+        q3SafetyAware: Number(data.q3SafetyAware || 5),
+        q4ToolsMedia: Number(data.q4ToolsMedia || 5),
+        q5Overall: Number(data.q5Overall || 5),
+        favoriteActivity: (favRaw >= 1 && favRaw <= 4 ? Math.round(favRaw) : 3) as 1 | 2 | 3 | 4,
+        suggestion: typeof data.suggestion === 'string' ? data.suggestion : '',
+        createdAtIso: createdTs,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+

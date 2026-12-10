@@ -1,0 +1,225 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CODER_KIDS_PROJECT_2570_META,
+  INITIAL_BEHAVIOR_RECORDS_2570,
+  INITIAL_CONTEST_RUBRICS_2570,
+  INITIAL_PRACTICE_SESSIONS_2570,
+  INITIAL_SATISFACTION_SURVEYS_2570,
+  computeBehaviorSummary,
+  computePracticeHoursSummary,
+  computeProject2570Summary,
+  computeSatisfactionSummary,
+  evaluateBehaviorRecord,
+  rankContestProjects,
+} from '../coderKidsProject2570Store.ts';
+import type { ShowcaseProject } from '../../types/index.ts';
+import type { PorPor5StudentRecord } from '../porPor5SyncStore.ts';
+
+describe('Coder Kids Project 2570 Store & Analytics Engine', () => {
+  it('matches official PDF metadata: 4 activities, 10,000 THB budget, 13 deliverables, 6 signatories', () => {
+    expect(CODER_KIDS_PROJECT_2570_META.activities).toHaveLength(4);
+    const budgetSum = CODER_KIDS_PROJECT_2570_META.activities.reduce(
+      (sum, act) => sum + act.budgetBaht,
+      0
+    );
+    expect(budgetSum).toBe(10000);
+    expect(CODER_KIDS_PROJECT_2570_META.totalBudgetBaht).toBe(10000);
+    expect(CODER_KIDS_PROJECT_2570_META.targetHours).toBe(40);
+    expect(CODER_KIDS_PROJECT_2570_META.targetPassPercent).toBe(85);
+    expect(CODER_KIDS_PROJECT_2570_META.allDeliverables).toHaveLength(13);
+    expect(CODER_KIDS_PROJECT_2570_META.signatories).toHaveLength(6);
+  });
+
+  it('computes 40-hour practice schedule summary accurately across all 4 activities', () => {
+    const summary = computePracticeHoursSummary(INITIAL_PRACTICE_SESSIONS_2570);
+    expect(summary.totalPlannedHours).toBeGreaterThanOrEqual(40);
+    expect(summary.totalCompletedHours).toBeGreaterThanOrEqual(40);
+    expect(summary.meets40HourPlanned).toBe(true);
+    expect(summary.meets40HourCompleted).toBe(true);
+    expect(summary.byActivity[1].completedHours).toBe(8);
+    expect(summary.byActivity[2].completedHours).toBe(10);
+    expect(summary.byActivity[3].completedHours).toBe(16);
+    expect(summary.byActivity[4].completedHours).toBe(8);
+
+    // Partial completion below 40 hours should mark meets40HourCompleted as false
+    const partial = computePracticeHoursSummary(INITIAL_PRACTICE_SESSIONS_2570.slice(0, 2));
+    expect(partial.totalCompletedHours).toBe(8);
+    expect(partial.meets40HourCompleted).toBe(false);
+    expect(partial.progressPercent).toBe(20);
+  });
+
+  it('evaluates technology behavior (16 pts) and classroom discussion (8 pts) with bounds', () => {
+    const first = evaluateBehaviorRecord(INITIAL_BEHAVIOR_RECORDS_2570[0]);
+    expect(first.behaviorSum16).toBe(16);
+    expect(first.discussionSum8).toBe(7);
+    expect(first.totalScore24).toBe(23);
+    expect(first.qualityLevel).toBe('ดีเยี่ยม');
+    expect(first.passedGoodOrAbove).toBe(true);
+
+    const low = evaluateBehaviorRecord({
+      ...INITIAL_BEHAVIOR_RECORDS_2570[0],
+      safeUsage: 1,
+      ethicsCopyright: 2,
+      mediaLiteracy: 1,
+      digitalEmpathy: 1,
+      discussionParticipation: 1,
+      discussionReasoning: 1,
+    });
+    expect(low.totalScore24).toBe(7);
+    expect(low.passedGoodOrAbove).toBe(false);
+    expect(low.qualityLevel).toBe('ควรปรับปรุง');
+
+    const summary = computeBehaviorSummary(INITIAL_BEHAVIOR_RECORDS_2570);
+    expect(summary.count).toBe(INITIAL_BEHAVIOR_RECORDS_2570.length);
+    expect(summary.passGoodPercent).toBe(100);
+  });
+
+  it('analyzes 5-level Likert satisfaction surveys and good-or-higher threshold', () => {
+    const summary = computeSatisfactionSummary(INITIAL_SATISFACTION_SURVEYS_2570);
+    expect(summary.count).toBe(4);
+    expect(summary.overallAvg5).toBeGreaterThanOrEqual(4.5);
+    expect(summary.goodOrHigherPercent).toBe(100);
+    expect(summary.meetsGoodTarget).toBe(true);
+    expect(summary.qualityLabel).toBe('มากที่สุด');
+
+    const mixed = computeSatisfactionSummary([
+      INITIAL_SATISFACTION_SURVEYS_2570[0],
+      {
+        ...INITIAL_SATISFACTION_SURVEYS_2570[0],
+        id: 'sat_low',
+        q1Content: 2,
+        q2CodingFun: 2,
+        q3SafetyAware: 2,
+        q4ToolsMedia: 2,
+        q5Overall: 2,
+      },
+    ]);
+    expect(mixed.goodOrHigherPercent).toBe(50);
+    expect(mixed.meetsGoodTarget).toBe(false);
+  });
+
+  it('ranks Digital Creator Contest projects by 70% Rubric + 30% Popular Vote and assigns award tiers', () => {
+    const sampleProjects: ShowcaseProject[] = [
+      {
+        id: 'proj_1',
+        title: 'เกมแยกขยะอัจฉริยะ',
+        studentName: 'ด.ช. ก',
+        grade: 'ป.6/1',
+        tool: 'Scratch',
+        description: 'เกมฝึกแยกขยะด้วยตัวแปรและลูป',
+        thumbnailUrl: '',
+        codeHighlights: 'repeat / if-else',
+        reflectionNote: 'ฝึกแก้ปัญหาการแยกขยะในโรงเรียน',
+        likes: 20,
+        stage: 'final',
+        tags: ['Scratch'],
+      },
+      {
+        id: 'proj_2',
+        title: 'เครื่องเตือนอุณหภูมิโรงเรือน',
+        studentName: 'ด.ญ. ข',
+        grade: 'ป.5/1',
+        tool: 'Micro:bit',
+        description: 'ใช้เซ็นเซอร์วัดอุณหภูมิและส่งเสียงเตือน',
+        thumbnailUrl: '',
+        codeHighlights: 'temperature > 35',
+        reflectionNote: 'ช่วยเตือนเมื่ออากาศร้อนเกินไป',
+        likes: 10,
+        stage: 'final',
+        tags: ['Micro:bit'],
+      },
+      {
+        id: 'proj_3',
+        title: 'การ์ตูนรู้ทันฟิชชิ่ง',
+        studentName: 'ด.ช. ค',
+        grade: 'ป.4/1',
+        tool: 'Scratch',
+        description: 'สื่อแอนิเมชันความปลอดภัยไซเบอร์',
+        thumbnailUrl: '',
+        codeHighlights: 'broadcast scenes',
+        reflectionNote: 'สื่อสารความปลอดภัยดิจิทัลให้เพื่อน',
+        likes: 5,
+        stage: 'final',
+        tags: ['PDPA'],
+      },
+      {
+        id: 'proj_4',
+        title: 'บอร์ดนับก้าวเดิน',
+        studentName: 'ด.ญ. ง',
+        grade: 'ป.5/2',
+        tool: 'Micro:bit',
+        description: 'ใช้ Accelerometer นับก้าวเดิน',
+        thumbnailUrl: '',
+        codeHighlights: 'on shake -> steps + 1',
+        reflectionNote: 'ส่งเสริมการออกกำลังกาย',
+        likes: 2,
+        stage: 'final',
+        tags: ['Micro:bit'],
+      },
+    ];
+
+    const ranked = rankContestProjects(
+      sampleProjects,
+      INITIAL_CONTEST_RUBRICS_2570,
+      { proj_1: 5, proj_2: 2 }
+    );
+    expect(ranked).toHaveLength(4);
+    expect(ranked[0].project.id).toBe('proj_1');
+    expect(ranked[0].awardTier).toBe('รางวัลชนะเลิศ');
+    expect(ranked[0].finalScore100).toBe(100);
+    expect(ranked[1].awardTier).toBe('รางวัลรองชนะเลิศอันดับ 1');
+    expect(ranked[2].awardTier).toBe('รางวัลรองชนะเลิศอันดับ 2');
+    expect(ranked[3].awardTier).toBe('รางวัลชมเชย');
+  });
+
+  it('synthesizes overall Project 2570 KPI compliance against 85% and 40h targets', () => {
+    const mockRoster: PorPor5StudentRecord[] = Array.from({ length: 10 }, (_, idx) => ({
+      id: `s_${idx}`,
+      studentId: `ST-${idx + 1}`,
+      name: `นักเรียน ${idx + 1}`,
+      nickname: `น้อง${idx + 1}`,
+      gradeLevelTag: 'ป.6',
+      room: '6/1',
+      fullGradeText: 'ป.6/1',
+      school: 'โรงเรียนอนุบาลนราธิวาส',
+      avatarEmoji: '🐱',
+      email: '',
+      points: 400,
+      indicator1: idx < 9 ? 4 : 2,
+      indicator2: 4,
+      indicator3: 3,
+      indicator4: 4,
+      pdpaScore: 22,
+      logicScore: idx < 9 ? 22 : 10,
+      codingScore: 25,
+      showcaseScore: 18,
+      totalScore: idx < 9 ? 87 : 52,
+      rubricAvg: idx < 9 ? 3.75 : 2.0,
+      gradeLevel: idx < 9 ? 'ดีเยี่ยม (4)' : 'ควรปรับปรุง (1)',
+      status: idx < 9 ? 'ผ่านเกณฑ์' : 'ปรับปรุง',
+      attendancePercent: 95,
+      notes: '',
+      isRealStudent: true,
+      isCurrentActiveUser: false,
+      sourceLabel: 'Test',
+      lastUpdated: '2027-08-25',
+    }));
+
+    const summary = computeProject2570Summary({
+      roster: mockRoster,
+      examHistory: [],
+      sessions: INITIAL_PRACTICE_SESSIONS_2570,
+      behaviorRecords: INITIAL_BEHAVIOR_RECORDS_2570,
+      surveys: INITIAL_SATISFACTION_SURVEYS_2570,
+      contestEntries: [],
+    });
+
+    expect(summary.totalStudentsAssessed).toBe(10);
+    expect(summary.passedStudentsPercent).toBe(90);
+    expect(summary.meets85PassTarget).toBe(true);
+    expect(summary.meetsCtGoodTarget).toBe(true);
+    expect(summary.hoursSummary.meets40HourCompleted).toBe(true);
+    expect(summary.satisfactionSummary.meetsGoodTarget).toBe(true);
+    expect(summary.overallPassedKpiCount).toBe(5);
+  });
+});

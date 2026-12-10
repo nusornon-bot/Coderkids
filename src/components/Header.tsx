@@ -81,6 +81,7 @@ interface HeaderProps {
   onPreviewTransition?: () => void;
   onOpenGasExport?: () => void;
   onOpenAssessmentReport?: () => void;
+  onOpenProject2570?: (tab?: 'schedule' | 'behavior' | 'satisfaction' | 'contest' | 'reports') => void;
   onOpenUnpluggedWorksheets?: () => void;
   onOpenBugHunter?: () => void;
   onOpenExamArena?: () => void;
@@ -151,6 +152,7 @@ export const Header: React.FC<HeaderProps> = ({
   lastSyncTime,
   onOpenGasExport,
   onOpenAssessmentReport,
+  onOpenProject2570,
   onOpenUnpluggedWorksheets,
   onOpenBugHunter,
   onOpenExamArena,
@@ -765,7 +767,7 @@ export const Header: React.FC<HeaderProps> = ({
                             <span className="truncate">ศูนย์สังเวียนประลองสด &amp; สอบ O-NET</span>
                             <span className="text-[10px] font-mono text-rose-600 dark:text-rose-400 shrink-0">60 วิ/ข้อ</span>
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">รวมทุกโหมดประลองสด + คลังข้อสอบ 23 ชุดไว้ที่เดียว</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">รวมทุกโหมดประลองสด + คลังข้อสอบ 25 ชุดไว้ที่เดียว</div>
                         </div>
                       </button>
                     )}
@@ -837,7 +839,7 @@ export const Header: React.FC<HeaderProps> = ({
                         <div className="flex-1 min-w-0">
                           <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-orange-700 dark:text-orange-400">
                             <span className="truncate">17.5 Live Classroom O-NET Battle</span>
-                            <span className="text-[10px] font-mono text-orange-600 dark:text-orange-400 shrink-0">230 ข้อ</span>
+                            <span className="text-[10px] font-mono text-orange-600 dark:text-orange-400 shrink-0">250 ข้อ</span>
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">ประลองคลังข้อสอบ O-NET ป.6 สดด้วย PIN</div>
                         </div>
@@ -961,9 +963,9 @@ export const Header: React.FC<HeaderProps> = ({
                         <div className="flex-1 min-w-0">
                           <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-amber-700 dark:text-amber-300">
                             <span className="truncate">1. คลังข้อสอบ O-NET &amp; สสวท. ป.6</span>
-                            <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 shrink-0">23 ชุด (230 ข้อ)</span>
+                            <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 shrink-0">25 ชุด (250 ข้อ)</span>
                           </div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">ฝึกทำข้อสอบ 23 ชุด + กราฟวิเคราะห์จุดแข็งรายบุคคล</div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">ฝึกทำข้อสอบ 25 ชุด + กราฟวิเคราะห์จุดแข็งรายบุคคล</div>
                         </div>
                       </button>
                     )}
@@ -981,7 +983,7 @@ export const Header: React.FC<HeaderProps> = ({
                             <span className="truncate">1.5 Live Classroom O-NET Battle</span>
                             <span className="text-[10px] font-mono text-orange-600 dark:text-orange-400 shrink-0">แข่งสด PIN</span>
                           </div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">ห้องประลองคลังข้อสอบ O-NET สดในห้องเรียน (230 ข้อ)</div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">ห้องประลองคลังข้อสอบ O-NET สดในห้องเรียน (250 ข้อ)</div>
                         </div>
                       </button>
                     )}
@@ -1300,6 +1302,24 @@ export const Header: React.FC<HeaderProps> = ({
                                 <span className="text-[10px] font-mono text-purple-600 dark:text-purple-400 shrink-0">ส่งออก</span>
                               </div>
                               <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">สรุปคะแนนรายบุคคลและส่งออกไฟล์ตาราง</div>
+                            </div>
+                          </button>
+                        )}
+
+                        {onOpenProject2570 && (
+                          <button
+                            onClick={() => handleAction(() => onOpenProject2570('schedule'))}
+                            className="w-full flex items-center gap-3 p-2 rounded-xl text-left hover:bg-amber-50 dark:hover:bg-amber-950/50 text-slate-700 dark:text-slate-200 transition-all cursor-pointer"
+                          >
+                            <div className="w-7 h-7 rounded-lg bg-amber-100 dark:bg-amber-900/60 flex items-center justify-center shrink-0">
+                              <Trophy className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-amber-700 dark:text-amber-300">
+                                <span className="truncate">โครงการ Coder Kids 2570 (40 ชม. / A4)</span>
+                                <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 shrink-0">2570</span>
+                              </div>
+                              <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">ตาราง 40 ชม. · พฤติกรรม · พึงพอใจ · ประกวด · รายงานผล</div>
                             </div>
                           </button>
                         )}
@@ -2055,7 +2075,7 @@ export const Header: React.FC<HeaderProps> = ({
                     className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-orange-700 dark:text-orange-300 hover:bg-orange-100/60 flex items-center justify-between"
                   >
                     <span>17.5 🎓 Live Classroom O-NET Battle</span>
-                    <span className="text-[10px] font-mono">230 ข้อ</span>
+                    <span className="text-[10px] font-mono">250 ข้อ</span>
                   </button>
                 )}
                 {onOpenHeroCards && (
@@ -2104,7 +2124,7 @@ export const Header: React.FC<HeaderProps> = ({
                     className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100/60 flex items-center justify-between"
                   >
                     <span>1. 🏆 คลังข้อสอบ O-NET &amp; สสวท. ป.6</span>
-                    <span className="text-[10px] font-mono font-bold">23 ชุด (230 ข้อ)</span>
+                    <span className="text-[10px] font-mono font-bold">25 ชุด (250 ข้อ)</span>
                   </button>
                 )}
                 {onOpenSmartExam && (
@@ -2236,6 +2256,14 @@ export const Header: React.FC<HeaderProps> = ({
                         className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-purple-700 dark:text-purple-300 hover:bg-purple-100/60 flex items-center justify-between"
                       >
                         <span>16. 📈 รายงานผลสัมฤทธิ์ ปพ.5 (CSV)</span>
+                      </button>
+                    )}
+                    {onOpenProject2570 && (
+                      <button
+                        onClick={() => handleAction(() => onOpenProject2570('schedule'))}
+                        className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-100/60 flex items-center justify-between"
+                      >
+                        <span>🏆 โครงการ Coder Kids 2570 (40 ชม. · ประกวด · รายงาน A4)</span>
                       </button>
                     )}
                     {onOpenTeacherPlans && (

@@ -1,6 +1,16 @@
-import React, { useRef } from 'react';
-import { Award, CheckCircle2, Download, Printer, X, Sparkles, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { Award, CheckCircle2, Printer, X, Sparkles, Trophy } from 'lucide-react';
 import confetti from 'canvas-confetti';
+
+export type CertificateTrackId = 'core' | 'microbit' | 'master' | 'bebras' | 'coderKids2570';
+
+export const PROJECT_2570_AWARD_OPTIONS = [
+  'รางวัลชนะเลิศ',
+  'รางวัลรองชนะเลิศอันดับ 1',
+  'รางวัลรองชนะเลิศอันดับ 2',
+  'รางวัลชมเชย',
+  'ผู้ผ่านการอบรมและนำเสนอโครงงานสร้างสรรค์ดิจิทัล',
+] as const;
 
 interface CertificateModalProps {
   isOpen: boolean;
@@ -9,6 +19,9 @@ interface CertificateModalProps {
   schoolName: string;
   points: number;
   completedCount: number;
+  initialTrack?: CertificateTrackId;
+  initialAwardTitle?: string;
+  initialProjectTitle?: string;
 }
 
 export const CertificateModal: React.FC<CertificateModalProps> = ({
@@ -17,58 +30,116 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
   studentName,
   schoolName,
   points,
-  completedCount,
+  initialTrack = 'core',
+  initialAwardTitle,
+  initialProjectTitle,
 }) => {
   const certRef = useRef<HTMLDivElement | null>(null);
 
-  const [selectedTrack, setSelectedTrack] = React.useState<'core' | 'microbit' | 'master' | 'bebras'>('core');
+  const [selectedTrack, setSelectedTrack] = React.useState<CertificateTrackId>(initialTrack);
   const [customStudentName, setCustomStudentName] = React.useState<string>(studentName);
-  const [customSchoolName, setCustomSchoolName] = React.useState<string>(schoolName);
-  const [teacherName, setTeacherName] = React.useState<string>('ดร. ภาณุพงศ์ เจริญศิลป์ (ครูผู้สอน)');
+  const [customSchoolName, setCustomSchoolName] = React.useState<string>(
+    schoolName || 'โรงเรียนอนุบาลนราธิวาส'
+  );
+  const [teacherName, setTeacherName] = React.useState<string>('นายนุสรณ์ อ่อนทอง และคณะ');
+  const [directorName, setDirectorName] = React.useState<string>('นางสาววันเพ็ญ นุ้ยสกุล');
+  const [awardTitle, setAwardTitle] = React.useState<string>(
+    initialAwardTitle || PROJECT_2570_AWARD_OPTIONS[0]
+  );
+  const [projectTitle, setProjectTitle] = React.useState<string>(
+    initialProjectTitle || 'โครงงานสร้างสรรค์ดิจิทัลเพื่อแก้ปัญหาในชีวิตประจำวัน'
+  );
   const [emailStatus, setEmailStatus] = React.useState<{ text: string; success: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setSelectedTrack(initialTrack);
+    setCustomStudentName(studentName);
+    setCustomSchoolName(
+      initialTrack === 'coderKids2570'
+        ? 'โรงเรียนอนุบาลนราธิวาส'
+        : schoolName || 'โรงเรียนอนุบาลนราธิวาส'
+    );
+    if (initialAwardTitle) setAwardTitle(initialAwardTitle);
+    if (initialProjectTitle) setProjectTitle(initialProjectTitle);
+  }, [isOpen, initialTrack, studentName, schoolName, initialAwardTitle, initialProjectTitle]);
+
+  const certNumber = useMemo(() => {
+    const prefix = selectedTrack === 'coderKids2570' ? 'CK2570-ANB' : 'CH-2026';
+    const seed = Math.abs(
+      `${studentName}-${selectedTrack}-${projectTitle}`
+        .split('')
+        .reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 900000, 100000)
+    );
+    return `${prefix}-${String(100000 + (seed % 899999))}`;
+  }, [studentName, selectedTrack, projectTitle]);
 
   if (!isOpen) return null;
 
-  const tracks = {
+  const isProject2570 = selectedTrack === 'coderKids2570';
+
+  const tracks: Record<
+    CertificateTrackId,
+    {
+      titleEn: string;
+      titleTh: string;
+      curriculum: string;
+      desc: string;
+      badgeColor: string;
+    }
+  > = {
     core: {
       titleEn: 'COMPUTATIONAL THINKING EXPLORER',
       titleTh: 'เกียรติบัตรวิทยาการคำนวณขั้นพื้นฐาน (ป.4)',
-      curriculum: 'หลักสูตรวิทยาการคำนวณและเทคโนโลยีดิจิทัลสร้างสรรค์ (Computing Science & Digital Literacy)',
+      curriculum:
+        'หลักสูตรวิทยาการคำนวณและเทคโนโลยีดิจิทัลสร้างสรรค์ (Computing Science & Digital Literacy)',
       desc: 'ได้ผ่านการเรียนรู้ ปฏิบัติการแก้ปัญหา และพัฒนาผลงานครบทั้ง 4 ด้าน: ความปลอดภัยดิจิทัลและการปกป้องข้อมูลส่วนบุคคล (PDPA), การคิดเป็นลำดับขั้นและออกแบบอัลกอริทึม, ปฏิบัติการเขียนโค้ด Scratch ตลอดจนการสะท้อนผลการเรียนรู้เชิงสร้างสรรค์',
       badgeColor: 'from-amber-400 to-amber-600',
     },
     microbit: {
       titleEn: 'MICRO:BIT & IOT ROBOTICS MAKER',
       titleTh: 'เกียรติบัตรนักประดิษฐ์สมองกลและ IoT (ป.5)',
-      curriculum: 'หลักสูตรระบบสมองกลฝังตัวและการเชื่อมต่อข้อมูลเซนเซอร์ (Embedded Systems & IoT Data Logging)',
+      curriculum:
+        'หลักสูตรระบบสมองกลฝังตัวและการเชื่อมต่อข้อมูลเซนเซอร์ (Embedded Systems & IoT Data Logging)',
       desc: 'มีความเชี่ยวชาญในการเขียนโปรแกรมควบคุมบอร์ด Micro:bit V2, การต่อวงจรเซนเซอร์อุณหภูมิ แสง ความชื้น และการพัฒนาโครงงาน STEM เพื่อแก้ปัญหาในชุมชนและสิ่งแวดล้อม',
       badgeColor: 'from-teal-500 to-emerald-600',
     },
     master: {
       titleEn: 'ADVANCED CODING & ALGORITHMIC MASTER',
       titleTh: 'เกียรติบัตรการเขียนโปรแกรมและการคิดขั้นสูง (ป.6)',
-      curriculum: 'หลักสูตรการคิดเชิงนามธรรมและการเขียนโปรแกรมข้อความ (Text-based & Junior Python Programming)',
+      curriculum:
+        'หลักสูตรการคิดเชิงนามธรรมและการเขียนโปรแกรมข้อความ (Text-based & Junior Python Programming)',
       desc: 'ผ่านการทดสอบสมรรถนะการเขียนโปรแกรมระดับสูง การแก้จุดบกพร่อง (Debugging), การออกแบบอัลกอริทึมค้นหาและเรียงลำดับ ตลอดจนความปลอดภัยและการใช้ AI อย่างมีจริยธรรม',
       badgeColor: 'from-indigo-600 to-purple-600',
     },
     bebras: {
       titleEn: 'BEBRAS COMPUTATIONAL CHALLENGE 2026',
       titleTh: 'เกียรติบัตรผู้พิชิตการคิดเชิงคำนวณนานาชาติ Bebras',
-      curriculum: 'การทดสอบสมรรถนะการคิดเชิงคำนวณตามมาตรฐานสากล (Bebras International Challenge Standard)',
+      curriculum:
+        'การทดสอบสมรรถนะการคิดเชิงคำนวณตามมาตรฐานสากล (Bebras International Challenge Standard)',
       desc: 'ผ่านเกณฑ์ประเมิน 4 เสาหลักการคิดเชิงคำนวณ: การแยกย่อยปัญหา (Decomposition), การจดจำรูปแบบ (Pattern Recognition), การคิดเชิงนามธรรม (Abstraction) และการออกแบบอัลกอริทึม (Algorithm Design)',
       badgeColor: 'from-amber-500 to-rose-600',
+    },
+    coderKids2570: {
+      titleEn: 'CODER KIDS 2570 · DIGITAL CREATOR AWARD',
+      titleTh: 'เกียรติบัตรกิจกรรม "สุดยอดนักสร้างสรรค์ดิจิทัล"',
+      curriculum:
+        'โครงการ Coder Kids โปรแกรมเมอร์รุ่นจิ๋ว ประจำปีงบประมาณ 2570 · ฝ่ายบริหารงานวิชาการ โรงเรียนอนุบาลนราธิวาส',
+      desc: 'ได้เข้าร่วมกิจกรรมฝึกปฏิบัติการคิดเชิงคำนวณ การเขียนโปรแกรมเชิงสร้างสรรค์ และการใช้งานเทคโนโลยีสารสนเทศอย่างปลอดภัยและมีจริยธรรม พร้อมส่งผลงานเข้าร่วมประกวดและนำเสนอโครงงานดิจิทัลได้อย่างยอดเยี่ยม',
+      badgeColor: 'from-amber-500 to-indigo-700',
     },
   };
 
   const currentTrack = tracks[selectedTrack];
-  const displayName = customStudentName.trim() || studentName.trim() || 'ผู้เรียนคนเก่ง วิทยาการคำนวณ';
-  const displaySchool = customSchoolName.trim() || schoolName.trim() || 'ศูนย์การเรียนรู้ดิจิทัล CodingHero';
+  const displayName =
+    customStudentName.trim() || studentName.trim() || 'ผู้เรียนคนเก่ง วิทยาการคำนวณ';
+  const displaySchool =
+    customSchoolName.trim() || schoolName.trim() || 'โรงเรียนอนุบาลนราธิวาส';
   const certDate = new Date().toLocaleDateString('th-TH', {
     year: 'numeric',
     month: 'long',
     day: 'numeric',
   });
-  const certNumber = `CH-2026-${Math.floor(100000 + Math.random() * 900000)}`;
 
   const handlePrint = () => {
     window.print();
@@ -83,35 +154,39 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto">
-      <div className="bg-white rounded-3xl border border-slate-200 max-w-4xl w-full p-6 sm:p-8 shadow-2xl my-8">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto print:static print:bg-white print:p-0">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-700 max-w-4xl w-full p-6 sm:p-8 shadow-2xl my-8 print:shadow-none print:border-0 print:my-0 print:p-0">
         {/* Top Modal Controls */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
+        <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 mb-5 print:hidden">
           <div className="flex items-center gap-2">
-            <Award className="w-5 h-5 text-indigo-600" />
-            <h3 className="text-lg font-bold text-slate-900">เกียรติบัตรมาตรฐานรับรองการเรียนรู้</h3>
+            <Award className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+              เกียรติบัตรมาตรฐานรับรองการเรียนรู้และรางวัลประกวดโครงงาน
+            </h3>
           </div>
           <div className="flex items-center gap-2">
             <button
               onClick={handleTriggerConfetti}
-              className="p-2 text-amber-500 hover:bg-amber-50 rounded-lg transition-colors"
+              className="p-2 text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/40 rounded-lg transition-colors cursor-pointer"
               title="ฉลองความสำเร็จ!"
             >
               <Sparkles className="w-4 h-4" />
             </button>
             <button
               onClick={onClose}
-              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+              className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+              aria-label="ปิดหน้าต่าง"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* Track Selector Pills */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-6">
+        {/* Track Selector */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-5 print:hidden">
           {(
             [
+              { id: 'coderKids2570', label: '🏆 โครงการ Coder Kids 2570' },
               { id: 'core', label: '1. วิทยาการคำนวณ ป.4' },
               { id: 'microbit', label: '2. Micro:bit & IoT ป.5' },
               { id: 'master', label: '3. Coding Master ป.6' },
@@ -121,10 +196,10 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
             <button
               key={t.id}
               onClick={() => setSelectedTrack(t.id)}
-              className={`p-2.5 rounded-xl text-xs font-bold transition-all truncate text-left border ${
+              className={`p-2.5 rounded-xl text-xs font-bold transition-all truncate text-left border cursor-pointer ${
                 selectedTrack === t.id
-                  ? 'bg-indigo-50 border-indigo-500 text-indigo-900 ring-2 ring-indigo-200 shadow-sm'
-                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                  ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-500 text-indigo-900 dark:text-indigo-200 ring-2 ring-indigo-200 dark:ring-indigo-900 shadow-sm'
+                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
               }`}
             >
               {t.label}
@@ -132,47 +207,96 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
           ))}
         </div>
 
-        {/* Editable Name & School inputs */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6 p-3 bg-slate-50 rounded-2xl border border-slate-200 text-xs">
+        {/* Editable Fields */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5 p-3.5 bg-slate-50 dark:bg-slate-800/70 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs print:hidden">
           <div>
-            <label className="block text-slate-500 font-medium mb-1">ชื่อนักเรียน:</label>
+            <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">
+              ชื่อนักเรียนผู้รับเกียรติบัตร:
+            </label>
             <input
               type="text"
               value={customStudentName}
               onChange={(e) => setCustomStudentName(e.target.value)}
-              className="w-full p-2 bg-white rounded-lg border border-slate-300 text-slate-800 font-bold focus:border-indigo-500 outline-none"
+              className="w-full p-2 bg-white dark:bg-slate-900 rounded-lg border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 font-bold focus:border-indigo-500 outline-none"
             />
           </div>
           <div>
-            <label className="block text-slate-500 font-medium mb-1">โรงเรียน / สถาบัน:</label>
+            <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">
+              โรงเรียน / สถาบัน:
+            </label>
             <input
               type="text"
               value={customSchoolName}
               onChange={(e) => setCustomSchoolName(e.target.value)}
-              className="w-full p-2 bg-white rounded-lg border border-slate-300 text-slate-800 font-bold focus:border-indigo-500 outline-none"
+              className="w-full p-2 bg-white dark:bg-slate-900 rounded-lg border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 font-bold focus:border-indigo-500 outline-none"
             />
           </div>
           <div>
-            <label className="block text-slate-500 font-medium mb-1">ชื่อครูผู้รับรอง:</label>
+            <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">
+              {isProject2570 ? 'ผู้รับผิดชอบโครงการ:' : 'ชื่อครูผู้รับรอง:'}
+            </label>
             <input
               type="text"
               value={teacherName}
               onChange={(e) => setTeacherName(e.target.value)}
-              className="w-full p-2 bg-white rounded-lg border border-slate-300 text-slate-800 font-bold focus:border-indigo-500 outline-none"
+              className="w-full p-2 bg-white dark:bg-slate-900 rounded-lg border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 font-bold focus:border-indigo-500 outline-none"
             />
           </div>
+
+          {isProject2570 && (
+            <>
+              <div>
+                <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">
+                  ระดับรางวัลประกวด:
+                </label>
+                <select
+                  value={awardTitle}
+                  onChange={(e) => setAwardTitle(e.target.value)}
+                  className="w-full p-2 bg-white dark:bg-slate-900 rounded-lg border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 font-bold focus:border-indigo-500 outline-none"
+                >
+                  {PROJECT_2570_AWARD_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">
+                  ชื่อผลงาน / โครงงานดิจิทัล:
+                </label>
+                <input
+                  type="text"
+                  value={projectTitle}
+                  onChange={(e) => setProjectTitle(e.target.value)}
+                  className="w-full p-2 bg-white dark:bg-slate-900 rounded-lg border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 font-bold focus:border-indigo-500 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">
+                  ผู้อำนวยการสถานศึกษา:
+                </label>
+                <input
+                  type="text"
+                  value={directorName}
+                  onChange={(e) => setDirectorName(e.target.value)}
+                  className="w-full p-2 bg-white dark:bg-slate-900 rounded-lg border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 font-bold focus:border-indigo-500 outline-none"
+                />
+              </div>
+            </>
+          )}
         </div>
 
         {/* The Printable Certificate Design */}
         <div
           ref={certRef}
-          className="relative bg-gradient-to-br from-amber-50/40 via-white to-indigo-50/40 border-8 border-double border-amber-600/40 rounded-2xl p-8 sm:p-12 text-center shadow-inner"
+          className="relative bg-gradient-to-br from-amber-50/60 via-white to-indigo-50/50 border-8 border-double border-amber-600/50 rounded-2xl p-8 sm:p-12 text-center shadow-inner text-slate-900"
         >
           {/* Certificate Header Emblem */}
           <div
             className={`mx-auto w-16 h-16 rounded-full bg-gradient-to-br ${currentTrack.badgeColor} text-white flex items-center justify-center shadow-md mb-4`}
           >
-            <Award className="w-9 h-9" />
+            {isProject2570 ? <Trophy className="w-8 h-8" /> : <Award className="w-9 h-9" />}
           </div>
 
           <div className="text-xs font-semibold text-amber-700 uppercase tracking-widest mb-1">
@@ -181,50 +305,86 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
           <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mb-2">
             {currentTrack.titleTh}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto mb-6">
+          <p className="text-xs sm:text-sm text-slate-600 max-w-xl mx-auto mb-5">
             {currentTrack.curriculum}
           </p>
 
-          <div className="my-6">
-            <span className="text-xs text-slate-400">ขอมอบเกียรติบัตรฉบับนี้เพื่อแสดงว่า</span>
+          <div className="my-5">
+            <span className="text-xs text-slate-500">ขอมอบเกียรติบัตรฉบับนี้เพื่อแสดงว่า</span>
             <div className="text-xl sm:text-2xl font-bold text-indigo-900 underline decoration-indigo-400 decoration-2 underline-offset-8 my-2">
               {displayName}
             </div>
-            <div className="text-xs text-slate-600">{displaySchool}</div>
+            <div className="text-xs font-medium text-slate-600">{displaySchool}</div>
           </div>
+
+          {isProject2570 && (
+            <div className="my-4 py-3 px-4 rounded-xl bg-amber-50/80 border border-amber-200/80 max-w-xl mx-auto">
+              <div className="text-sm sm:text-base font-extrabold text-amber-900">
+                ได้รับ {awardTitle}
+              </div>
+              <div className="text-xs sm:text-sm text-slate-700 mt-1">
+                ผลงานโครงงานดิจิทัล: <span className="font-semibold text-slate-900">“{projectTitle}”</span>
+              </div>
+            </div>
+          )}
 
           <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto leading-relaxed mb-6">
             {currentTrack.desc}
           </p>
 
-          {/* Badges and metadata */}
-          <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-slate-500 pt-4 border-t border-slate-200">
-            <span>คะแนนสะสม: <strong className="text-indigo-700 tabular-nums">{points} แต้ม</strong></span>
+          {/* Metadata strip (zero static pills) */}
+          <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-slate-500 pt-4 border-t border-slate-200">
+            {isProject2570 ? (
+              <span>
+                ปีงบประมาณ: <strong className="text-indigo-800 tabular-nums">พ.ศ. 2570</strong>
+              </span>
+            ) : (
+              <span>
+                คะแนนสะสม: <strong className="text-indigo-700 tabular-nums">{points} แต้ม</strong>
+              </span>
+            )}
             <span aria-hidden="true">·</span>
-            <span>วันที่ออกเอกสาร: <strong className="text-slate-700">{certDate}</strong></span>
+            <span>
+              วันที่ออกเอกสาร: <strong className="text-slate-700">{certDate}</strong>
+            </span>
             <span aria-hidden="true">·</span>
-            <span>เลขที่เกียรติบัตร: <strong className="font-mono text-slate-700">{certNumber}</strong></span>
+            <span>
+              เลขที่เกียรติบัตร: <strong className="font-mono text-slate-700 tabular-nums">{certNumber}</strong>
+            </span>
           </div>
 
           {/* Signatures */}
-          <div className="mt-8 pt-6 border-t border-slate-100 grid grid-cols-2 gap-8 max-w-md mx-auto text-xs text-slate-500">
+          <div className="mt-8 pt-6 border-t border-slate-100 grid grid-cols-2 gap-8 max-w-lg mx-auto text-xs text-slate-500">
             <div>
-              <div className="font-serif italic font-bold text-slate-800 text-sm mb-1">{teacherName}</div>
-              <div className="border-t border-slate-300 pt-1">ครูผู้สอน / ผู้ประเมินการเรียนรู้</div>
+              <div className="font-serif italic font-bold text-slate-800 text-sm mb-1">
+                {teacherName}
+              </div>
+              <div className="border-t border-slate-300 pt-1">
+                {isProject2570
+                  ? 'ผู้รับผิดชอบโครงการ Coder Kids โปรแกรมเมอร์รุ่นจิ๋ว'
+                  : 'ครูผู้สอน / ผู้ประเมินการเรียนรู้'}
+              </div>
             </div>
             <div>
-              <div className="font-serif italic font-bold text-indigo-700 text-sm mb-1">สพฐ. &amp; สสวท. Standard</div>
-              <div className="border-t border-slate-300 pt-1">มาตรฐานหลักสูตรแกนกลาง ว 4.2</div>
+              <div className="font-serif italic font-bold text-indigo-800 text-sm mb-1">
+                {isProject2570 ? directorName : 'สพฐ. & สสวท. Standard'}
+              </div>
+              <div className="border-t border-slate-300 pt-1">
+                {isProject2570
+                  ? `ผู้อำนวยการ${displaySchool}`
+                  : 'มาตรฐานหลักสูตรแกนกลาง ว 4.2'}
+              </div>
             </div>
           </div>
         </div>
 
         {/* Action Buttons & Gmail Dispatch */}
-        <div className="mt-6 space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800">
-          {/* Gmail Dispatch Field */}
+        <div className="mt-6 space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800 print:hidden">
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2 flex-1 min-w-[240px]">
-              <span className="font-semibold text-slate-700 dark:text-slate-300">📧 อีเมลรับเกียรติบัตร:</span>
+              <span className="font-semibold text-slate-700 dark:text-slate-300">
+                อีเมลรับเกียรติบัตร:
+              </span>
               <input
                 type="email"
                 placeholder="เช่น student@school.ac.th"
@@ -235,20 +395,47 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
             </div>
             <button
               onClick={() => {
-                const emailInput = (document.getElementById('cert-email-input') as HTMLInputElement)?.value || 'nusorn.ont@thaimooc.ac.th';
-                const win = window as any;
-                if (win.google && win.google.script && win.google.script.run) {
+                const emailInput =
+                  (document.getElementById('cert-email-input') as HTMLInputElement)?.value ||
+                  'nusorn.ont@thaimooc.ac.th';
+                const win = window as unknown as {
+                  google?: {
+                    script?: {
+                      run?: {
+                        withSuccessHandler: (cb: () => void) => {
+                          withFailureHandler: (cb: (err: { message?: string }) => void) => {
+                            sendCertificateEmail: (
+                              name: string,
+                              school: string,
+                              pts: number,
+                              email: string
+                            ) => void;
+                          };
+                        };
+                      };
+                    };
+                  };
+                };
+                if (win.google?.script?.run) {
                   win.google.script.run
                     .withSuccessHandler(() => {
-                      setEmailStatus({ text: `ส่งเกียรติบัตรไปยัง ${emailInput} สำเร็จเรียบร้อยผ่าน Gmail!`, success: true });
+                      setEmailStatus({
+                        text: `ส่งเกียรติบัตรไปยัง ${emailInput} สำเร็จเรียบร้อยผ่าน Gmail`,
+                        success: true,
+                      });
                     })
-                    .withFailureHandler((err: any) => {
-                      setEmailStatus({ text: `เกิดข้อผิดพลาดในการส่งอีเมล: ${err.message || err}`, success: false });
+                    .withFailureHandler((err) => {
+                      setEmailStatus({
+                        text: `เกิดข้อผิดพลาดในการส่งอีเมล: ${err?.message || 'ไม่สามารถส่งได้'}`,
+                        success: false,
+                      });
                     })
                     .sendCertificateEmail(displayName, displaySchool, points, emailInput);
                 } else {
-                  // Browser simulation
-                  setEmailStatus({ text: `ส่งเกียรติบัตรไปยัง ${emailInput} เรียบร้อยแล้ว (ตรวจสอบในกล่องข้อความ Gmail)`, success: true });
+                  setEmailStatus({
+                    text: `เตรียมข้อมูลส่งเกียรติบัตรไปยัง ${emailInput} เรียบร้อยแล้ว (สามารถพิมพ์หรือบันทึกเป็น PDF ได้ทันที)`,
+                    success: true,
+                  });
                 }
                 confetti({ particleCount: 70, spread: 60, origin: { y: 0.6 } });
               }}
@@ -259,16 +446,31 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
           </div>
 
           {emailStatus && (
-            <div className={`p-2.5 rounded-lg text-xs flex items-center justify-between ${emailStatus.success ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800' : 'bg-rose-50 text-rose-800 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800'}`}>
+            <div
+              className={`p-2.5 rounded-lg text-xs flex items-center justify-between ${
+                emailStatus.success
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                  : 'bg-rose-50 text-rose-800 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800'
+              }`}
+            >
               <span>{emailStatus.text}</span>
-              <button onClick={() => setEmailStatus(null)} className="ml-2 text-slate-400 hover:text-slate-600">✕</button>
+              <button
+                onClick={() => setEmailStatus(null)}
+                className="ml-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                ✕
+              </button>
             </div>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5 text-xs text-slate-500">
+            <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
               <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              <span>ผ่านเกณฑ์การเรียนรู้ครบถ้วนตามหลักสูตร สพฐ.</span>
+              <span>
+                {isProject2570
+                  ? 'รูปแบบเกียรติบัตรเฉพาะโครงการ Coder Kids 2570 โรงเรียนอนุบาลนราธิวาส'
+                  : 'ผ่านเกณฑ์การเรียนรู้ครบถ้วนตามหลักสูตร สพฐ.'}
+              </span>
             </div>
 
             <div className="flex items-center gap-3">

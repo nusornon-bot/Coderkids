@@ -104,6 +104,7 @@ interface DashboardProps {
   onOpenBugHunter?: () => void;
   onOpenUnpluggedWorksheets?: () => void;
   onOpenAssessmentReport?: () => void;
+  onOpenProject2570?: (tab?: 'schedule' | 'behavior' | 'satisfaction' | 'contest' | 'reports') => void;
   onOpenExamArena?: () => void;
   onOpenDigitalPassport?: () => void;
   onOpenTeacherPlans?: () => void;
@@ -245,6 +246,8 @@ const ONET_SETS_SUMMARY = [
   { setNo: 21, title: 'ชุดที่ 21: พลเมืองดิจิทัล 1 (สุขภาวะ & รู้ทันคนแปลกหน้า)', focus: '20-20-20, 60/60, Grooming & Upstander', badge: 'ว 4.2 ป.6/4 (DQ 1–3)' },
   { setNo: 22, title: 'ชุดที่ 22: พลเมืองดิจิทัล 2 (ลิขสิทธิ์ การค้า & รอยเท้า)', focus: 'Creative Commons, กาชา, Dark Pattern & THINK', badge: 'ว 4.2 ป.6/4 (DQ 4–6)' },
   { setNo: 23, title: 'ชุดที่ 23: พลเมืองดิจิทัล 3 (จริยธรรม AI & พ.ร.บ. คอมฯ)', focus: 'AI Hallucination, Deepfake & สายด่วน 1441', badge: 'ว 4.2 ป.6/4 (DQ 7–8)' },
+  { setNo: 24, title: 'ชุดที่ 24: พลเมืองดิจิทัล 4 (ข่าวปลอม & ความปลอดภัยอุปกรณ์)', focus: 'Lateral Reading, Digital Consent, 2FA & สิทธิ์แอป', badge: 'ว 4.2 ป.6/4 (DQ 9–10)' },
+  { setNo: 25, title: 'ชุดที่ 25: พลเมืองดิจิทัล 5 (PDPA, AI Bias & E-Waste)', focus: 'Sensitive Data, Fair Use, Accessibility & รับมือถูกแฮ็ก', badge: 'ว 4.2 ป.6/4 (DQ 11–12)' },
 ];
 
 export const Dashboard: React.FC<DashboardProps> = ({
@@ -265,6 +268,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onOpenBugHunter,
   onOpenUnpluggedWorksheets,
   onOpenAssessmentReport,
+  onOpenProject2570,
   onOpenExamArena,
   onOpenDigitalPassport,
   onOpenTeacherPlans,
@@ -488,7 +492,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       key: 'certificate',
       stepNum: 'สำเร็จครบ 4 ก้าว',
       title: 'เรียนจบครบทั้ง 4 ก้าวหลักเรียบร้อยแล้ว!',
-      desc: 'ยอดเยี่ยมมาก! คุณผ่านครบทุกบทเรียนหลัก สามารถเปิดรับเกียรติบัตร หรือท้าทายคลังข้อสอบ O-NET 23 ชุดได้เลย',
+      desc: 'ยอดเยี่ยมมาก! คุณผ่านครบทุกบทเรียนหลัก สามารถเปิดรับเกียรติบัตร หรือท้าทายคลังข้อสอบ O-NET 25 ชุดได้เลย',
       badge: 'สำเร็จสมบูรณ์ 100%',
       btnText: 'เปิดดูเกียรติบัตรทางการ',
       gradient: 'from-amber-600 to-orange-700',
@@ -598,7 +602,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             }`}
           >
             <Trophy className={`w-3.5 h-3.5 shrink-0 ${activeCategory === 'onet' ? 'text-amber-200' : 'text-rose-500 dark:text-rose-400'}`} />
-            <span>3. คลังข้อสอบ O-NET (23 ชุด)</span>
+            <span>3. คลังข้อสอบ O-NET (25 ชุด)</span>
           </button>
 
           <button
@@ -1521,7 +1525,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
                   <span className="font-bold text-rose-600 dark:text-rose-400">Exam &amp; Battle Hub</span>
-                  <span>230 ข้อ O-NET · 60 วิ/ข้อ</span>
+                  <span>250 ข้อ O-NET · 60 วิ/ข้อ</span>
                 </div>
                 <div className="flex items-start gap-3">
                   <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
@@ -1532,7 +1536,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </h3>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  เลือกฝึกสอบเดี่ยว O-NET 23 ชุด, Smart Exam, Bebras หรือเปิดศึกประลองสด Game PIN 60 วินาที
+                  เลือกฝึกสอบเดี่ยว O-NET 25 ชุด, Smart Exam, Bebras หรือเปิดศึกประลองสด Game PIN 60 วินาที
                 </p>
               </div>
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
@@ -1965,7 +1969,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               คลังเครื่องมือและข้อสอบทั้งหมด (Progressive Disclosure)
             </div>
             <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
-              ต้องการดูการ์ดแล็บ 20 ระบบ · ข้อสอบ O-NET 23 ชุด · โครงงาน STEM ทั้งหมด?
+              ต้องการดูการ์ดแล็บ 20 ระบบ · ข้อสอบ O-NET 25 ชุด · โครงงาน STEM ทั้งหมด?
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               เลือกเปิดเฉพาะหมวดจากแท็บด้านบนเพื่อให้หน้าจออ่านง่าย หรือกางรายการทั้งหมดในหน้านี้ทันที
@@ -1993,7 +1997,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               }}
               className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-800 dark:text-slate-100 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
             >
-              คลัง O-NET 23 ชุด
+              คลัง O-NET 25 ชุด
             </button>
             <button
               type="button"
@@ -2080,14 +2084,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <GraduationCap className="w-5 h-5" />
                   </div>
                   <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
-                    คลัง O-NET 230 ข้อ
+                    คลัง O-NET 250 ข้อ
                   </span>
                 </div>
                 <h3 className="font-bold text-base text-slate-900 dark:text-white">
                   Live Classroom O-NET Battle
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  ประลองข้อสอบ O-NET ป.6 สดในห้องเรียนด้วย Game PIN สุ่มจากคลัง 23 ชุด (230 ข้อ · รวมพลเมืองดิจิทัล 3 ชุด) เลือกหมวดและระดับความยากได้ (แต้มแยกอิสระ)
+                  ประลองข้อสอบ O-NET ป.6 สดในห้องเรียนด้วย Game PIN สุ่มจากคลัง 25 ชุด (250 ข้อ · รวมพลเมืองดิจิทัล 5 ชุด) เลือกหมวดและระดับความยากได้ (แต้มแยกอิสระ)
                 </p>
                 {battlePoints && (
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 font-mono">
@@ -2676,7 +2680,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         <GraduationCap className="w-4 h-4" />
                       </div>
                       <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300">
-                        O-NET 230 ข้อ
+                        O-NET 250 ข้อ
                       </span>
                     </div>
                     <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-amber-600 dark:group-hover:text-amber-400">
@@ -2878,7 +2882,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 ขั้นตอนที่ 3 ของการเรียนรู้ · ทดสอบความรู้และวิเคราะห์จุดที่ควรทบทวน
               </div>
               <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5">
-                คลังข้อสอบ O-NET &amp; สสวท. ป.6 (ครบ 23 ชุด · 230 ข้อ) &amp; รายงานวิเคราะห์รายบุคคล
+                คลังข้อสอบ O-NET &amp; สสวท. ป.6 (ครบ 25 ชุด · 250 ข้อ) &amp; รายงานวิเคราะห์รายบุคคล
               </h2>
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
@@ -2891,13 +2895,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div className="space-y-3 max-w-2xl">
                 <div className="flex items-center gap-2 text-xs text-amber-400 font-semibold">
                   <Trophy className="w-4 h-4" />
-                  <span>มาตรฐานการทดสอบ ว 4.2 ป.6 · ครบ 23 ชุด รวม 230 ข้อ (1,150 คะแนนเต็ม)</span>
+                  <span>มาตรฐานการทดสอบ ว 4.2 ป.6 · ครบ 25 ชุด รวม 250 ข้อ (1,250 คะแนนเต็ม)</span>
                 </div>
                 <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
-                  ฝึกทำข้อสอบชุดที่ 1–23 และดูกราฟวิเคราะห์จุดแข็งรายวิชาของฉัน
+                  ฝึกทำข้อสอบชุดที่ 1–25 และดูกราฟวิเคราะห์จุดแข็งรายวิชาของฉัน
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  ระบบจะบันทึกคะแนนย้อนหลังทั้ง 23 ชุดเพื่อสร้างกราฟเปรียบเทียบสมรรถนะระหว่าง <span className="text-white font-semibold">การคิดเชิงคำนวณ &amp; โค้ดดิ้ง</span> กับ <span className="text-white font-semibold">ความปลอดภัยดิจิทัล &amp; พลเมืองดิจิทัล</span> พร้อมสร้างการ์ดบทเรียนทบทวนเฉพาะเรื่องที่ยังทำผิดให้ทันที
+                  ระบบจะบันทึกคะแนนย้อนหลังทั้ง 25 ชุดเพื่อสร้างกราฟเปรียบเทียบสมรรถนะระหว่าง <span className="text-white font-semibold">การคิดเชิงคำนวณ &amp; โค้ดดิ้ง</span> กับ <span className="text-white font-semibold">ความปลอดภัยดิจิทัล &amp; พลเมืองดิจิทัล</span> พร้อมสร้างการ์ดบทเรียนทบทวนเฉพาะเรื่องที่ยังทำผิดให้ทันที
                 </p>
                 <div className="flex flex-wrap items-center gap-3 pt-2">
                   {onOpenExamArena && (
@@ -2933,7 +2937,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div className="grid grid-cols-2 gap-3 shrink-0 lg:w-80">
                 <div className="p-4 rounded-2xl bg-slate-800/80 border border-slate-700">
                   <div className="text-xs text-slate-400">คลังข้อสอบมาตรฐาน</div>
-                  <div className="text-2xl font-black text-amber-400 mt-1 font-mono tabular-nums">23 ชุด</div>
+                  <div className="text-2xl font-black text-amber-400 mt-1 font-mono tabular-nums">25 ชุด</div>
                   <div className="text-[11px] text-slate-300 mt-0.5">ชุดละ 10 ข้อ (50 คะแนน)</div>
                 </div>
                 <div className="p-4 rounded-2xl bg-slate-800/80 border border-slate-700">
@@ -2945,7 +2949,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
           </div>
 
-          {/* รายการชุดข้อสอบทั้ง 23 ชุด */}
+          {/* รายการชุดข้อสอบทั้ง 25 ชุด */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             {ONET_SETS_SUMMARY.map((item) => (
               <button
@@ -3824,14 +3828,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         <Trophy className="w-4 h-4" />
                       </div>
                       <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300">
-                        23 ชุด (230 ข้อ)
+                        25 ชุด (250 ข้อ)
                       </span>
                     </div>
                     <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-amber-600 dark:group-hover:text-amber-400">
                       1. คลังข้อสอบ O-NET &amp; สสวท. ป.6
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                      ฝึกทำข้อสอบ 23 ชุด (ชุดละ 10 ข้อ · รวมพลเมืองดิจิทัล 3 ชุด) พร้อมกราฟวิเคราะห์จุดแข็งรายบุคคล
+                      ฝึกทำข้อสอบ 25 ชุด (ชุดละ 10 ข้อ · รวมพลเมืองดิจิทัล 5 ชุด) พร้อมกราฟวิเคราะห์จุดแข็งรายบุคคล
                     </p>
                   </div>
                   <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-amber-600 dark:text-amber-400">
@@ -3858,7 +3862,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       1.5 Live Classroom O-NET Battle
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                      นำคลังข้อสอบ O-NET 230 ข้อ (รวมพลเมืองดิจิทัล 3 ชุด) มาแข่งขันสดในห้องเรียน ครูตั้งรหัส PIN ได้ทันที
+                      นำคลังข้อสอบ O-NET 250 ข้อ (รวมพลเมืองดิจิทัล 5 ชุด) มาแข่งขันสดในห้องเรียน ครูตั้งรหัส PIN ได้ทันที
                     </p>
                   </div>
                   <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-orange-600 dark:text-orange-400">
@@ -4339,7 +4343,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       17. รายงานวิเคราะห์ผลสัมฤทธิ์ ปพ.5
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                      วิเคราะห์คะแนนย้อนหลังข้อสอบชุดที่ 1–23 เปรียบเทียบจุดแข็งรายวิชาและส่งออก CSV
+                      วิเคราะห์คะแนนย้อนหลังข้อสอบชุดที่ 1–25 เปรียบเทียบจุดแข็งรายวิชาและส่งออก CSV
                     </p>
                   </div>
                   <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-purple-600 dark:text-purple-400">
@@ -4347,6 +4351,35 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <ArrowRight className="w-3.5 h-3.5" />
                   </div>
                 </button>
+
+                {onOpenProject2570 && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenProject2570('schedule')}
+                    className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-amber-50 dark:hover:bg-amber-950/40 border border-slate-200 dark:border-slate-700 hover:border-amber-400 transition-all text-left flex flex-col justify-between group cursor-pointer"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-900/60 flex items-center justify-center text-amber-700 dark:text-amber-300">
+                          <Trophy className="w-4 h-4" />
+                        </div>
+                        <span className="text-[10px] font-mono font-bold text-amber-700 dark:text-amber-300">
+                          ปี 2570 · A4
+                        </span>
+                      </div>
+                      <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-amber-700 dark:group-hover:text-amber-300">
+                        ศูนย์โครงการ Coder Kids 2570 (40 ชม. · ประกวด · รายงานผล)
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                        ตารางปฏิบัติ 40 ชม. · บันทึกพฤติกรรม &amp; อภิปราย · ประเมินความพึงพอใจ · ประกวดโครงงาน &amp; พิมพ์รายงาน A4
+                      </p>
+                    </div>
+                    <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-amber-700 dark:text-amber-400">
+                      <span>เปิดศูนย์บริหารโครงการ</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </div>
+                  </button>
+                )}
 
                 <button
                   type="button"

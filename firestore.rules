@@ -1228,6 +1228,79 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidProject2570Record(data) {
+      return data.keys().hasAll([
+          'recordType',
+          'activityNo',
+          'title',
+          'payloadJson',
+          'status',
+          'teacherUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'recordType',
+          'activityNo',
+          'title',
+          'payloadJson',
+          'status',
+          'teacherUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.recordType is string && data.recordType in ['practice_session', 'behavior_eval', 'contest_rubric'] &&
+        data.activityNo is int && data.activityNo >= 1 && data.activityNo <= 4 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 8000 &&
+        data.status is string && data.status in ['active', 'archived'] &&
+        data.teacherUid is string && isValidId(data.teacherUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProject2570Survey(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'respondentName',
+          'gradeRoom',
+          'q1Content',
+          'q2CodingFun',
+          'q3SafetyAware',
+          'q4ToolsMedia',
+          'q5Overall',
+          'favoriteActivity',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'respondentName',
+          'gradeRoom',
+          'q1Content',
+          'q2CodingFun',
+          'q3SafetyAware',
+          'q4ToolsMedia',
+          'q5Overall',
+          'favoriteActivity',
+          'suggestion',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.respondentName is string && data.respondentName.size() >= 1 && data.respondentName.size() <= 120 &&
+        data.gradeRoom is string && data.gradeRoom.size() >= 1 && data.gradeRoom.size() <= 40 &&
+        data.q1Content is int && data.q1Content >= 1 && data.q1Content <= 5 &&
+        data.q2CodingFun is int && data.q2CodingFun >= 1 && data.q2CodingFun <= 5 &&
+        data.q3SafetyAware is int && data.q3SafetyAware >= 1 && data.q3SafetyAware <= 5 &&
+        data.q4ToolsMedia is int && data.q4ToolsMedia >= 1 && data.q4ToolsMedia <= 5 &&
+        data.q5Overall is int && data.q5Overall >= 1 && data.q5Overall <= 5 &&
+        data.favoriteActivity is int && data.favoriteActivity >= 1 && data.favoriteActivity <= 4 &&
+        (!('suggestion' in data) || (data.suggestion is string && data.suggestion.size() <= 400)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Admins Collection (Trusted RBAC Registry)
     // -------------------------------------------------------------------------
@@ -2317,6 +2390,82 @@ service cloud.firestore {
           isVirtualRoomHost(roomCode)
         );
       }
+    }
+
+    // -------------------------------------------------------------------------
+    // Coder Kids 2570 Project Management Records (40-Hour Logs, Behavior, Contest Rubrics)
+    // -------------------------------------------------------------------------
+    match /project2570Records/{recordId} {
+      allow get: if isValidId(recordId) && (
+        isAdmin() ||
+        (isEmailVerified() && existing().status == 'active')
+      );
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.status == 'active');
+      allow create: if isValidId(recordId) &&
+        isAdmin() &&
+        isValidProject2570Record(incoming()) &&
+        incoming().teacherUid == request.auth.uid &&
+        incoming().status == 'active' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(recordId) &&
+        isAdmin() &&
+        isValidProject2570Record(incoming()) &&
+        incoming().teacherUid == existing().teacherUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'recordType',
+          'activityNo',
+          'title',
+          'payloadJson',
+          'status',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Coder Kids 2570 Student Satisfaction Surveys (5-Level Likert Scale)
+    // -------------------------------------------------------------------------
+    match /project2570Surveys/{surveyId} {
+      allow get: if isValidId(surveyId) && isEmailVerified() && (
+        existing().ownerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isEmailVerified() && (
+        resource.data.ownerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidId(surveyId) &&
+        isEmailVerified() &&
+        isValidProject2570Survey(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(surveyId) &&
+        isEmailVerified() &&
+        isValidProject2570Survey(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'respondentName',
+          'gradeRoom',
+          'q1Content',
+          'q2CodingFun',
+          'q3SafetyAware',
+          'q4ToolsMedia',
+          'q5Overall',
+          'favoriteActivity',
+          'suggestion',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(surveyId) && (
+        (isEmailVerified() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
     }
   }
 }

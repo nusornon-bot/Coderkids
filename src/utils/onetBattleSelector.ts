@@ -118,8 +118,8 @@ export function mapExamSetDifficulty(
 }
 
 /**
- * Converts ONET_EXAM_SETS (23 sets × 10 questions = 230 questions) into normalized battle items
- * with guaranteed unique IDs (`onet_set1_1` .. `onet_set23_10`).
+ * Converts ONET_EXAM_SETS (25 sets × 10 questions = 250 questions) into normalized battle items
+ * with guaranteed unique IDs (`onet_set1_1` .. `onet_set25_10`).
  */
 export function buildBuiltinOnetBattleQuestions(
   sets: ExamSetMeta[] = ONET_EXAM_SETS

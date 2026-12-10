@@ -83,7 +83,7 @@ function getRecommendedGoals(grade: OnboardingGrade, focus: OnboardingFocus): Ar
         goalText: `ฝึกทำข้อสอบ O-NET ตัวชี้วัด ว 4.2 ${grade}/1 อย่างน้อย 1 ชุด`,
         goalCategory: 'thinking',
         targetModuleKey: 'examArena',
-        missionLabel: 'คลังข้อสอบ O-NET 23 ชุด',
+        missionLabel: 'คลังข้อสอบ O-NET 25 ชุด',
       },
       {
         goalText: 'ฝึกออกแบบผังงาน Flowchart และคาดการณ์ผลลัพธ์',

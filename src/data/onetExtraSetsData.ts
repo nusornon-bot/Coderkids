@@ -18,6 +18,8 @@ import {
   SET_22_QUESTIONS,
   SET_23_QUESTIONS,
 } from './onetExtraSetsData21to23.ts';
+import { SET_24_QUESTIONS } from './onetExtraSetsData24.ts';
+import { SET_25_QUESTIONS } from './onetExtraSetsData25.ts';
 
 export const EXTRA_ONET_EXAM_SETS: ExamSetMeta[] = [
   {
@@ -175,5 +177,29 @@ export const EXTRA_ONET_EXAM_SETS: ExamSetMeta[] = [
     difficulty: 'ท้าทาย O-NET & สสวท. (Advanced)',
     timeMinutes: 15,
     questions: SET_23_QUESTIONS,
+  },
+  {
+    id: 'set24',
+    setNumber: 24,
+    title: 'ชุดที่ 24: พลเมืองดิจิทัล 4 — รู้เท่าทันข่าวปลอม ความปลอดภัยอุปกรณ์ & การอยู่ร่วมกันอย่างเคารพ',
+    subtitle:
+      'ความเป็นพลเมืองดิจิทัล ว 4.2 ป.6/4 (Lateral Reading, Filter Bubble, Digital Empathy, Digital Consent, 2FA, Phishing/QR, Wi-Fi & App Permissions)',
+    badgeText: 'ชุดที่ 24 • 10 ข้อ (50 คะแนน)',
+    focusIndicators: ['ว 4.2 ป.6/4 (ต้องรู้)', 'พลเมืองดิจิทัล (DQ 9–10)'],
+    difficulty: 'เข้มข้น (Intermediate)',
+    timeMinutes: 15,
+    questions: SET_24_QUESTIONS,
+  },
+  {
+    id: 'set25',
+    setNumber: 25,
+    title: 'ชุดที่ 25: พลเมืองดิจิทัล 5 — สิทธิ PDPA อคติของ AI การเข้าถึงอย่างเท่าเทียม & รับมือเหตุไซเบอร์',
+    subtitle:
+      'ความเป็นพลเมืองดิจิทัล ว 4.2 ป.6/4 (Sensitive Data, สิทธิถอนความยินยอม PDPA, AI Bias, Ransomware/Backup, Fair Use, Accessibility, E-Waste & รับมือถูกแฮ็ก)',
+    badgeText: 'ชุดที่ 25 • 10 ข้อ (50 คะแนน)',
+    focusIndicators: ['ว 4.2 ป.6/4 (ต้องรู้)', 'พลเมืองดิจิทัล (DQ 11–12)'],
+    difficulty: 'ท้าทาย O-NET & สสวท. (Advanced)',
+    timeMinutes: 15,
+    questions: SET_25_QUESTIONS,
   },
 ];
