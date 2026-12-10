@@ -61,12 +61,14 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
   const handleCloudSync = useCallback(
     async (writeBackToGoogleSheets: boolean = false) => {
       setIsSyncing(true);
+      const localExams = loadExamHistory();
       try {
         const res = await syncPorPor5RosterWithCloud({
           currentProfile,
           profiles,
           currentPoints,
           moduleProgress,
+          examHistory: localExams,
           writeBackToGoogleSheets,
         });
         setStudents(res.records);
@@ -77,6 +79,7 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
           profiles,
           currentPoints,
           moduleProgress,
+          examHistory: localExams,
         });
         setStudents(local);
       } finally {
@@ -93,6 +96,7 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
       profiles,
       currentPoints,
       moduleProgress,
+      examHistory: loadExamHistory(),
     });
     setStudents(immediate);
     void handleCloudSync(false);
@@ -138,12 +142,12 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
       ? Math.round(
           (activeList.filter((s) => s.status === 'ผ่านเกณฑ์').length / activeList.length) * 100
         )
-      : 100;
+      : 0;
 
   const avgRubricScore =
     activeList.length > 0
       ? (activeList.reduce((acc, cur) => acc + cur.rubricAvg, 0) / activeList.length).toFixed(2)
-      : '4.00';
+      : '0.00';
 
   // Dynamic grade distribution for Tab 3
   const countGrade4 = activeList.filter((s) => s.totalScore >= 80).length;
@@ -198,8 +202,9 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
         computeAutoScoresFromTelemetry({
           baseRecord: s,
           points: s.isCurrentActiveUser ? (currentPoints ?? s.points) : s.points,
-          moduleProgress: s.isCurrentActiveUser ? moduleProgress : undefined,
-          examHistory: s.isCurrentActiveUser ? examHistory : undefined,
+          moduleProgress: s.isCurrentActiveUser ? moduleProgress : s.completedModules,
+          examHistory: s.isCurrentActiveUser ? examHistory : s.examAttempts,
+          attendanceCount: s.streakDays,
         })
       );
       savePorPor5Records(updated);
@@ -207,7 +212,7 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
     });
     soundEffects.play('correct');
     setSyncMessage(
-      `คำนวณคะแนน ปพ.5 อัตโนมัติจากโมดูลที่ผ่าน, XP และประวัติการสอบจริง (${examHistory.length} ครั้ง) แล้ว`
+      `คำนวณคะแนน ปพ.5 อัตโนมัติจากโมดูลที่ผ่านและผลสอบจริงของนักเรียนแต่ละคนแล้ว (โมดูลที่ยังไม่เรียนจะแสดง 0 คะแนน)`
     );
   };
 
@@ -547,6 +552,16 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
                                   )}
                                 </div>
                                 <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                                  {student.completedModules
+                                    ? `ผ่าน ${
+                                        [
+                                          student.completedModules.safety,
+                                          student.completedModules.thinking,
+                                          student.completedModules.codingLab,
+                                          student.completedModules.showcase,
+                                        ].filter(Boolean).length
+                                      }/4 โมดูล • `
+                                    : ''}
                                   สะสม {student.points} XP • {student.sourceLabel}
                                 </div>
                               </div>

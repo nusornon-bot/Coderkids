@@ -5,6 +5,10 @@ import {
   isBuiltInDefaultRoomCode,
   mergeVirtualClassrooms,
   mergeAssignmentsWithSubmissions,
+  buildStudentHomeworkDirectory,
+  filterStudentHomeworkDirectory,
+  filterAssignmentSubmissionsForTeacher,
+  type VirtualClassroomMemberLike,
   type VirtualClassroomSubmissionRecord,
 } from '../virtualClassroomSync.ts';
 import type { ClassroomAssignment, VirtualClassroomRoom } from '../../types/index.ts';
@@ -130,4 +134,169 @@ describe('virtualClassroomSync', () => {
     expect(merged[0].submissionUrl).toBe('https://scratch.mit.edu/projects/123');
     expect(merged[1].status).toBe('pending');
   });
+
+  describe('student homework directory search and status filtering', () => {
+    const assignments: ClassroomAssignment[] = [
+      {
+        id: 'hw_1',
+        title: 'เกมเขาวงกต Scratch',
+        moduleKey: 'codingLab',
+        dueDate: 'ศุกร์นี้',
+        teacherNote: 'ส่งลิงก์หรือไฟล์',
+        rewardPoints: 30,
+        status: 'pending',
+        maxScore: 30,
+        targetRoomCode: 'CS61',
+      },
+      {
+        id: 'hw_2',
+        title: 'ผังงานอัลกอริทึม',
+        moduleKey: 'thinking',
+        dueDate: 'จันทร์หน้า',
+        teacherNote: 'แนบไฟล์ภาพ',
+        rewardPoints: 20,
+        status: 'pending',
+        maxScore: 20,
+        targetRoomCode: 'CS61',
+      },
+    ];
+
+    const members: VirtualClassroomMemberLike[] = [
+      { memberId: 'teacher_1', displayName: 'ครูนุสรณ์ อ่อนทอง', role: 'teacher', avatarEmoji: '👩‍🏫' },
+      { memberId: 'stu_1', displayName: 'ด.ช.ต้นกล้า ใจดี', role: 'student', avatarEmoji: '🐶' },
+      { memberId: 'stu_2', displayName: 'ด.ญ.มะลิ แสนสุข', role: 'student', avatarEmoji: '🐱' },
+      { memberId: 'stu_3', displayName: 'ด.ช.ภูผา รักเรียน', role: 'student', avatarEmoji: '🦊' },
+    ];
+
+    const submissions: VirtualClassroomSubmissionRecord[] = [
+      {
+        id: 'hw_1__stu_1',
+        roomCode: 'CS61',
+        assignmentId: 'hw_1',
+        studentMemberId: 'stu_1',
+        studentName: 'ด.ช.ต้นกล้า ใจดี',
+        submissionText: 'เสร็จแล้วครับ',
+        submissionFileName: 'tonkla_maze.sb3',
+        status: 'submitted',
+        submittedAt: '10:00 น.',
+      },
+      {
+        id: 'hw_1__stu_2',
+        roomCode: 'CS61',
+        assignmentId: 'hw_1',
+        studentMemberId: 'stu_2',
+        studentName: 'ด.ญ.มะลิ แสนสุข',
+        submissionText: 'ส่งงานเรียบร้อยค่ะ',
+        submissionFileName: 'mali_maze.sb3',
+        status: 'graded',
+        score: 29,
+        teacherFeedback: 'ยอดเยี่ยม',
+        submittedAt: '09:30 น.',
+      },
+      {
+        id: 'hw_2__stu_4',
+        roomCode: 'CS61',
+        assignmentId: 'hw_2',
+        studentMemberId: 'stu_4',
+        studentName: 'ด.ญ.แพรวา วงศ์สุวรรณ',
+        submissionText: 'ส่งผังงานค่ะ',
+        submissionFileName: 'praewa_flowchart.png',
+        status: 'submitted',
+        submittedAt: '11:15 น.',
+      },
+    ];
+
+    it('builds directory combining members and submission-only students with accurate statuses', () => {
+      const directory = buildStudentHomeworkDirectory(members, submissions, assignments, 'all');
+      expect(directory).toHaveLength(5); // 4 students + 1 teacher
+
+      const byId = new Map(directory.map((d) => [d.memberId, d]));
+      expect(byId.get('stu_1')?.homeworkStatus).toBe('submitted');
+      expect(byId.get('stu_1')?.pendingGradingCount).toBe(1);
+      expect(byId.get('stu_2')?.homeworkStatus).toBe('graded');
+      expect(byId.get('stu_2')?.gradedCount).toBe(1);
+      expect(byId.get('stu_3')?.homeworkStatus).toBe('not_submitted');
+      expect(byId.get('stu_3')?.submittedCount).toBe(0);
+      expect(byId.get('stu_4')?.displayName).toBe('ด.ญ.แพรวา วงศ์สุวรรณ');
+      expect(byId.get('stu_4')?.homeworkStatus).toBe('submitted');
+      expect(byId.get('teacher_1')?.role).toBe('teacher');
+
+      // Teachers are sorted after students
+      expect(directory[directory.length - 1].role).toBe('teacher');
+    });
+
+    it('scopes student homework status to a single selected assignment', () => {
+      const scopedHw1 = buildStudentHomeworkDirectory(members, submissions, assignments, 'hw_1');
+      const byId = new Map(scopedHw1.map((d) => [d.memberId, d]));
+
+      expect(byId.get('stu_1')?.homeworkStatus).toBe('submitted');
+      expect(byId.get('stu_2')?.homeworkStatus).toBe('graded');
+      expect(byId.get('stu_3')?.homeworkStatus).toBe('not_submitted');
+      // stu_4 only submitted hw_2 and wasn't in members list, so not present under hw_1
+      expect(byId.has('stu_4')).toBe(false);
+    });
+
+    it('filters directory by Thai name, memberId, or file name and excludes teachers on status filter', () => {
+      const directory = buildStudentHomeworkDirectory(members, submissions, assignments, 'all');
+
+      const notSubmitted = filterStudentHomeworkDirectory(directory, {
+        statusFilter: 'not_submitted',
+      });
+      expect(notSubmitted.map((e) => e.memberId)).toEqual(['stu_3']);
+
+      const waitingForGrading = filterStudentHomeworkDirectory(directory, {
+        statusFilter: 'submitted',
+      });
+      expect(waitingForGrading.map((e) => e.memberId).sort()).toEqual(['stu_1', 'stu_4']);
+
+      const searchByThaiName = filterStudentHomeworkDirectory(directory, {
+        searchQuery: 'มะลิ',
+        statusFilter: 'graded',
+      });
+      expect(searchByThaiName.map((e) => e.memberId)).toEqual(['stu_2']);
+
+      const searchByFileName = filterStudentHomeworkDirectory(directory, {
+        searchQuery: 'flowchart.png',
+        statusFilter: 'all',
+      });
+      expect(searchByFileName.map((e) => e.memberId)).toEqual(['stu_4']);
+
+      const searchByMemberId = filterStudentHomeworkDirectory(directory, {
+        searchQuery: 'STU_3',
+        statusFilter: 'all',
+      });
+      expect(searchByMemberId.map((e) => e.memberId)).toEqual(['stu_3']);
+    });
+
+    it('filters assignment submissions for teachers by student name and grading status', () => {
+      const hw1Subs = submissions.filter((s) => s.assignmentId === 'hw_1');
+
+      expect(
+        filterAssignmentSubmissionsForTeacher(hw1Subs, { statusFilter: 'submitted' }).map(
+          (s) => s.studentMemberId
+        )
+      ).toEqual(['stu_1']);
+
+      expect(
+        filterAssignmentSubmissionsForTeacher(hw1Subs, { statusFilter: 'graded' }).map(
+          (s) => s.studentMemberId
+        )
+      ).toEqual(['stu_2']);
+
+      expect(
+        filterAssignmentSubmissionsForTeacher(hw1Subs, {
+          searchQuery: 'ต้นกล้า',
+          statusFilter: 'all',
+        }).map((s) => s.studentMemberId)
+      ).toEqual(['stu_1']);
+
+      expect(
+        filterAssignmentSubmissionsForTeacher(hw1Subs, {
+          searchQuery: 'mali_maze',
+          statusFilter: 'graded',
+        }).map((s) => s.studentMemberId)
+      ).toEqual(['stu_2']);
+    });
+  });
 });
+

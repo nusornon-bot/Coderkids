@@ -5,11 +5,13 @@ const {
   mockListPorPor5,
   mockListAllStudentsTelemetry,
   mockSavePorPor5,
+  mockFetchStudentsFromSheet,
 } = vi.hoisted(() => ({
   mockIsCloudReady: vi.fn(() => true),
   mockListPorPor5: vi.fn(async (): Promise<any[]> => []),
   mockListAllStudentsTelemetry: vi.fn(async (): Promise<any[]> => []),
   mockSavePorPor5: vi.fn(async () => true),
+  mockFetchStudentsFromSheet: vi.fn(async (): Promise<any> => ({ students: [], rawRows: [] })),
 }));
 
 vi.mock('../../services/firestoreService.ts', () => ({
@@ -21,7 +23,7 @@ vi.mock('../../services/firestoreService.ts', () => ({
 
 vi.mock('../../services/googleSheetsService.ts', () => ({
   TARGET_SPREADSHEET_ID: 'test-sheet-id',
-  fetchStudentsFromGoogleSheet: vi.fn(async () => ({ students: [], rawRows: [] })),
+  fetchStudentsFromGoogleSheet: mockFetchStudentsFromSheet,
   readLogsFromGoogleSheet: vi.fn(async () => ({ rows: [] })),
   getFirebaseAuthHeaders: vi.fn(async () => ({})),
   saveProfileToGoogleSheet: vi.fn(async () => ({ success: true, sheetTitle: 'Students' })),
@@ -77,6 +79,7 @@ function makeBaseRecord(): PorPor5StudentRecord {
 describe('porPor5SyncStore calculation helpers', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockFetchStudentsFromSheet.mockResolvedValue({ students: [], rawRows: [] });
     if (typeof localStorage !== 'undefined') {
       localStorage.clear();
     }
@@ -124,6 +127,7 @@ describe('porPor5SyncStore calculation helpers', () => {
     expect(upgraded.rubricAvg).toBe(4);
     expect(upgraded.gradeLevel).toBe('ดีเยี่ยม (4)');
     expect(upgraded.status).toBe('ผ่านเกณฑ์');
+    expect(upgraded.isManualOverride).toBe(true);
 
     const failed = recalculateFromModuleScores(base, {
       pdpaScore: 10,
@@ -134,6 +138,63 @@ describe('porPor5SyncStore calculation helpers', () => {
     expect(failed.totalScore).toBe(40);
     expect(failed.gradeLevel).toBe('ควรปรับปรุง (1)');
     expect(failed.status).toBe('ปรับปรุง');
+    expect(failed.isManualOverride).toBe(true);
+  });
+
+  it('scores 0 for all uncompleted modules when a student has XP but 0/4 completed modules and no exams', () => {
+    const base = makeBaseRecord();
+    const computed = computeAutoScoresFromTelemetry({
+      baseRecord: base,
+      points: 65,
+      moduleProgress: { safety: false, thinking: false, codingLab: false, showcase: false },
+      examHistory: [],
+    });
+
+    expect(computed.pdpaScore).toBe(0);
+    expect(computed.logicScore).toBe(0);
+    expect(computed.codingScore).toBe(0);
+    expect(computed.showcaseScore).toBe(0);
+    expect(computed.totalScore).toBe(0);
+    expect(computed.status).toBe('ปรับปรุง');
+    expect(computed.gradeLevel).toBe('ควรปรับปรุง (1)');
+    expect(computed.notes).toContain('0/4 โมดูล');
+  });
+
+  it('awards scores strictly to completed modules and domain-specific exams while keeping uncompleted modules at 0', () => {
+    const base = makeBaseRecord();
+    const exams: LocalExamAttemptRecord[] = [
+      {
+        id: 'ex_pdpa',
+        examMode: 'exam_arena',
+        title: 'แบบทดสอบพลเมืองดิจิทัล',
+        score: 8,
+        maxScore: 10,
+        percent: 80,
+        correctCount: 8,
+        totalQuestions: 10,
+        durationSeconds: 180,
+        tabSwitchCount: 0,
+        weakestIndicator: 'ไม่มี',
+        indicatorSummary: ['ว 4.2 ป.5/4:80%'],
+        createdAtMs: 1000,
+        dateLabel: 'วันนี้',
+      },
+    ];
+
+    const onlyThinkingDone = computeAutoScoresFromTelemetry({
+      baseRecord: base,
+      points: 120,
+      moduleProgress: { safety: false, thinking: true, codingLab: false, showcase: false },
+      examHistory: exams,
+    });
+
+    // Module 2 (logic) completed -> gets real score
+    expect(onlyThinkingDone.logicScore).toBeGreaterThanOrEqual(20);
+    // Module 1 (PDPA) not completed, but 80% on indicator /4 exam -> partial exam credit (8/25)
+    expect(onlyThinkingDone.pdpaScore).toBe(8);
+    // Module 3 & 4 not completed and no exam evidence -> strictly 0
+    expect(onlyThinkingDone.codingScore).toBe(0);
+    expect(onlyThinkingDone.showcaseScore).toBe(0);
   });
 
   it('computes realistic PorPor 5 telemetry scores from completed modules, exams, and XP', () => {
@@ -172,7 +233,7 @@ describe('porPor5SyncStore calculation helpers', () => {
     expect(computed.notes).toContain('90%');
   });
 
-  it('merges live Cloud Firestore student telemetry into teacher reports while preserving saved teacher overrides', async () => {
+  it('merges live Cloud Firestore student telemetry into teacher reports while preserving saved teacher overrides and clearing stale auto-scores', async () => {
     mockListPorPor5.mockResolvedValueOnce([
       {
         studentId: '10895',
@@ -189,6 +250,22 @@ describe('porPor5SyncStore calculation helpers', () => {
         indicator4: 4,
         attendancePercent: 100,
         notes: 'ครูประเมินผลงานดีเยี่ยม',
+      } as any,
+      {
+        studentId: '10899',
+        name: 'พณสร ไทยจินดา',
+        gradeRoom: 'ป.5/5',
+        pdpaScore: 17,
+        logicScore: 16,
+        codingScore: 19,
+        showcaseScore: 13,
+        totalScore: 65,
+        indicator1: 2,
+        indicator2: 2,
+        indicator3: 2,
+        indicator4: 3,
+        attendancePercent: 98,
+        notes: 'คำนวณอัตโนมัติจากผลงานจริง • ผ่าน 0/4 โมดูล • สะสม 85 XP',
       } as any,
     ]);
 
@@ -247,18 +324,62 @@ describe('porPor5SyncStore calculation helpers', () => {
         examAttempts: [],
         updatedAtLabel: 'วันนี้ 10:20',
       },
+      {
+        uid: 'uid_student_3',
+        studentId: '10899',
+        displayName: 'พณสร ไทยจินดา',
+        nickname: 'พณสร',
+        avatarEmoji: '🐱',
+        grade: 'ป.5/5',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        classroomCode: 'COD-2026',
+        email: '10899@anubalnara.ac.th',
+        points: 65,
+        completedModulesCount: 0,
+        streakDays: 1,
+        moduleProgress: { safety: false, thinking: false, codingLab: false, showcase: false },
+        claimedActivitiesCount: 1,
+        unlockedBadgesCount: 0,
+        examAttempts: [],
+        updatedAtLabel: 'วันนี้ 10:25',
+      },
     ] as any);
+
+    mockFetchStudentsFromSheet.mockResolvedValueOnce({
+      students: [
+        {
+          id: 'sheet_10899',
+          studentId: '10899',
+          name: 'พณสร ไทยจินดา',
+          nickname: 'พณสร',
+          grade: 'ป.5/5',
+          school: 'โรงเรียนอนุบาลนราธิวาส',
+          avatarEmoji: '🐱',
+          contactEmail: '10899@anubalnara.ac.th',
+        },
+      ],
+      rawRows: [
+        ['รหัส', 'ห้อง', 'ชื่อ', '', '', '', '', '', 'แต้ม'],
+        ['10899', 'ป.5/5', 'พณสร ไทยจินดา', '', '', '', '', '', ''],
+      ],
+    });
 
     const res = await syncPorPor5RosterWithCloud({});
 
-    expect(res.records).toHaveLength(2);
+    expect(res.records).toHaveLength(3);
     const stu1 = res.records.find((r) => r.studentId === '10894');
     const stu2 = res.records.find((r) => r.studentId === '10895');
+    const stu3 = res.records.find((r) => r.studentId === '10899');
 
+    // Completed 3/4 modules -> showcase (module 4) must remain 0
     expect(stu1).toBeDefined();
     expect(stu1?.email).toBe('10894@anubalnara.ac.th');
     expect(stu1?.fullGradeText).toBe('ป.6/2');
     expect(stu1?.points).toBe(260);
+    expect(stu1?.pdpaScore).toBeGreaterThanOrEqual(20);
+    expect(stu1?.logicScore).toBeGreaterThanOrEqual(20);
+    expect(stu1?.codingScore).toBeGreaterThanOrEqual(24);
+    expect(stu1?.showcaseScore).toBe(0);
     expect(stu1?.notes).toContain('3/4 โมดูล');
     expect(stu1?.notes).toContain('90%');
 
@@ -268,6 +389,20 @@ describe('porPor5SyncStore calculation helpers', () => {
     expect(stu2?.notes).toBe('ครูประเมินผลงานดีเยี่ยม');
     expect(stu2?.email).toBe('10895@anubalnara.ac.th');
     expect(stu2?.points).toBe(180);
-    expect(res.message).toContain('Cloud Firestore 2 คน');
+
+    // Stale auto-generated 17/16/19/13 record + blank Google Sheets XP cell must recompute to authentic 0 scores & real 65 XP
+    expect(stu3).toBeDefined();
+    expect(stu3?.points).toBe(65);
+    expect(stu3?.pdpaScore).toBe(0);
+    expect(stu3?.logicScore).toBe(0);
+    expect(stu3?.codingScore).toBe(0);
+    expect(stu3?.showcaseScore).toBe(0);
+    expect(stu3?.totalScore).toBe(0);
+    expect(stu3?.status).toBe('ปรับปรุง');
+
+    // Read-only sync must not write back to Firestore porpor5Records
+    expect(mockSavePorPor5).not.toHaveBeenCalled();
+    expect(res.message).toContain('Cloud Firestore 3 คน');
   });
 });
+

@@ -3501,6 +3501,7 @@ export default function App() {
             onClose={() => setIsStudentReportCardOpen(false)}
             profile={profile}
             points={points}
+            moduleProgress={moduleProgress}
             onOpenParentSummary={() => {
               setIsStudentReportCardOpen(false);
               setIsParentSummaryOpen(true);

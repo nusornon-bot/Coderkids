@@ -47,6 +47,10 @@ import {
   isBuiltInDefaultRoomCode,
   mergeVirtualClassrooms,
   mergeAssignmentsWithSubmissions,
+  buildStudentHomeworkDirectory,
+  filterStudentHomeworkDirectory,
+  filterAssignmentSubmissionsForTeacher,
+  type StudentHomeworkFilterStatus,
   type VirtualClassroomSubmissionRecord,
 } from '../utils/virtualClassroomSync.ts';
 import { TEACHER_QUICK_ASSIGN_PRESETS } from '../utils/classroomMissionBridge.ts';
@@ -275,6 +279,11 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
 
   // Assignment Filters & Modals
   const [assignmentFilter, setAssignmentFilter] = useState<'all' | 'pending' | 'submitted' | 'graded'>('all');
+  const [assignmentSearchQuery, setAssignmentSearchQuery] = useState<string>('');
+  const [teacherSubmissionStatusFilter, setTeacherSubmissionStatusFilter] = useState<'all' | 'submitted' | 'graded'>('all');
+  const [memberSearchQuery, setMemberSearchQuery] = useState<string>('');
+  const [memberHomeworkFilter, setMemberHomeworkFilter] = useState<StudentHomeworkFilterStatus>('all');
+  const [memberAssignmentFilter, setMemberAssignmentFilter] = useState<string>('all');
   const [submittingAssignment, setSubmittingAssignment] = useState<ClassroomAssignment | null>(null);
   const [submissionText, setSubmissionText] = useState('');
   const [submissionUrl, setSubmissionUrl] = useState('');
@@ -406,6 +415,7 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
     setCloudSchedules([]);
     setCloudMaterials([]);
     setCloudPosts([]);
+    setMemberAssignmentFilter('all');
 
     const unsubRoom = subscribeVirtualClassroomInFirestore(
       roomCode,
@@ -570,11 +580,75 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
     return { total, submitted, graded, pending, percent, totalEarnedPoints };
   }, [effectiveAssignments]);
 
-  // Filtered Assignments
+  // Filtered Assignments (by status pill + search query across title, note, and student submissions)
   const filteredAssignments = useMemo(() => {
-    if (assignmentFilter === 'all') return effectiveAssignments;
-    return effectiveAssignments.filter((a) => a.status === assignmentFilter);
-  }, [effectiveAssignments, assignmentFilter]);
+    const q = assignmentSearchQuery.trim().toLowerCase();
+    return effectiveAssignments.filter((a) => {
+      if (assignmentFilter !== 'all' && a.status !== assignmentFilter) {
+        return false;
+      }
+      if (currentRole === 'teacher' && teacherSubmissionStatusFilter !== 'all') {
+        const subs = submissionsByAssignmentId.get(a.id) || [];
+        const hasMatchingStatus = subs.some((s) => s.status === teacherSubmissionStatusFilter);
+        if (!hasMatchingStatus && a.status !== teacherSubmissionStatusFilter) {
+          return false;
+        }
+      }
+      if (!q) return true;
+      const matchesAssignmentText =
+        a.title.toLowerCase().includes(q) ||
+        a.teacherNote.toLowerCase().includes(q) ||
+        a.dueDate.toLowerCase().includes(q) ||
+        (a.submissionText || '').toLowerCase().includes(q);
+      if (matchesAssignmentText) return true;
+      if (currentRole === 'teacher') {
+        const subs = submissionsByAssignmentId.get(a.id) || [];
+        return subs.some(
+          (s) =>
+            (s.studentName || '').toLowerCase().includes(q) ||
+            (s.studentMemberId || '').toLowerCase().includes(q) ||
+            (s.submissionText || '').toLowerCase().includes(q) ||
+            (s.submissionFileName || '').toLowerCase().includes(q)
+        );
+      }
+      return false;
+    });
+  }, [
+    effectiveAssignments,
+    assignmentFilter,
+    assignmentSearchQuery,
+    currentRole,
+    teacherSubmissionStatusFilter,
+    submissionsByAssignmentId,
+  ]);
+
+  // Unified Student Directory with Live Homework Submission Status (for Members tab search & filter)
+  const studentHomeworkDirectory = useMemo(() => {
+    return buildStudentHomeworkDirectory(
+      cloudMembers,
+      cloudSubmissions,
+      effectiveAssignments,
+      memberAssignmentFilter
+    );
+  }, [cloudMembers, cloudSubmissions, effectiveAssignments, memberAssignmentFilter]);
+
+  const studentHomeworkCounts = useMemo(() => {
+    const studentsOnly = studentHomeworkDirectory.filter((e) => e.role === 'student');
+    return {
+      all: studentHomeworkDirectory.length,
+      students: studentsOnly.length,
+      not_submitted: studentsOnly.filter((e) => e.homeworkStatus === 'not_submitted').length,
+      submitted: studentsOnly.filter((e) => e.homeworkStatus === 'submitted').length,
+      graded: studentsOnly.filter((e) => e.homeworkStatus === 'graded').length,
+    };
+  }, [studentHomeworkDirectory]);
+
+  const filteredStudentDirectory = useMemo(() => {
+    return filterStudentHomeworkDirectory(studentHomeworkDirectory, {
+      searchQuery: memberSearchQuery,
+      statusFilter: memberHomeworkFilter,
+    });
+  }, [studentHomeworkDirectory, memberSearchQuery, memberHomeworkFilter]);
 
   // Effective & Filtered Schedules (cloud + local)
   const effectiveSchedules = useMemo(() => {
@@ -1370,7 +1444,7 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
           }`}
         >
           <Users className="w-3.5 h-3.5 text-emerald-500" />
-          <span>สมาชิก ({cloudMembers.length})</span>
+          <span>สมาชิก ({studentHomeworkDirectory.length})</span>
         </button>
       </div>
 
@@ -1417,42 +1491,102 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
             </div>
           </div>
 
-          {/* Filter Pills */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-              {[
-                { id: 'all', label: 'ทั้งหมด', count: effectiveAssignments.length },
-                { id: 'pending', label: '⏳ รอทำ / ยังไม่ส่ง', count: assignmentStats.pending },
-                { id: 'submitted', label: '📤 ส่งแล้ว (รอครูตรวจ)', count: assignmentStats.submitted },
-                { id: 'graded', label: '✅ ตรวจแล้ว (ผ่านเกณฑ์)', count: assignmentStats.graded },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => {
-                    soundEffects.playClick();
-                    setAssignmentFilter(tab.id as any);
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
-                    assignmentFilter === tab.id
-                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-                    assignmentFilter === tab.id
-                      ? 'bg-white/20 text-white dark:bg-slate-900/20 dark:text-slate-900'
-                      : 'bg-slate-200 dark:bg-slate-700 text-slate-600'
-                  }`}>
-                    {tab.count}
+          {/* Search Bar & Filter Pills */}
+          <div className="space-y-3">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              {/* Search by student name or assignment title */}
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={assignmentSearchQuery}
+                  onChange={(e) => setAssignmentSearchQuery(e.target.value)}
+                  placeholder={
+                    currentRole === 'teacher'
+                      ? 'ค้นหาชื่อนักเรียน, ชื่อการบ้าน หรือไฟล์งานที่ส่ง...'
+                      : 'ค้นหาชื่อการบ้าน หรือคำสั่งจากครู...'
+                  }
+                  className="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                {assignmentSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setAssignmentSearchQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                    aria-label="ล้างคำค้นหา"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Teacher quick filter for student submissions inside assignments */}
+              {currentRole === 'teacher' && (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    สถานะงานที่นักเรียนส่ง:
                   </span>
-                </button>
-              ))}
+                  {[
+                    { id: 'all', label: 'ทั้งหมด' },
+                    { id: 'submitted', label: '📤 รอตรวจ' },
+                    { id: 'graded', label: '✅ ตรวจแล้ว' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        soundEffects.playClick();
+                        setTeacherSubmissionStatusFilter(opt.id as 'all' | 'submitted' | 'graded');
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        teacherSubmissionStatusFilter === opt.id
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
-            <span className="text-xs text-slate-500 dark:text-slate-400">
-              แสดง {filteredAssignments.length} รายการ
-            </span>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {[
+                  { id: 'all', label: 'ทั้งหมด', count: effectiveAssignments.length },
+                  { id: 'pending', label: '⏳ รอทำ / ยังไม่ส่ง', count: assignmentStats.pending },
+                  { id: 'submitted', label: '📤 ส่งแล้ว (รอครูตรวจ)', count: assignmentStats.submitted },
+                  { id: 'graded', label: '✅ ตรวจแล้ว (ผ่านเกณฑ์)', count: assignmentStats.graded },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    onClick={() => {
+                      soundEffects.playClick();
+                      setAssignmentFilter(tab.id as any);
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                      assignmentFilter === tab.id
+                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                      assignmentFilter === tab.id
+                        ? 'bg-white/20 text-white dark:bg-slate-900/20 dark:text-slate-900'
+                        : 'bg-slate-200 dark:bg-slate-700 text-slate-600'
+                    }`}>
+                      {tab.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                แสดง {filteredAssignments.length} รายการ
+              </span>
+            </div>
           </div>
 
           {/* Assignment Cards Grid */}
@@ -1526,49 +1660,74 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
                     </div>
                   )}
                   {/* Teacher view: list of cloud student submissions for this assignment */}
-                  {currentRole === 'teacher' && (submissionsByAssignmentId.get(item.id)?.length || 0) > 0 && (
-                    <div className="mt-3 p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900 space-y-2 text-xs">
-                      <div className="font-bold text-indigo-900 dark:text-indigo-200 flex items-center justify-between">
-                        <span>📥 งานที่นักเรียนส่งเข้ามา ({submissionsByAssignmentId.get(item.id)?.length} คน)</span>
-                      </div>
-                      <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                        {(submissionsByAssignmentId.get(item.id) || []).map((sub) => (
-                          <div
-                            key={sub.id}
-                            className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-indigo-100 dark:border-slate-800 flex items-center justify-between gap-2"
-                          >
-                            <div className="min-w-0">
-                              <div className="font-bold text-slate-800 dark:text-slate-100 truncate">
-                                {sub.studentName}
-                                <span className="ml-1.5 text-[10px] font-normal text-slate-400">
-                                  ({sub.submittedAt})
-                                </span>
+                  {currentRole === 'teacher' && (submissionsByAssignmentId.get(item.id)?.length || 0) > 0 && (() => {
+                    const allSubs = submissionsByAssignmentId.get(item.id) || [];
+                    const visibleSubs = filterAssignmentSubmissionsForTeacher(allSubs, {
+                      searchQuery: assignmentSearchQuery,
+                      statusFilter: teacherSubmissionStatusFilter,
+                    });
+                    const displaySubs =
+                      visibleSubs.length > 0 || teacherSubmissionStatusFilter !== 'all'
+                        ? visibleSubs
+                        : allSubs;
+                    return (
+                      <div className="mt-3 p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900 space-y-2 text-xs">
+                        <div className="font-bold text-indigo-900 dark:text-indigo-200 flex items-center justify-between gap-2">
+                          <span>
+                            📥 งานที่นักเรียนส่งเข้ามา ({displaySubs.length}
+                            {displaySubs.length !== allSubs.length ? ` / ${allSubs.length}` : ''} คน)
+                          </span>
+                          {(assignmentSearchQuery || teacherSubmissionStatusFilter !== 'all') && (
+                            <span className="text-[10px] font-medium text-indigo-600 dark:text-indigo-400">
+                              กำลังกรองรายชื่อ
+                            </span>
+                          )}
+                        </div>
+                        {displaySubs.length > 0 ? (
+                          <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                            {displaySubs.map((sub) => (
+                              <div
+                                key={sub.id}
+                                className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-indigo-100 dark:border-slate-800 flex items-center justify-between gap-2"
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                                    {sub.studentName}
+                                    <span className="ml-1.5 text-[10px] font-normal text-slate-400">
+                                      ({sub.submittedAt})
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
+                                    {sub.submissionText}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    soundEffects.playClick();
+                                    setGradingAssignment(item);
+                                    setGradingSubmissionId(sub.id);
+                                    setGradingStudentName(sub.studentName);
+                                    setGradingScore(sub.score ?? item.rewardPoints ?? 30);
+                                    setGradingFeedback(
+                                      sub.teacherFeedback || 'ผลงานถูกต้อง เรียบร้อย และนำความรู้ไปประยุกต์ใช้ได้ดี'
+                                    );
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] shrink-0 cursor-pointer"
+                                >
+                                  {sub.status === 'graded' ? `✅ ${sub.score} คะแนน` : '✏️ ตรวจงาน'}
+                                </button>
                               </div>
-                              <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
-                                {sub.submissionText}
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                soundEffects.playClick();
-                                setGradingAssignment(item);
-                                setGradingSubmissionId(sub.id);
-                                setGradingStudentName(sub.studentName);
-                                setGradingScore(sub.score ?? item.rewardPoints ?? 30);
-                                setGradingFeedback(
-                                  sub.teacherFeedback || 'ผลงานถูกต้อง เรียบร้อย และนำความรู้ไปประยุกต์ใช้ได้ดี'
-                                );
-                              }}
-                              className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] shrink-0 cursor-pointer"
-                            >
-                              {sub.status === 'graded' ? `✅ ${sub.score} คะแนน` : '✏️ ตรวจงาน'}
-                            </button>
+                            ))}
                           </div>
-                        ))}
+                        ) : (
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 py-2 text-center">
+                            ไม่พบรายชื่อนักเรียนที่ตรงกับสถานะหรือคำค้นหานี้
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
 
                 <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
@@ -2138,60 +2297,223 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
         </div>
       )}
 
-      {/* ----------------- SECTION 6: CLASSROOM MEMBERS ----------------- */}
+      {/* ----------------- SECTION 6: CLASSROOM MEMBERS & HOMEWORK TRACKING ----------------- */}
       {activeSection === 'members' && (
-        <div className="space-y-6">
+        <div className="space-y-5">
           <div className="p-5 rounded-2xl bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/40 border border-emerald-200 dark:border-emerald-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2 font-bold text-sm text-emerald-950 dark:text-emerald-200">
                 <Users className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                <span>รายชื่อสมาชิกในห้องเรียน {currentRoom.name} ({currentRoom.code})</span>
+                <span>รายชื่อสมาชิกและติดตามการส่งการบ้าน {currentRoom.name} ({currentRoom.code})</span>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-400">
-                แสดงคุณครูและนักเรียนที่เข้าร่วมห้องเรียนผ่านระบบออนไลน์แบบเรียลไทม์ ({cloudMembers.length} คน)
+                สมาชิกทั้งหมด {studentHomeworkCounts.all} คน (นักเรียน {studentHomeworkCounts.students} คน • ส่งแล้วรอตรวจ {studentHomeworkCounts.submitted} • ตรวจแล้ว {studentHomeworkCounts.graded} • ยังไม่ส่ง {studentHomeworkCounts.not_submitted})
               </p>
             </div>
           </div>
 
-          {cloudMembers.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {cloudMembers.map((member) => (
-                <div
-                  key={member.memberId}
-                  className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shadow-2xs"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center text-xl shrink-0">
-                      {member.avatarEmoji || '🐱'}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                        {member.displayName}
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {member.role === 'teacher' ? '👩‍🏫 คุณครูผู้สอน' : '🎒 นักเรียน'}
-                      </div>
-                    </div>
-                  </div>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                      member.role === 'teacher'
-                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                        : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+          {/* Search & Homework Status Filter Toolbar */}
+          <div className="space-y-3">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              {/* Student Name Search Input */}
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={memberSearchQuery}
+                  onChange={(e) => setMemberSearchQuery(e.target.value)}
+                  placeholder="ค้นหาชื่อนักเรียน, รหัสสมาชิก หรือไฟล์งานที่ส่ง..."
+                  className="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+                {memberSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setMemberSearchQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                    aria-label="ล้างคำค้นหานักเรียน"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Assignment Scope Selector */}
+              {effectiveAssignments.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="vc-member-assignment-filter"
+                    className="text-xs font-semibold text-slate-600 dark:text-slate-400 whitespace-nowrap"
+                  >
+                    เช็กตามชิ้นงาน:
+                  </label>
+                  <select
+                    id="vc-member-assignment-filter"
+                    value={memberAssignmentFilter}
+                    onChange={(e) => {
+                      soundEffects.playClick();
+                      setMemberAssignmentFilter(e.target.value);
+                    }}
+                    className="px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 max-w-[240px] cursor-pointer"
+                  >
+                    <option value="all">ทุกชิ้นงาน ({effectiveAssignments.length} ชิ้น)</option>
+                    {effectiveAssignments.map((hw) => (
+                      <option key={hw.id} value={hw.id}>
+                        {hw.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {/* Homework Status Filter Buttons */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {[
+                  { id: 'all' as const, label: 'ทั้งหมด', count: studentHomeworkCounts.all },
+                  { id: 'not_submitted' as const, label: '⏳ ยังไม่ส่ง', count: studentHomeworkCounts.not_submitted },
+                  { id: 'submitted' as const, label: '📤 ส่งแล้ว (รอตรวจ)', count: studentHomeworkCounts.submitted },
+                  { id: 'graded' as const, label: '✅ ตรวจแล้ว', count: studentHomeworkCounts.graded },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      soundEffects.playClick();
+                      setMemberHomeworkFilter(tab.id);
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                      memberHomeworkFilter === tab.id
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                     }`}
                   >
-                    {member.role === 'teacher' ? 'Teacher' : 'Online'}
-                  </span>
-                </div>
-              ))}
+                    <span>{tab.label}</span>
+                    <span
+                      className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
+                        memberHomeworkFilter === tab.id
+                          ? 'bg-white/20 text-white'
+                          : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                แสดง {filteredStudentDirectory.length} จาก {studentHomeworkDirectory.length} คน
+              </span>
             </div>
-          ) : (
+          </div>
+
+          {studentHomeworkDirectory.length === 0 ? (
             <div className="p-10 text-center bg-slate-50 dark:bg-slate-800/40 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2">
               <div className="text-3xl">👥</div>
               <h4 className="font-bold text-slate-800 dark:text-slate-200">ยังไม่มีสมาชิกออนไลน์ในห้องนี้</h4>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 เมื่อนักเรียนนำรหัส <span className="font-mono font-bold text-indigo-600">{currentRoom.code}</span> ไปกรอกเข้าร่วมห้องเรียน รายชื่อจะแสดงที่นี่อัตโนมัติ
               </p>
+            </div>
+          ) : filteredStudentDirectory.length === 0 ? (
+            <div className="p-10 text-center bg-slate-50 dark:bg-slate-800/40 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="text-3xl">🔍</div>
+              <h4 className="font-bold text-slate-800 dark:text-slate-200">ไม่พบรายชื่อนักเรียนที่ตรงกับเงื่อนไข</h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                ลองเปลี่ยนคำค้นหา ชิ้นงาน หรือสถานะการส่งการบ้าน
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setMemberSearchQuery('');
+                  setMemberHomeworkFilter('all');
+                  setMemberAssignmentFilter('all');
+                }}
+                className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer"
+              >
+                ล้างตัวกรองทั้งหมด
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {filteredStudentDirectory.map((member) => {
+                const targetSub = member.latestSubmission;
+                const matchedAssignment = targetSub
+                  ? effectiveAssignments.find((a) => a.id === targetSub.assignmentId)
+                  : undefined;
+
+                return (
+                  <div
+                    key={member.memberId}
+                    className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-3 shadow-2xs"
+                  >
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center text-xl shrink-0">
+                          {member.avatarEmoji || '🐱'}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                            {member.displayName}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {member.role === 'teacher'
+                              ? '👩‍🏫 คุณครูผู้สอน'
+                              : `🎒 นักเรียน • ส่งแล้ว ${member.submittedCount}/${Math.max(member.totalAssignments, member.submittedCount)} ชิ้น`}
+                          </div>
+                        </div>
+                      </div>
+
+                      {member.role === 'teacher' ? (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                          Teacher
+                        </span>
+                      ) : member.homeworkStatus === 'graded' ? (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                          ✅ ตรวจแล้ว
+                        </span>
+                      ) : member.homeworkStatus === 'submitted' ? (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
+                          📤 ส่งแล้ว (รอตรวจ)
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                          ⏳ ยังไม่ส่ง
+                        </span>
+                      )}
+                    </div>
+
+                    {member.role === 'student' && targetSub && (
+                      <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px]">
+                        <div className="min-w-0 text-slate-600 dark:text-slate-400 truncate">
+                          {targetSub.status === 'graded' && typeof targetSub.score === 'number'
+                            ? `คะแนนล่าสุด: ${targetSub.score} คะแนน (${targetSub.submittedAt})`
+                            : `ส่งล่าสุด: ${targetSub.submittedAt}`}
+                        </div>
+                        {currentRole === 'teacher' && matchedAssignment && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundEffects.playClick();
+                              setGradingAssignment(matchedAssignment);
+                              setGradingSubmissionId(targetSub.id);
+                              setGradingStudentName(member.displayName);
+                              setGradingScore(targetSub.score ?? matchedAssignment.rewardPoints ?? 30);
+                              setGradingFeedback(
+                                targetSub.teacherFeedback || 'ผลงานถูกต้อง เรียบร้อย และนำความรู้ไปประยุกต์ใช้ได้ดี'
+                              );
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px] shrink-0 cursor-pointer"
+                          >
+                            {targetSub.status === 'graded' ? '✏️ แก้คะแนน' : '✏️ ตรวจงาน'}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

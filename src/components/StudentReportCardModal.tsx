@@ -18,12 +18,19 @@ import {
 import { UserProfile } from '../types/index.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
 import { getImmediatePorPor5Roster } from '../utils/porPor5SyncStore.ts';
+import { loadExamHistory } from '../utils/examHistoryStore.ts';
 
 interface StudentReportCardModalProps {
   isOpen: boolean;
   onClose: () => void;
   profile: UserProfile;
   points: number;
+  moduleProgress?: {
+    safety?: boolean;
+    thinking?: boolean;
+    codingLab?: boolean;
+    showcase?: boolean;
+  };
   onOpenParentSummary?: () => void;
 }
 
@@ -32,6 +39,7 @@ export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
   onClose,
   profile,
   points,
+  moduleProgress,
   onOpenParentSummary,
 }) => {
   const [teacherRemarks, setTeacherRemarks] = useState<string>(
@@ -46,13 +54,15 @@ export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
   const roster = getImmediatePorPor5Roster({
     currentProfile: profile,
     currentPoints: points,
+    moduleProgress,
+    examHistory: loadExamHistory(),
   });
   const activeRecord = roster.find((r) => r.isCurrentActiveUser) || roster[0];
 
-  const pdpaScore = activeRecord?.pdpaScore ?? 24;
-  const logicScore = activeRecord?.logicScore ?? 24;
-  const codingScore = activeRecord?.codingScore ?? 28;
-  const showcaseScore = activeRecord?.showcaseScore ?? 19;
+  const pdpaScore = activeRecord?.pdpaScore ?? 0;
+  const logicScore = activeRecord?.logicScore ?? 0;
+  const codingScore = activeRecord?.codingScore ?? 0;
+  const showcaseScore = activeRecord?.showcaseScore ?? 0;
   const totalScore = activeRecord?.totalScore ?? pdpaScore + logicScore + codingScore + showcaseScore;
   const gradeTag = activeRecord?.gradeLevelTag ?? 'ป.5';
 

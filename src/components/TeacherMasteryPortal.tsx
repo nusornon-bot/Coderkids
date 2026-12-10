@@ -132,12 +132,14 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
   const handleCloudSync = useCallback(
     async (writeBackToGoogleSheets: boolean = false) => {
       setIsSyncing(true);
+      const localExams = loadExamHistory();
       try {
         const res = await syncPorPor5RosterWithCloud({
           currentProfile,
           profiles,
           currentPoints,
           moduleProgress,
+          examHistory: localExams,
           writeBackToGoogleSheets,
         });
         setStudents(res.records);
@@ -149,6 +151,7 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
           profiles,
           currentPoints,
           moduleProgress,
+          examHistory: localExams,
         });
         setStudents(local);
       } finally {
@@ -166,6 +169,7 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
       profiles,
       currentPoints,
       moduleProgress,
+      examHistory: loadExamHistory(),
     });
     setStudents(immediate);
     void handleCloudSync(false);
@@ -238,21 +242,21 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
       school: currentProfile?.school || 'โรงเรียนอนุบาลนราธิวาส',
       avatarEmoji: '🧑‍💻',
       email: `${code}@anubalnara.ac.th`,
-      points: 85,
-      indicator1: 4,
-      indicator2: 4,
-      indicator3: 4,
-      indicator4: 4,
-      pdpaScore: 23,
-      logicScore: 23,
-      codingScore: 28,
-      showcaseScore: 18,
-      totalScore: 92,
-      rubricAvg: 4.0,
-      gradeLevel: 'ดีเยี่ยม (4)',
-      status: 'ผ่านเกณฑ์',
-      attendancePercent: 100,
-      notes: 'เพิ่มรายชื่อนักเรียนและซิงก์กับระบบรายงานผลสัมฤทธิ์ ปพ.5',
+      points: 0,
+      indicator1: 1,
+      indicator2: 1,
+      indicator3: 1,
+      indicator4: 1,
+      pdpaScore: 0,
+      logicScore: 0,
+      codingScore: 0,
+      showcaseScore: 0,
+      totalScore: 0,
+      rubricAvg: 1.0,
+      gradeLevel: 'ควรปรับปรุง (1)',
+      status: 'ปรับปรุง',
+      attendancePercent: 0,
+      notes: 'เพิ่มรายชื่อนักเรียนใหม่ในระบบ ปพ.5 (รอผลการเรียนจริง)',
       isRealStudent: true,
       isCurrentActiveUser: false,
       sourceLabel: 'ครูเพิ่มในระบบ ปพ.5',
@@ -383,8 +387,9 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
         computeAutoScoresFromTelemetry({
           baseRecord: s,
           points: s.isCurrentActiveUser ? (currentPoints ?? s.points) : s.points,
-          moduleProgress: s.isCurrentActiveUser ? moduleProgress : undefined,
-          examHistory: s.isCurrentActiveUser ? examHistory : undefined,
+          moduleProgress: s.isCurrentActiveUser ? moduleProgress : s.completedModules,
+          examHistory: s.isCurrentActiveUser ? examHistory : s.examAttempts,
+          attendanceCount: s.streakDays,
         })
       );
       savePorPor5Records(updated);
@@ -392,7 +397,7 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
     });
     soundEffects.play('correct');
     setSyncStatusMessage(
-      `คำนวณคะแนน ปพ.5 อัตโนมัติจากโมดูลที่เรียน, คะแนน XP และผลสอบจริง (${examHistory.length} ครั้ง) เรียบร้อยแล้ว`
+      `คำนวณคะแนน ปพ.5 อัตโนมัติจากโมดูลที่ผ่านและผลสอบจริงของนักเรียนแต่ละคนเรียบร้อยแล้ว (โมดูลที่ยังไม่เรียนจะแสดง 0 คะแนน)`
     );
   };
 
