@@ -117,19 +117,18 @@ export const CodeExamplesGallery: React.FC<CodeExamplesGalleryProps> = ({
 
     if (selectedAnswer === selectedExample.conceptQuiz.correctAnswer) {
       soundEffects.playSuccess();
-      // If not already claimed, award points!
+      addPoints(
+        selectedExample.points,
+        `ผ่านแบบฝึกหัดอ่านโค้ด: ${selectedExample.title}`,
+        'coding',
+        { dailyActivityId: `mod3_code_example_${selectedExample.id}` }
+      );
       if (!claimedRewardIds.includes(selectedExample.id)) {
-        addPoints(
-          selectedExample.points,
-          `ผ่านแบบฝึกหัดอ่านโค้ด: ${selectedExample.title}`,
-          'coding',
-          { uniqueKey: `code_example_quiz_${selectedExample.id}` }
-        );
         const nextClaimed = [...claimedRewardIds, selectedExample.id];
         setClaimedRewardIds(nextClaimed);
         localStorage.setItem('coderkids_claimed_gallery_rewards', JSON.stringify(nextClaimed));
-        confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
       }
+      confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
     } else {
       soundEffects.playError();
     }

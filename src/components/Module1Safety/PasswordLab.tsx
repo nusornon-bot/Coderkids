@@ -48,10 +48,8 @@ export const PasswordLab: React.FC<PasswordLabProps> = ({ addPoints }) => {
       res += chars.charAt(Math.floor(Math.random() * chars.length));
     }
     setPassword(res);
-    if (!hasAwardedPoints) {
-      addPoints(15);
-      setHasAwardedPoints(true);
-    }
+    addPoints(15);
+    setHasAwardedPoints(true);
   };
 
   return (

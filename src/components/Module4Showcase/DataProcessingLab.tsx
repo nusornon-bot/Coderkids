@@ -16,7 +16,7 @@ import {
 import { soundEffects } from '../../utils/soundEffects.ts';
 
 interface DataProcessingLabProps {
-  addPoints: (points: number, reason?: string) => void;
+  addPoints: (points: number, reason?: string, options?: { dailyActivityId?: string }) => void;
   onComplete?: () => void;
 }
 
@@ -194,11 +194,11 @@ export const DataProcessingLab: React.FC<DataProcessingLabProps> = ({ addPoints,
     const ok = DATA_COMPLEX_QUIZ.statements.every((st, i) => quizAns[i] === st.isTrue);
     if (ok) {
       soundEffects.play('correct');
-      if (!rewarded) {
-        setRewarded(true);
-        addPoints(25, 'ผ่านแบบประเมินการรวบรวมและประมวลผลข้อมูล ป.4/4–ป.5/4');
-        onComplete?.();
-      }
+      setRewarded(true);
+      addPoints(25, 'ผ่านแบบประเมินการรวบรวมและประมวลผลข้อมูล ป.4/4–ป.5/4', {
+        dailyActivityId: 'mod4_data_lab_quiz',
+      });
+      onComplete?.();
     } else {
       soundEffects.play('error');
     }
@@ -393,7 +393,9 @@ export const DataProcessingLab: React.FC<DataProcessingLabProps> = ({ addPoints,
                 onClick={() => {
                   soundEffects.play('correct');
                   setSelectedAlternative('healthy');
-                  addPoints(10, 'ประเมินและเลือกทางเลือกเมนูสุขภาพถูกต้อง (ป.4/4)');
+                  addPoints(10, 'ประเมินและเลือกทางเลือกเมนูสุขภาพถูกต้อง (ป.4/4)', {
+                    dailyActivityId: 'mod4_data_lab_menu',
+                  });
                 }}
                 className={`p-4 rounded-xl border text-left transition-all cursor-pointer ${
                   selectedAlternative === 'healthy'
@@ -552,7 +554,9 @@ export const DataProcessingLab: React.FC<DataProcessingLabProps> = ({ addPoints,
                               soundEffects.play(oIdx === item.correctIdx ? 'correct' : 'error');
                               setSwAnswers((prev) => ({ ...prev, [item.id]: oIdx }));
                               if (oIdx === item.correctIdx) {
-                                addPoints(5, 'เลือกใช้ซอฟต์แวร์เหมาะสมกับงานข้อมูล');
+                                addPoints(5, 'เลือกใช้ซอฟต์แวร์เหมาะสมกับงานข้อมูล', {
+                                  dailyActivityId: 'mod4_data_lab_software',
+                                });
                               }
                             }}
                             className={`w-full text-left p-2.5 rounded-lg border text-[11px] cursor-pointer flex items-center justify-between gap-2 ${cls}`}

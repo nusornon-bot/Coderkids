@@ -38,7 +38,12 @@ import confetti from 'canvas-confetti';
 interface DailyJournalProps {
   profile: UserProfile;
   onUpdateProfile: (updated: UserProfile) => void;
-  addPoints: (points: number, reason?: string, category?: 'safety' | 'thinking' | 'coding' | 'showcase' | 'classroom') => void;
+  addPoints: (
+    points: number,
+    reason?: string,
+    category?: 'safety' | 'thinking' | 'coding' | 'showcase' | 'classroom',
+    options?: { dailyActivityId?: string }
+  ) => boolean | void;
   onNavigateModule?: (moduleKey: string, subSection?: string) => void;
   todayGoal?: TodayLearningGoal | null;
   onSetTodayGoal?: (goal: string, category: 'coding' | 'hardware' | 'thinking' | 'safety' | 'reflection') => void;
@@ -208,8 +213,15 @@ export const DailyJournal: React.FC<DailyJournalProps> = ({
 
     const now = new Date();
     const timeStr = now.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
-    const pointsAwarded = hasLoggedToday ? 10 : 20; // 20 points for new day streak, 10 for bonus entry
     const newStreak = hasLoggedToday ? currentStreak : currentStreak + 1;
+
+    const awarded = addPoints(
+      20,
+      `บันทึก Daily Journal รักษา Streak วันที่ ${newStreak}`,
+      'showcase',
+      { dailyActivityId: 'mod4_daily_journal' }
+    );
+    const pointsAwarded = awarded === false ? 0 : 20;
 
     const newEntry: DailyJournalEntry = {
       id: `dj_${Date.now()}`,
@@ -234,15 +246,13 @@ export const DailyJournal: React.FC<DailyJournalProps> = ({
     const updatedJournals = [newEntry, ...journals];
     setJournals(updatedJournals);
 
-    // Update profile streak and reward points
+    // Update profile streak
     if (!hasLoggedToday) {
       onUpdateProfile({
         ...profile,
         streakDays: newStreak,
       });
     }
-
-    addPoints(pointsAwarded, `บันทึก Daily Journal รักษา Streak วันที่ ${newStreak}`, 'showcase');
 
     // Attempt Google Sheet Sync if requested
     if (syncToGoogleSheet) {
@@ -257,7 +267,10 @@ export const DailyJournal: React.FC<DailyJournalProps> = ({
     setIsSubmitting(false);
     confetti({ particleCount: 65, spread: 75, origin: { y: 0.6 } });
     setStatusMsg({
-      text: `บันทึกสำเร็จ! +${pointsAwarded} แต้ม 🎉 คุณกำลังรักษา Streak ได้ ${newStreak} วันต่อเนื่อง!`,
+      text:
+        pointsAwarded > 0
+          ? `บันทึกสำเร็จ! +${pointsAwarded} แต้ม 🎉 คุณกำลังรักษา Streak ได้ ${newStreak} วันต่อเนื่อง!`
+          : `บันทึกประจำวันเพิ่มเติมเรียบร้อยแล้ว! (กิจกรรมนี้สะสมแต้มครบ 1 ครั้งสำหรับวันนี้แล้ว กลับมาสะสมแต้มใหม่พรุ่งนี้นะ)`,
       type: 'success',
     });
 

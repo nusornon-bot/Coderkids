@@ -1057,8 +1057,7 @@ export const MicrobitMusicLab: React.FC<MicrobitMusicLabProps> = ({
 
     if (addPoints) {
       addPoints(10, `บันทึกทำนองเพลง "${newMelody.name}" ลงคลังเพลงสำเร็จ`, 'coding', {
-        uniqueKey: `music_lab_custom_save_${getThailandDateKey()}`,
-        maxPerDay: 1,
+        dailyActivityId: 'mod3_music_lab_save',
       });
     }
 
@@ -1173,7 +1172,7 @@ export const MicrobitMusicLab: React.FC<MicrobitMusicLabProps> = ({
     });
     if (addPoints) {
       addPoints(15, `ผ่านภารกิจเสียงดนตรี: ${questTitle}`, 'coding', {
-        uniqueKey: `music_lab_quest_${questId}`,
+        dailyActivityId: `mod3_music_lab_quest_${questId}`,
       });
     }
   };

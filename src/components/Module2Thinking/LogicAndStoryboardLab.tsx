@@ -25,7 +25,7 @@ import {
 } from '../../utils/sudokuPuzzles.ts';
 
 interface LogicAndStoryboardLabProps {
-  addPoints: (points: number, reason?: string) => void;
+  addPoints: (points: number, reason?: string, options?: { dailyActivityId?: string }) => void;
   onComplete?: () => void;
 }
 
@@ -130,7 +130,9 @@ export const LogicAndStoryboardLab: React.FC<LogicAndStoryboardLabProps> = ({ ad
       setFoundBinary(true);
       soundEffects.play('correct');
       setLastFeedback(`เจอเลข ${targetNum.toLocaleString()} แล้วในคำถามที่ ${nextCount}! (Binary Search ใช้ไม่เกิน 20 ครั้งจาก 1,000,000)`);
-      addPoints(15, 'พิชิตภารกิจ Binary Search 1–1,000,000 (ป.6/1)');
+      addPoints(15, 'พิชิตภารกิจ Binary Search 1–1,000,000 (ป.6/1)', {
+        dailyActivityId: 'mod2_logic_binary',
+      });
     } else if (mid < targetNum) {
       setLow(mid + 1);
       setLastFeedback(`คำถามที่ ${nextCount}: ถามว่า "มากกว่า ${mid.toLocaleString()} หรือไม่?" -> ตอบ "ใช่ (มากกว่า)" ตัดช่วงล่างทิ้งทันที!`);
@@ -197,7 +199,9 @@ export const LogicAndStoryboardLab: React.FC<LogicAndStoryboardLabProps> = ({ ad
     setOxLogs(nextLogs);
     if (checkOxWinner(next) === 'X') {
       soundEffects.play('correct');
-      addPoints(10, 'ชนะเกม OX ด้วยการวางแผนเชิงตรรกะ (ป.4/1)');
+      addPoints(10, 'ชนะเกม OX ด้วยการวางแผนเชิงตรรกะ (ป.4/1)', {
+        dailyActivityId: 'mod2_logic_ox',
+      });
     }
   };
 
@@ -290,7 +294,9 @@ export const LogicAndStoryboardLab: React.FC<LogicAndStoryboardLabProps> = ({ ad
       await new Promise((r) => setTimeout(r, 1400));
     }
     soundEffects.play('correct');
-    addPoints(10, 'ทดลองรัน Storyboard นิทานโต้ตอบสำเร็จ (ป.4/2)');
+    addPoints(10, 'ทดลองรัน Storyboard นิทานโต้ตอบสำเร็จ (ป.4/2)', {
+      dailyActivityId: 'mod2_logic_storyboard',
+    });
   };
 
   // --- TAB 4: Checkpoint Complex Choice ---
@@ -303,11 +309,11 @@ export const LogicAndStoryboardLab: React.FC<LogicAndStoryboardLabProps> = ({ ad
     const allOk = CHECKPOINT_COMPLEX.statements.every((st, idx) => cpChoices[idx] === st.isTrue);
     if (allOk) {
       soundEffects.play('correct');
-      if (!cpRewarded) {
-        setCpRewarded(true);
-        addPoints(25, 'ผ่านแบบประเมินตรรกะและสตอรีบอร์ด O-NET ป.4–ป.6');
-        onComplete?.();
-      }
+      setCpRewarded(true);
+      addPoints(25, 'ผ่านแบบประเมินตรรกะและสตอรีบอร์ด O-NET ป.4–ป.6', {
+        dailyActivityId: 'mod2_logic_checkpoint',
+      });
+      onComplete?.();
     } else {
       soundEffects.play('error');
     }
@@ -848,13 +854,12 @@ export const LogicAndStoryboardLab: React.FC<LogicAndStoryboardLabProps> = ({ ad
                   setSudokuChecked(true);
                   if (isSudokuComplete) {
                     soundEffects.play('correct');
-                    if (!solvedSudokuIds.has(currentSudoku.id)) {
-                      setSolvedSudokuIds((prev) => new Set(prev).add(currentSudoku.id));
-                      addPoints(
-                        currentSudoku.rewardExp,
-                        `ไขปริศนา Sudoku ${SUDOKU_DIFFICULTY_META[sudokuDifficulty].label} (${currentSudoku.size}×${currentSudoku.size}) สำเร็จ (ป.5/1)`
-                      );
-                    }
+                    setSolvedSudokuIds((prev) => new Set(prev).add(currentSudoku.id));
+                    addPoints(
+                      currentSudoku.rewardExp,
+                      `ไขปริศนา Sudoku ${SUDOKU_DIFFICULTY_META[sudokuDifficulty].label} (${currentSudoku.size}×${currentSudoku.size}) สำเร็จ (ป.5/1)`,
+                      { dailyActivityId: 'mod2_logic_sudoku' }
+                    );
                   } else {
                     soundEffects.play('error');
                   }

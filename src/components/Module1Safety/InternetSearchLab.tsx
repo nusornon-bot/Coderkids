@@ -17,7 +17,7 @@ import {
 import { soundEffects } from '../../utils/soundEffects.ts';
 
 interface InternetSearchLabProps {
-  addPoints: (points: number, reason?: string) => void;
+  addPoints: (points: number, reason?: string, options?: { dailyActivityId?: string }) => void;
   onComplete?: () => void;
 }
 
@@ -392,7 +392,9 @@ export const InternetSearchLab: React.FC<InternetSearchLabProps> = ({ addPoints,
     const targetCase = CROSS_CHECK_CASES.find((c) => c.id === caseId);
     if (targetCase && idx === targetCase.bestSummaryIdx) {
       soundEffects.play('correct');
-      addPoints(15, 'สรุปใจความสำคัญจากการสืบค้นหลายแหล่งถูกต้อง (ป.6/3)');
+      addPoints(15, 'สรุปใจความสำคัญจากการสืบค้นหลายแหล่งถูกต้อง (ป.6/3)', {
+        dailyActivityId: `mod1_search_summary_${caseId}`,
+      });
     }
   };
 
@@ -402,11 +404,11 @@ export const InternetSearchLab: React.FC<InternetSearchLabProps> = ({ addPoints,
     const allRight = quiz.statements.every((st, idx) => complexChoices[idx] === st.isTrue);
     if (allRight) {
       soundEffects.play('correct');
-      if (!rewardClaimed) {
-        setRewardClaimed(true);
-        addPoints(25, 'ผ่านแบบประเมินเลือกตอบเชิงซ้อน การสืบค้นข้อมูล ป.6/3');
-        onComplete?.();
-      }
+      setRewardClaimed(true);
+      addPoints(25, 'ผ่านแบบประเมินเลือกตอบเชิงซ้อน การสืบค้นข้อมูล ป.6/3', {
+        dailyActivityId: 'mod1_search_complex_quiz',
+      });
+      onComplete?.();
     } else {
       soundEffects.play('error');
     }

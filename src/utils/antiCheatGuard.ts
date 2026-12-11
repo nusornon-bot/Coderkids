@@ -15,6 +15,7 @@ export const BURST_WINDOW_MS = 60_000;
 export const MAX_AWARDS_PER_BURST_WINDOW = 6;
 export const DEFAULT_GENERIC_COOLDOWN_MS = 10_000;
 export const DEFAULT_MAX_GENERIC_SAME_REASON_PER_DAY = 3;
+export const DAILY_MODULE_ACTIVITY_KEY_PREFIX = 'daily_mod_';
 
 const INTEGRITY_PEPPER = 'CK_OBEC_V42_ANTI_CHEAT_SALT_2026';
 
@@ -35,6 +36,11 @@ export interface DailyEarnedTracker {
 
 export interface PointAwardOptions {
   uniqueKey?: string;
+  /**
+   * Date-scoped activity identifier (Thailand date YYYY-MM-DD) for activities that
+   * students can replay unlimited times while earning XP at most once per day.
+   */
+  dailyActivityId?: string;
   cooldownMs?: number;
   maxPerDay?: number;
   allowLargeReward?: boolean;
@@ -44,10 +50,13 @@ export interface PointAwardOptions {
 export interface EvaluatePointAwardResult {
   allowed: boolean;
   sanitizedAmount: number;
+  /** Resolved key to persist in claimedActivities when allowed (uniqueKey or date-scoped dailyActivityId). */
+  claimKey?: string;
   reasonCode?:
     | 'invalid_amount'
     | 'exceeds_single_cap'
     | 'duplicate_unique_key'
+    | 'daily_activity_claimed'
     | 'rate_limited'
     | 'burst_limit'
     | 'daily_reason_limit'
@@ -89,6 +98,97 @@ export function getThailandWeekKey(date: Date = new Date()): string {
   const yearStart = new Date(Date.UTC(temp.getUTCFullYear(), 0, 1));
   const weekNo = Math.ceil(((temp.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
   return `${temp.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+/**
+ * Sanitizes an activity ID into a deterministic Thailand-date-scoped claim key
+ * stored in claimedActivities (synced to Firestore & localStorage, <= 120 chars).
+ */
+export function makeDailyActivityKey(
+  activityId: string,
+  dateKey: string = getThailandDateKey()
+): string {
+  const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(dateKey) ? dateKey : getThailandDateKey();
+  const cleanId = String(activityId || 'activity')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 90);
+  return `${DAILY_MODULE_ACTIVITY_KEY_PREFIX}${cleanDate}__${cleanId || 'activity'}`;
+}
+
+/**
+ * Checks whether a student has already collected today's points for a specific core module activity.
+ */
+export function hasClaimedDailyActivity(
+  claimedActivities: readonly string[],
+  activityId: string,
+  dateKey: string = getThailandDateKey()
+): boolean {
+  const key = makeDailyActivityKey(activityId, dateKey);
+  return claimedActivities.includes(key);
+}
+
+/**
+ * Checks whether any activity matching a prefix (e.g. "mod1_pdpa_lab" or "mod2_algo_maze_")
+ * has been claimed today, returning the count of claimed items today.
+ */
+export function countClaimedDailyActivitiesByPrefix(
+  claimedActivities: readonly string[],
+  activityIdPrefix: string,
+  dateKey: string = getThailandDateKey()
+): number {
+  const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(dateKey) ? dateKey : getThailandDateKey();
+  const cleanPrefix = String(activityIdPrefix || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+/, '');
+  if (!cleanPrefix) return 0;
+  const fullPrefix = `${DAILY_MODULE_ACTIVITY_KEY_PREFIX}${cleanDate}__${cleanPrefix}`;
+  let count = 0;
+  for (const item of claimedActivities) {
+    if (item === fullPrefix || item.startsWith(fullPrefix)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Prunes expired daily_mod_YYYY-MM-DD__* keys older than keepDays (default 30) while preserving
+ * all non-daily lifetime keys (module completions, badges, onboarding) so claimedActivities stays compact.
+ */
+export function pruneExpiredDailyActivityKeys(
+  claimedActivities: readonly string[],
+  keepDays: number = 30,
+  todayDate: Date = new Date()
+): string[] {
+  const todayKey = getThailandDateKey(todayDate);
+  const todayMs = Date.parse(`${todayKey}T00:00:00Z`);
+  const maxAgeMs = Math.max(1, keepDays) * 86_400_000;
+  const seen = new Set<string>();
+  const kept: string[] = [];
+
+  for (const raw of claimedActivities) {
+    if (typeof raw !== 'string' || !raw) continue;
+    if (seen.has(raw)) continue;
+    if (raw.startsWith(DAILY_MODULE_ACTIVITY_KEY_PREFIX)) {
+      const match = /^daily_mod_(\d{4}-\d{2}-\d{2})__/.exec(raw);
+      if (match) {
+        const keyMs = Date.parse(`${match[1]}T00:00:00Z`);
+        if (Number.isFinite(keyMs) && Number.isFinite(todayMs) && todayMs - keyMs > maxAgeMs) {
+          continue;
+        }
+      }
+    }
+    seen.add(raw);
+    kept.push(raw);
+  }
+  return kept;
 }
 
 /**
@@ -385,8 +485,26 @@ export function evaluatePointAward(params: {
     };
   }
 
-  // 3. Explicit uniqueKey deduplication
-  if (options?.uniqueKey) {
+  // 3. Explicit uniqueKey or date-scoped dailyActivityId deduplication
+  const resolvedDailyKey = options?.dailyActivityId
+    ? makeDailyActivityKey(options.dailyActivityId, dailyTracker.dateKey)
+    : undefined;
+  const effectiveClaimKey = resolvedDailyKey || options?.uniqueKey;
+
+  if (resolvedDailyKey) {
+    if (
+      claimedActivities.includes(resolvedDailyKey) ||
+      (dailyTracker.reasonCounts[resolvedDailyKey] || 0) >= 1
+    ) {
+      return {
+        allowed: false,
+        sanitizedAmount: 0,
+        reasonCode: 'daily_activity_claimed',
+        message:
+          'ทำกิจกรรมซ้ำเพื่อทบทวนได้เต็มที่! กิจกรรมนี้สะสมแต้มประจำวันนี้ครบ 1 ครั้งแล้ว กลับมาสะสมแต้มใหม่พรุ่งนี้นะ',
+      };
+    }
+  } else if (options?.uniqueKey) {
     if (claimedActivities.includes(options.uniqueKey)) {
       return {
         allowed: false,
@@ -398,9 +516,9 @@ export function evaluatePointAward(params: {
   }
 
   // 4. Per-action cooldown (debounce against rapid clicking)
-  const reasonKey = normalizeReasonKey(category, reason);
+  const reasonKey = resolvedDailyKey || normalizeReasonKey(category, reason);
   const cooldownMs =
-    options?.cooldownMs ?? (options?.uniqueKey ? 1500 : DEFAULT_GENERIC_COOLDOWN_MS);
+    options?.cooldownMs ?? (effectiveClaimKey ? 1500 : DEFAULT_GENERIC_COOLDOWN_MS);
   const lastActionMs = lastActionTimestamps.get(reasonKey) || 0;
   if (nowMs - lastActionMs < cooldownMs) {
     return {
@@ -428,13 +546,13 @@ export function evaluatePointAward(params: {
   const currentCountForReason = dailyTracker.reasonCounts[reasonKey] || 0;
   const maxForReasonToday =
     options?.maxPerDay ??
-    (options?.uniqueKey
+    (effectiveClaimKey
       ? 1
       : isOneShotDailyReason(reason)
       ? 1
       : DEFAULT_MAX_GENERIC_SAME_REASON_PER_DAY);
 
-  if (!options?.isTeacher && !options?.uniqueKey && currentCountForReason >= maxForReasonToday) {
+  if (!options?.isTeacher && !effectiveClaimKey && currentCountForReason >= maxForReasonToday) {
     return {
       allowed: false,
       sanitizedAmount: 0,
@@ -479,6 +597,7 @@ export function evaluatePointAward(params: {
   return {
     allowed: true,
     sanitizedAmount,
+    ...(effectiveClaimKey ? { claimKey: effectiveClaimKey } : {}),
     nextDailyTracker,
   };
 }

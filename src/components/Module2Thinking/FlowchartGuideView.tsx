@@ -71,7 +71,7 @@ import {
 import { buildFlowchartDraft, type LabShowcaseDraft } from '../../utils/labExportBridge.ts';
 
 interface FlowchartGuideViewProps {
-  addPoints?: (points: number) => void;
+  addPoints?: (points: number, subKey?: string) => void;
   onOpenPythonLab?: (code: string, title: string) => void;
   onExportToShowcase?: (draft: LabShowcaseDraft) => void;
 }
@@ -552,7 +552,7 @@ export const FlowchartGuideView: React.FC<FlowchartGuideViewProps> = ({
       const score = FLOWCHART_QUIZ.reduce((acc, q, i) => (next[i] === q.correct ? acc + 1 : acc), 0);
       if (score >= 3 && addPoints) {
         setQuizRewarded(true);
-        addPoints(20);
+        addPoints(20, 'quiz');
       }
     }
   };
@@ -1642,9 +1642,9 @@ export const FlowchartGuideView: React.FC<FlowchartGuideViewProps> = ({
           : `🎉 ยอดเยี่ยมมาก! ผังงานของคุณมีโครงสร้างถูกต้องตามกฎทองครบทุกข้อ (ทั้งหมด ${editorNodes.length} ขั้นตอน)`,
         tips: ['ลองบันทึกภาพหน้าจอ คัดลอกโค้ด Python ไปรัน หรืออธิบายลำดับขั้นให้เพื่อนฟังได้เลย!'],
       });
-      if (!editorRewarded && addPoints) {
+      if (addPoints) {
         setEditorRewarded(true);
-        addPoints(25);
+        addPoints(25, 'editor');
       }
     } else {
       setEditorValidation({
@@ -3712,7 +3712,7 @@ export const FlowchartGuideView: React.FC<FlowchartGuideViewProps> = ({
                       disabled={!allPicked}
                       onClick={() => {
                         setComplexQuizChecked(true);
-                        if (allOk && addPoints) addPoints(10);
+                        if (allOk && addPoints) addPoints(10, 'complex_quiz');
                       }}
                       className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white text-xs font-bold cursor-pointer"
                     >

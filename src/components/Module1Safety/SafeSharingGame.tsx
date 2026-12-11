@@ -19,9 +19,9 @@ export const SafeSharingGame: React.FC<SafeSharingGameProps> = ({ onComplete, ad
     if (!currentCard || answeredCards[currentCard.id]) return;
 
     const isCorrect = choice === currentCard.category;
+    const nextScore = isCorrect ? score + 1 : score;
     if (isCorrect) {
-      setScore((prev) => prev + 1);
-      addPoints(10);
+      setScore(nextScore);
     }
 
     setAnsweredCards((prev) => ({
@@ -31,6 +31,9 @@ export const SafeSharingGame: React.FC<SafeSharingGameProps> = ({ onComplete, ad
 
     if (currentIndex + 1 >= PRIVACY_CARDS.length) {
       setGameFinished(true);
+      if (nextScore > 0) {
+        addPoints(nextScore * 10);
+      }
       onComplete();
     } else {
       setCurrentIndex((prev) => prev + 1);

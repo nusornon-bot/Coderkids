@@ -1557,6 +1557,7 @@ export interface VirtualClassroomMemberRecord {
   memberId: string;
   displayName: string;
   avatarEmoji: string;
+  grade?: string;
   role: 'student' | 'teacher';
 }
 
@@ -1743,6 +1744,50 @@ export async function listVirtualClassroomsFromFirestore(): Promise<VirtualClass
   }
 }
 
+export function subscribeVirtualClassroomsInFirestore(
+  onUpdate: (rooms: VirtualClassroomRoom[]) => void,
+  onError?: (error: unknown) => void
+): () => void {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
+    onUpdate([]);
+    return () => {};
+  }
+
+  const path = 'virtualClassrooms';
+  const q = query(
+    collection(db, 'virtualClassrooms'),
+    where('status', '==', 'active'),
+    limit(50)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: Array<VirtualClassroomRoom & { _sortMs: number }> = snap.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        const roomCode = normalizeVirtualRoomCode(String(data.roomCode || d.id));
+        const ts =
+          (data.updatedAt as { toDate?: () => Date })?.toDate?.() ||
+          (data.createdAt as { toDate?: () => Date })?.toDate?.() ||
+          new Date();
+        return {
+          ...parseVirtualClassroomDoc(roomCode, data),
+          _sortMs: ts.getTime(),
+        };
+      });
+      items.sort((a, b) => b._sortMs - a._sortMs);
+      onUpdate(items.map(({ _sortMs, ...rest }) => rest));
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (handledErr) {
+        if (onError) onError(handledErr);
+      }
+    }
+  );
+}
+
 export function subscribeVirtualClassroomInFirestore(
   roomCode: string,
   onUpdate: (room: VirtualClassroomRoom | null) => void,
@@ -1783,6 +1828,7 @@ export async function joinVirtualClassroomMemberInFirestore(params: {
   roomCode: string;
   displayName: string;
   avatarEmoji: string;
+  grade?: string;
   role: 'student' | 'teacher';
 }): Promise<boolean> {
   const cleanCode = normalizeVirtualRoomCode(params.roomCode);
@@ -1811,11 +1857,13 @@ export async function joinVirtualClassroomMemberInFirestore(params: {
 
     const displayName = clampStr(params.displayName, 120, 'ผู้เรียน Coder Kids') || 'ผู้เรียน Coder Kids';
     const avatarEmoji = clampStr(params.avatarEmoji, 16, '🐱') || '🐱';
+    const grade = clampStr(params.grade, 80, '');
 
     if (snap.exists()) {
       await updateDoc(ref, {
         displayName,
         avatarEmoji,
+        ...(grade ? { grade } : {}),
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -1826,6 +1874,7 @@ export async function joinVirtualClassroomMemberInFirestore(params: {
           memberId,
           displayName,
           avatarEmoji,
+          ...(grade ? { grade } : {}),
           role: safeRole,
           joinedAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1836,6 +1885,104 @@ export async function joinVirtualClassroomMemberInFirestore(params: {
     return true;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function addStudentToVirtualClassroomInFirestore(params: {
+  roomCode: string;
+  memberId?: string;
+  displayName: string;
+  avatarEmoji?: string;
+  grade?: string;
+}): Promise<VirtualClassroomMemberRecord | null> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
+    return null;
+  }
+
+  const cleanCode = normalizeVirtualRoomCode(params.roomCode);
+  if (!isValidVirtualRoomCode(cleanCode)) {
+    return null;
+  }
+
+  const cleanDisplayName = clampStr(params.displayName, 120, '');
+  if (!cleanDisplayName) {
+    return null;
+  }
+
+  const rawMemberId = String(params.memberId || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 120);
+  const memberId =
+    rawMemberId && isSafeUid(rawMemberId)
+      ? rawMemberId
+      : `roster_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+  const avatarEmoji = clampStr(params.avatarEmoji, 16, '🐱') || '🐱';
+  const grade = clampStr(params.grade, 80, '');
+  const path = `virtualClassrooms/${cleanCode}/members/${memberId}`;
+
+  try {
+    const ref = doc(db, 'virtualClassrooms', cleanCode, 'members', memberId);
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        displayName: cleanDisplayName,
+        avatarEmoji,
+        ...(grade ? { grade } : {}),
+        role: 'student',
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(
+        ref,
+        {
+          roomCode: cleanCode,
+          memberId,
+          displayName: cleanDisplayName,
+          avatarEmoji,
+          ...(grade ? { grade } : {}),
+          role: 'student',
+          joinedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: false }
+      );
+    }
+
+    return {
+      roomCode: cleanCode,
+      memberId,
+      displayName: cleanDisplayName,
+      avatarEmoji,
+      ...(grade ? { grade } : {}),
+      role: 'student',
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function removeVirtualClassroomMemberInFirestore(
+  roomCode: string,
+  memberId: string
+): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
+    return false;
+  }
+  const cleanCode = normalizeVirtualRoomCode(roomCode);
+  if (!isValidVirtualRoomCode(cleanCode) || !isSafeUid(memberId)) {
+    return false;
+  }
+
+  const path = `virtualClassrooms/${cleanCode}/members/${memberId}`;
+  try {
+    await deleteDoc(doc(db, 'virtualClassrooms', cleanCode, 'members', memberId));
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -1854,7 +2001,7 @@ export function subscribeVirtualClassroomMembersInFirestore(
   const q = query(
     collection(db, 'virtualClassrooms', cleanCode, 'members'),
     where('roomCode', '==', cleanCode),
-    limit(100)
+    limit(150)
   );
   return onSnapshot(
     q,
@@ -1866,6 +2013,7 @@ export function subscribeVirtualClassroomMembersInFirestore(
           memberId: String(data.memberId || d.id),
           displayName: String(data.displayName || 'ผู้เรียน'),
           avatarEmoji: String(data.avatarEmoji || '🐱'),
+          grade: typeof data.grade === 'string' && data.grade.trim() ? data.grade.trim() : undefined,
           role: data.role === 'teacher' ? 'teacher' : 'student',
         };
       });

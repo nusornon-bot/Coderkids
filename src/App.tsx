@@ -25,12 +25,15 @@ import {
   MAX_SYSTEM_BATTLE_AWARD,
   PointAwardOptions,
   computeLedgerPointsTotal,
+  countClaimedDailyActivitiesByPrefix,
   evaluatePointAward,
   getThailandDateKey,
+  hasClaimedDailyActivity,
   loadDailyEarnedTracker,
   loadVerifiedStoredPoints,
   normalizeReasonKey,
   persistPointsIntegrity,
+  pruneExpiredDailyActivityKeys,
   saveDailyEarnedTracker,
   validatePointSpend,
 } from './utils/antiCheatGuard.ts';
@@ -378,16 +381,36 @@ export default function App() {
     return DEFAULT_PROFILE;
   });
 
-  // Anti-Cheat: บันทึกรายการกิจกรรม/ภารกิจที่รับแต้มไปแล้ว ป้องกันการฟาร์มแต้มซ้ำ
+  // Anti-Cheat: บันทึกรายการกิจกรรม/ภารกิจที่รับแต้มไปแล้ว ป้องกันการฟาร์มแต้มซ้ำ (พร้อมตัดคีย์รายวันที่เก่าเกิน 30 วันออกอัตโนมัติ)
   const [claimedActivities, setClaimedActivities] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('coderkids_claimed_activities');
       const parsed = saved ? JSON.parse(saved) : [];
-      return Array.isArray(parsed) ? parsed : [];
+      return Array.isArray(parsed) ? pruneExpiredDailyActivityKeys(parsed) : [];
     } catch {
       return [];
     }
   });
+
+  // In-app toast for daily repeatable module activities (never uses window.alert)
+  const [dailyRewardToast, setDailyRewardToast] = useState<{
+    id: number;
+    tone: 'info' | 'success';
+    title: string;
+    message: string;
+  } | null>(null);
+  const dailyRewardToastTimerRef = useRef<number | null>(null);
+
+  const showDailyRewardToast = (tone: 'info' | 'success', title: string, message: string) => {
+    if (dailyRewardToastTimerRef.current !== null) {
+      window.clearTimeout(dailyRewardToastTimerRef.current);
+    }
+    setDailyRewardToast({ id: Date.now(), tone, title, message });
+    dailyRewardToastTimerRef.current = window.setTimeout(() => {
+      setDailyRewardToast(null);
+      dailyRewardToastTimerRef.current = null;
+    }, 4500);
+  };
 
   const [transactions, setTransactions] = useState<PointTransaction[]>(() => {
     try {
@@ -1309,11 +1332,25 @@ export default function App() {
 
     if (!evaluation.allowed) {
       console.warn(`[Anti-Cheat] ${evaluation.reasonCode}: ${evaluation.message || reason}`);
+      if (
+        evaluation.reasonCode === 'daily_activity_claimed' ||
+        evaluation.reasonCode === 'daily_reason_limit' ||
+        evaluation.reasonCode === 'daily_xp_cap'
+      ) {
+        showDailyRewardToast(
+          'info',
+          evaluation.reasonCode === 'daily_xp_cap'
+            ? 'สะสมแต้มวันนี้ครบโควตาสูงสุดแล้ว'
+            : 'ทำกิจกรรมซ้ำได้ไม่จำกัด · รับแต้มครบแล้ววันนี้',
+          evaluation.message ||
+            'กิจกรรมนี้สะสมแต้มประจำวันนี้ครบ 1 ครั้งแล้ว สามารถทำซ้ำเพื่อทบทวนได้เต็มที่ และกลับมาสะสมแต้มใหม่พรุ่งนี้นะ'
+        );
+      }
       return false;
     }
 
     const awardedAmount = evaluation.sanitizedAmount;
-    const reasonKey = normalizeReasonKey(category, reason);
+    const reasonKey = evaluation.claimKey || normalizeReasonKey(category, reason);
     lastActionTimestampsRef.current.set(reasonKey, now);
     recentAwardTimestampsRef.current = [
       ...recentAwardTimestampsRef.current.filter((ts) => now - ts < BURST_WINDOW_MS),
@@ -1324,9 +1361,20 @@ export default function App() {
       saveDailyEarnedTracker(evaluation.nextDailyTracker);
     }
 
-    if (options?.uniqueKey) {
+    if (evaluation.claimKey) {
+      const keyToPersist = evaluation.claimKey;
       setClaimedActivities((prev) =>
-        prev.includes(options.uniqueKey!) ? prev : [...prev, options.uniqueKey!]
+        prev.includes(keyToPersist)
+          ? prev
+          : pruneExpiredDailyActivityKeys([...prev, keyToPersist])
+      );
+    }
+
+    if (options?.dailyActivityId) {
+      showDailyRewardToast(
+        'success',
+        `+${awardedAmount} แต้มสะสมประจำวัน!`,
+        `${reason} · ทำซ้ำเพื่อทบทวนได้ตลอด และสะสมแต้มใหม่ได้อีกครั้งพรุ่งนี้`
       );
     }
 
@@ -1595,7 +1643,7 @@ export default function App() {
         prev.map((p) => (p.id === projId ? { ...p, likes: p.likes + 1 } : p))
       );
       addPoints(5, 'กดถูกใจและให้กำลังใจผลงานเพื่อน', 'showcase', {
-        uniqueKey: `like_project_${projId}`,
+        dailyActivityId: 'mod4_showcase_like',
       });
     }
   };
@@ -1626,7 +1674,9 @@ export default function App() {
     options?: { alsoSubmitToClassroom?: boolean }
   ) => {
     setProjects((prev) => [newProject, ...prev]);
-    addPoints(30, `ส่งและนำเสนอโครงงาน: ${newProject.title}`, 'showcase', { maxPerDay: 2 });
+    addPoints(30, `ส่งและนำเสนอโครงงาน: ${newProject.title}`, 'showcase', {
+      dailyActivityId: 'mod4_showcase_submit',
+    });
     markModuleComplete('showcase');
     confetti({ particleCount: 70, spread: 60, origin: { y: 0.6 } });
     publishShowcaseProjectToFirestore({
@@ -1709,7 +1759,7 @@ export default function App() {
     );
     if (newStage === 'final') {
       addPoints(25, 'พัฒนาโครงงานจนถึงขั้นสมบูรณ์ (Final Stage) 🏆', 'showcase', {
-        uniqueKey: `project_final_${projectId}`,
+        dailyActivityId: 'mod4_showcase_final',
       });
     }
   };
@@ -1717,7 +1767,7 @@ export default function App() {
   const handleAddReview = (newReview: PeerReview) => {
     setReviews((prev) => [newReview, ...prev]);
     addPoints(15, 'ให้คำชม 2 Stars and a Wish แก่เพื่อน', 'showcase', {
-      uniqueKey: `peer_review_${newReview.projectId}`,
+      dailyActivityId: 'mod4_peer_review',
     });
     markModuleComplete('showcase');
   };
@@ -2447,6 +2497,7 @@ export default function App() {
             addPoints={addPoints}
             studentName={profile.name}
             profile={profile}
+            profiles={profiles}
             onUpdateProfile={handleUpdateProfile}
             isAdmin={isAdmin && viewRoleMode === 'teacher'}
           />
@@ -2600,43 +2651,107 @@ export default function App() {
               </button>
             </div>
 
+            {/* Daily repeatable activity policy & status bar (Module 1) */}
+            {(() => {
+              const todayKey = getThailandDateKey();
+              const isClaimedToday =
+                safetySubTab === 'pdpaLab'
+                  ? hasClaimedDailyActivity(claimedActivities, 'mod1_pdpa_lab', todayKey)
+                  : safetySubTab === 'pdpa'
+                  ? hasClaimedDailyActivity(claimedActivities, 'mod1_safe_sharing', todayKey)
+                  : safetySubTab === 'password'
+                  ? hasClaimedDailyActivity(claimedActivities, 'mod1_password_lab', todayKey)
+                  : safetySubTab === 'netiquette'
+                  ? countClaimedDailyActivitiesByPrefix(claimedActivities, 'mod1_netiquette_', todayKey) >= 4
+                  : safetySubTab === 'searchLab'
+                  ? countClaimedDailyActivitiesByPrefix(claimedActivities, 'mod1_search_', todayKey) >= 3
+                  : safetySubTab === 'quiz'
+                  ? hasClaimedDailyActivity(claimedActivities, 'mod1_safety_quiz', todayKey)
+                  : safetySubTab === 'pdpaGenerator'
+                  ? hasClaimedDailyActivity(claimedActivities, 'mod1_pdpa_generator', todayKey)
+                  : countClaimedDailyActivitiesByPrefix(claimedActivities, 'mod1_dc_mission_', todayKey) >= 8;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60 text-xs">
+                  <div className="text-emerald-900 dark:text-emerald-200 font-medium">
+                    🔁 นักเรียนทำกิจกรรมซ้ำเพื่อทบทวนได้ไม่จำกัด · <strong className="font-bold">สะสมแต้มได้กิจกรรมละ 1 ครั้ง/วัน</strong> (รีเซ็ตทุกวันเวลา 00:00 น.)
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-lg font-bold shrink-0 ${
+                      isClaimedToday
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700'
+                    }`}
+                  >
+                    {isClaimedToday
+                      ? '✓ รับแต้มกิจกรรมนี้ของวันนี้แล้ว (ทำซ้ำได้)'
+                      : '✨ กิจกรรมนี้ยังสะสมแต้มวันนี้ได้'}
+                  </span>
+                </div>
+              );
+            })()}
+
             {safetySubTab === 'pdpaLab' && (
               <PDPALab
-                addPoints={(pts, reason) => addPoints(pts, reason || 'ตัดสินใจสถานการณ์ PDPA Lab ถูกต้อง', 'safety')}
+                addPoints={(pts, reason, _cat, opts) =>
+                  addPoints(pts, reason || 'ทำกิจกรรมจำลองสถานการณ์ PDPA Lab สำเร็จ', 'safety', {
+                    dailyActivityId: 'mod1_pdpa_lab',
+                    ...opts,
+                  })
+                }
                 onComplete={() => markModuleComplete('safety')}
               />
             )}
             {safetySubTab === 'pdpa' && (
               <SafeSharingGame
                 onComplete={() => markModuleComplete('safety')}
-                addPoints={(pts) => addPoints(pts, 'จำแนกข้อมูล PDPA สำเร็จ', 'safety')}
+                addPoints={(pts) =>
+                  addPoints(pts, 'จำแนกข้อมูล PDPA สำเร็จ', 'safety', {
+                    dailyActivityId: 'mod1_safe_sharing',
+                  })
+                }
               />
             )}
             {safetySubTab === 'password' && (
               <PasswordLab
                 addPoints={(pts) =>
                   addPoints(pts, 'ทดสอบสร้างรหัสผ่านปลอดภัย', 'safety', {
-                    uniqueKey: 'module1_password_lab_strong',
+                    dailyActivityId: 'mod1_password_lab',
                   })
                 }
               />
             )}
             {safetySubTab === 'netiquette' && (
-              <NetiquetteScenarios addPoints={(pts) => addPoints(pts, 'ตอบสถานการณ์มารยาทดิจิทัลถูกต้อง', 'safety')} />
+              <NetiquetteScenarios
+                addPoints={(pts, scenarioId) =>
+                  addPoints(pts, 'ตอบสถานการณ์มารยาทดิจิทัลถูกต้อง', 'safety', {
+                    dailyActivityId: scenarioId ? `mod1_netiquette_${scenarioId}` : 'mod1_netiquette',
+                  })
+                }
+              />
             )}
             {safetySubTab === 'searchLab' && (
               <InternetSearchLab
                 onComplete={() => markModuleComplete('safety')}
-                addPoints={(pts, reason) => addPoints(pts, reason || 'ฝึกสืบค้นและประเมินข้อมูล ป.6/3 สำเร็จ', 'safety')}
+                addPoints={(pts, reason, opts) =>
+                  addPoints(pts, reason || 'ฝึกสืบค้นและประเมินข้อมูล ป.6/3 สำเร็จ', 'safety', {
+                    dailyActivityId: 'mod1_search_lab',
+                    ...opts,
+                  })
+                }
               />
             )}
             {safetySubTab === 'quiz' && (
               <SafetyQuiz
                 onComplete={() => markModuleComplete('safety')}
-                addPoints={(pts) =>
-                  addPoints(pts, 'ทำแบบทดสอบความปลอดภัยดิจิทัลผ่าน', 'safety', {
-                    uniqueKey: 'module1_safety_quiz_passed',
-                  })
+                addPoints={(pts, subKey) =>
+                  addPoints(
+                    pts,
+                    subKey ? 'ผ่านแบบประเมินเลือกตอบเชิงซ้อน ความปลอดภัยดิจิทัล' : 'ทำแบบทดสอบความปลอดภัยดิจิทัลผ่าน',
+                    'safety',
+                    {
+                      dailyActivityId: subKey ? `mod1_safety_quiz_${subKey}` : 'mod1_safety_quiz',
+                    }
+                  )
                 }
               />
             )}
@@ -2644,7 +2759,11 @@ export default function App() {
               <PDPAPrivacyGenerator
                 currentProfile={profile}
                 addPoints={(pts, reason, _cat, opts) =>
-                  addPoints(pts, reason || 'สร้างหนังสือยินยอม PDPA สำเร็จ', 'safety', opts)
+                  addPoints(pts, reason || 'สร้างหนังสือยินยอม PDPA สำเร็จ', 'safety', {
+                    ...opts,
+                    uniqueKey: undefined,
+                    dailyActivityId: opts?.dailyActivityId || 'mod1_pdpa_generator',
+                  })
                 }
                 onBackToLab={() => setSafetySubTab('pdpaLab')}
               />
@@ -2652,7 +2771,9 @@ export default function App() {
             {safetySubTab === 'digitalCitizenship' && (
               <DigitalCitizenshipHub
                 addPoints={(pts, reason, opts) =>
-                  addPoints(pts, reason || 'ฝึกทักษะพลเมืองดิจิทัลสำเร็จ', 'safety', opts)
+                  addPoints(pts, reason || 'ฝึกทักษะพลเมืองดิจิทัลสำเร็จ', 'safety', {
+                    dailyActivityId: opts?.dailyActivityId || opts?.uniqueKey || 'mod1_dc_mission',
+                  })
                 }
                 onComplete={() => markModuleComplete('safety')}
               />
@@ -2709,6 +2830,35 @@ export default function App() {
               </button>
             </div>
 
+            {/* Daily repeatable activity policy & status bar (Module 2) */}
+            {thinkingSubTab !== 'pillars' && thinkingSubTab !== 'controls' && (() => {
+              const todayKey = getThailandDateKey();
+              const isClaimedToday =
+                thinkingSubTab === 'flowchart'
+                  ? countClaimedDailyActivitiesByPrefix(claimedActivities, 'mod2_flowchart_', todayKey) >= 3
+                  : thinkingSubTab === 'puzzle'
+                  ? countClaimedDailyActivitiesByPrefix(claimedActivities, 'mod2_algo_maze_', todayKey) >= 5
+                  : countClaimedDailyActivitiesByPrefix(claimedActivities, 'mod2_logic_', todayKey) >= 5;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-sky-50/80 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60 text-xs">
+                  <div className="text-sky-900 dark:text-sky-200 font-medium">
+                    🔁 นักเรียนทำกิจกรรมซ้ำเพื่อฝึกคิดได้ไม่จำกัด · <strong className="font-bold">สะสมแต้มได้กิจกรรมละ 1 ครั้ง/วัน</strong> (รีเซ็ตทุกวันเวลา 00:00 น.)
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-lg font-bold shrink-0 ${
+                      isClaimedToday
+                        ? 'bg-sky-600 text-white'
+                        : 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-700'
+                    }`}
+                  >
+                    {isClaimedToday
+                      ? '✓ รับแต้มกิจกรรมนี้ของวันนี้แล้ว (ทำซ้ำได้)'
+                      : '✨ กิจกรรมนี้ยังสะสมแต้มวันนี้ได้'}
+                  </span>
+                </div>
+              );
+            })()}
+
             {thinkingSubTab === 'pillars' && (
               <PillarsView
                 onOpenFlowchart={() => setThinkingSubTab('flowchart')}
@@ -2717,7 +2867,11 @@ export default function App() {
             )}
             {thinkingSubTab === 'flowchart' && (
               <FlowchartGuideView
-                addPoints={(pts) => addPoints(pts, 'ทำแบบฝึกหัดผังงาน Flowchart ป.4-ป.6 ผ่าน', 'thinking')}
+                addPoints={(pts, subKey) =>
+                  addPoints(pts, 'ทำแบบฝึกหัดผังงาน Flowchart ป.4-ป.6 ผ่าน', 'thinking', {
+                    dailyActivityId: subKey ? `mod2_flowchart_${subKey}` : 'mod2_flowchart_general',
+                  })
+                }
                 onOpenPythonLab={(code, title) => {
                   setPythonHandoff({ code, title, key: Date.now() });
                   setActiveTab('juniorPlayground');
@@ -2730,13 +2884,22 @@ export default function App() {
             {thinkingSubTab === 'puzzle' && (
               <AlgorithmPuzzleGame
                 onComplete={() => markModuleComplete('thinking')}
-                addPoints={(pts) => addPoints(pts, 'พิชิตด่านหุ่นยนต์แก้ปัญหาเขาวงกต', 'thinking')}
+                addPoints={(pts, levelId) =>
+                  addPoints(pts, 'พิชิตด่านหุ่นยนต์แก้ปัญหาเขาวงกต', 'thinking', {
+                    dailyActivityId: levelId ? `mod2_algo_maze_lv${levelId}` : 'mod2_algo_maze',
+                  })
+                }
               />
             )}
             {thinkingSubTab === 'logicLab' && (
               <LogicAndStoryboardLab
                 onComplete={() => markModuleComplete('thinking')}
-                addPoints={(pts, reason) => addPoints(pts, reason || 'ฝึกตรรกะ Binary Search และ Storyboard สำเร็จ', 'thinking')}
+                addPoints={(pts, reason, opts) =>
+                  addPoints(pts, reason || 'ฝึกตรรกะ Binary Search และ Storyboard สำเร็จ', 'thinking', {
+                    dailyActivityId: opts?.dailyActivityId || 'mod2_logic_lab',
+                    ...opts,
+                  })
+                }
               />
             )}
           </div>
@@ -2791,10 +2954,48 @@ export default function App() {
               </button>
             </div>
 
+            {/* Daily repeatable activity policy & status bar (Module 3) */}
+            {(() => {
+              const todayKey = getThailandDateKey();
+              const isClaimedToday =
+                codingSubTab === 'scratch'
+                  ? hasClaimedDailyActivity(claimedActivities, 'mod3_scratch_studio', todayKey)
+                  : codingSubTab === 'microbit'
+                  ? hasClaimedDailyActivity(claimedActivities, 'mod3_microbit_sim', todayKey)
+                  : codingSubTab === 'musicLab'
+                  ? hasClaimedDailyActivity(claimedActivities, 'mod3_music_lab_save', todayKey) &&
+                    countClaimedDailyActivitiesByPrefix(claimedActivities, 'mod3_music_lab_quest_', todayKey) >= 3
+                  : codingSubTab === 'examplesGallery'
+                  ? countClaimedDailyActivitiesByPrefix(claimedActivities, 'mod3_code_example_', todayKey) >= 6
+                  : countClaimedDailyActivitiesByPrefix(claimedActivities, 'mod3_debug_lab_', todayKey) >= 5;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/60 text-xs">
+                  <div className="text-indigo-900 dark:text-indigo-200 font-medium">
+                    🔁 นักเรียนทดลองเขียนโค้ดและทำกิจกรรมซ้ำได้ไม่จำกัด · <strong className="font-bold">สะสมแต้มได้กิจกรรมละ 1 ครั้ง/วัน</strong> (รีเซ็ตทุกวันเวลา 00:00 น.)
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-lg font-bold shrink-0 ${
+                      isClaimedToday
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700'
+                    }`}
+                  >
+                    {isClaimedToday
+                      ? '✓ รับแต้มกิจกรรมนี้ของวันนี้แล้ว (ทำซ้ำได้)'
+                      : '✨ กิจกรรมนี้ยังสะสมแต้มวันนี้ได้'}
+                  </span>
+                </div>
+              );
+            })()}
+
             {codingSubTab === 'scratch' && (
               <ScratchStudio
                 onComplete={() => markModuleComplete('codingLab')}
-                addPoints={(pts) => addPoints(pts, 'รันสคริปต์บล็อก Scratch สำเร็จ', 'coding')}
+                addPoints={(pts) =>
+                  addPoints(pts, 'รันสคริปต์บล็อก Scratch สำเร็จ', 'coding', {
+                    dailyActivityId: 'mod3_scratch_studio',
+                  })
+                }
                 onOpenPythonLab={(code, title) => {
                   setPythonHandoff({ code, title, key: Date.now() });
                   setActiveTab('juniorPlayground');
@@ -2806,7 +3007,11 @@ export default function App() {
             {codingSubTab === 'microbit' && (
               <MicrobitSimulator
                 onComplete={() => markModuleComplete('codingLab')}
-                addPoints={(pts) => addPoints(pts, 'ทดลองเล่นบอร์ด Micro:bit V2 และเซ็นเซอร์', 'coding')}
+                addPoints={(pts) =>
+                  addPoints(pts, 'ทดลองเล่นบอร์ด Micro:bit V2 และเซ็นเซอร์', 'coding', {
+                    dailyActivityId: 'mod3_microbit_sim',
+                  })
+                }
                 onOpenMusicLab={() => setCodingSubTab('musicLab')}
                 onOpenPythonLab={(code, title) => {
                   setPythonHandoff({ code, title, key: Date.now() });
@@ -2819,7 +3024,11 @@ export default function App() {
             {codingSubTab === 'musicLab' && (
               <MicrobitMusicLab
                 onBack={() => setCodingSubTab('microbit')}
-                addPoints={addPoints}
+                addPoints={(pts, reason, _cat, opts) =>
+                  addPoints(pts, reason || 'สร้างทำนองเพลงใน Micro:bit Music Lab', 'coding', {
+                    dailyActivityId: opts?.dailyActivityId || opts?.uniqueKey || 'mod3_music_lab',
+                  })
+                }
                 onNavigateCodingLab={() => setCodingSubTab('microbit')}
               />
             )}
@@ -2833,13 +3042,21 @@ export default function App() {
                   }
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                addPoints={(pts, reason, _category, opts) => addPoints(pts, reason, 'coding', opts)}
+                addPoints={(pts, reason, _category, opts) =>
+                  addPoints(pts, reason, 'coding', {
+                    dailyActivityId: opts?.dailyActivityId || opts?.uniqueKey || 'mod3_code_example',
+                  })
+                }
               />
             )}
             {codingSubTab === 'debugLab' && (
               <CodeDebuggingLab
                 onComplete={() => markModuleComplete('codingLab')}
-                addPoints={(pts, reason, opts) => addPoints(pts, reason || 'แก้บั๊กโค้ดของผู้อื่นสำเร็จ', 'coding', opts)}
+                addPoints={(pts, reason, opts) =>
+                  addPoints(pts, reason || 'แก้บั๊กโค้ดของผู้อื่นสำเร็จ', 'coding', {
+                    dailyActivityId: opts?.dailyActivityId || opts?.uniqueKey || 'mod3_debug_lab',
+                  })
+                }
               />
             )}
           </div>
@@ -2903,6 +3120,39 @@ export default function App() {
               </button>
             </div>
 
+            {/* Daily repeatable activity policy & status bar (Module 4) */}
+            {(() => {
+              const todayKey = getThailandDateKey();
+              const isClaimedToday =
+                showcaseSubTab === 'gallery'
+                  ? hasClaimedDailyActivity(claimedActivities, 'mod4_showcase_submit', todayKey)
+                  : showcaseSubTab === 'reviews'
+                  ? hasClaimedDailyActivity(claimedActivities, 'mod4_peer_review', todayKey)
+                  : showcaseSubTab === 'reflection'
+                  ? hasClaimedDailyActivity(claimedActivities, 'mod4_reflection_journal', todayKey)
+                  : showcaseSubTab === 'dailyJournal'
+                  ? hasClaimedDailyActivity(claimedActivities, 'mod4_daily_journal', todayKey)
+                  : countClaimedDailyActivitiesByPrefix(claimedActivities, 'mod4_data_lab_', todayKey) >= 3;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-purple-50/80 dark:bg-purple-950/30 border border-purple-200/80 dark:border-purple-800/60 text-xs">
+                  <div className="text-purple-900 dark:text-purple-200 font-medium">
+                    🔁 นักเรียนทำกิจกรรมซ้ำและบันทึกเพิ่มเติมได้ไม่จำกัด · <strong className="font-bold">สะสมแต้มได้กิจกรรมละ 1 ครั้ง/วัน</strong> (รีเซ็ตทุกวันเวลา 00:00 น.)
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-lg font-bold shrink-0 ${
+                      isClaimedToday
+                        ? 'bg-purple-600 text-white'
+                        : 'bg-white dark:bg-slate-900 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-700'
+                    }`}
+                  >
+                    {isClaimedToday
+                      ? '✓ รับแต้มกิจกรรมนี้ของวันนี้แล้ว (ทำซ้ำได้)'
+                      : '✨ กิจกรรมนี้ยังสะสมแต้มวันนี้ได้'}
+                  </span>
+                </div>
+              );
+            })()}
+
             {showcaseSubTab === 'gallery' && (
               <ShowcaseGallery
                 projects={projects}
@@ -2924,14 +3174,22 @@ export default function App() {
                 onClearSelectedProject={() => setSelectedProjectForReview(null)}
                 reviews={reviews}
                 onAddReview={handleAddReview}
-                addPoints={(pts) => addPoints(pts, 'ให้ข้อเสนอแนะเพื่อน (2 Stars & Wish)', 'showcase')}
+                addPoints={(pts) =>
+                  addPoints(pts, 'ให้ข้อเสนอแนะเพื่อน (2 Stars & Wish)', 'showcase', {
+                    dailyActivityId: 'mod4_peer_review',
+                  })
+                }
               />
             )}
 
             {showcaseSubTab === 'reflection' && (
               <ReflectionJournal
                 onComplete={() => markModuleComplete('showcase')}
-                addPoints={(pts) => addPoints(pts, 'บันทึกสะท้อนคิด 3-2-1 และประเมินรูบริก', 'showcase')}
+                addPoints={(pts) =>
+                  addPoints(pts, 'บันทึกสะท้อนคิด 3-2-1 และประเมินรูบริก', 'showcase', {
+                    dailyActivityId: 'mod4_reflection_journal',
+                  })
+                }
                 onOpenCertificate={() => setIsCertificateModalOpen(true)}
               />
             )}
@@ -2940,7 +3198,12 @@ export default function App() {
               <DailyJournal
                 profile={profile}
                 onUpdateProfile={handleUpdateProfile}
-                addPoints={addPoints}
+                addPoints={(pts, reason, _cat, opts) =>
+                  addPoints(pts, reason || 'บันทึก Daily Journal ประจำวัน', 'showcase', {
+                    dailyActivityId: 'mod4_daily_journal',
+                    ...opts,
+                  })
+                }
                 onNavigateModule={handleNavigate}
                 todayGoal={todayGoal}
                 onSetTodayGoal={handleSetTodayGoal}
@@ -2951,7 +3214,12 @@ export default function App() {
             {showcaseSubTab === 'dataLab' && (
               <DataProcessingLab
                 onComplete={() => markModuleComplete('showcase')}
-                addPoints={(pts, reason) => addPoints(pts, reason || 'ประมวลผลและนำเสนอข้อมูล ป.4/4–ป.5/4 สำเร็จ', 'showcase')}
+                addPoints={(pts, reason, opts) =>
+                  addPoints(pts, reason || 'ประมวลผลและนำเสนอข้อมูล ป.4/4–ป.5/4 สำเร็จ', 'showcase', {
+                    dailyActivityId: opts?.dailyActivityId || 'mod4_data_lab',
+                    ...opts,
+                  })
+                }
               />
             )}
           </div>
@@ -3628,6 +3896,41 @@ export default function App() {
         transitionEvent={transitionEvent}
         onTransitionEnd={() => setTransitionEvent(null)}
       />
+
+      {/* Daily Activity Reward Toast Notification */}
+      {dailyRewardToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 max-w-sm w-[calc(100vw-2.5rem)] animate-fade-in"
+        >
+          <div
+            className={`rounded-2xl shadow-xl border px-4 py-3.5 flex items-start gap-3 backdrop-blur-md ${
+              dailyRewardToast.tone === 'success'
+                ? 'bg-emerald-600/95 border-emerald-400 text-white'
+                : 'bg-slate-900/95 border-amber-400/70 text-white'
+            }`}
+          >
+            <span className="text-lg shrink-0 mt-0.5">
+              {dailyRewardToast.tone === 'success' ? '✨' : '🔁'}
+            </span>
+            <div className="flex-1 min-w-0">
+              <div className="text-xs font-extrabold leading-snug">{dailyRewardToast.title}</div>
+              <p className="text-[11px] opacity-90 mt-0.5 leading-relaxed">
+                {dailyRewardToast.message}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDailyRewardToast(null)}
+              className="text-white/80 hover:text-white text-xs font-bold px-1.5 py-0.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+              aria-label="ปิดการแจ้งเตือน"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Offline Mode Indicator Toast */}
       <OfflineIndicator />

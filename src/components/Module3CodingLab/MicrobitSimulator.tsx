@@ -516,9 +516,9 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
       rollRockPaperScissors();
     }
 
+    addPoints(20);
     if (!hasCompleted) {
       setHasCompleted(true);
-      addPoints(20);
       onComplete();
     }
   };

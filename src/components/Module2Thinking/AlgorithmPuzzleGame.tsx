@@ -5,7 +5,7 @@ import confetti from 'canvas-confetti';
 
 interface AlgorithmPuzzleGameProps {
   onComplete: () => void;
-  addPoints: (points: number) => void;
+  addPoints: (points: number, levelId?: number) => void;
 }
 
 type CommandType = 'move' | 'turn_left' | 'turn_right' | 'repeat_2';
@@ -180,10 +180,10 @@ export const AlgorithmPuzzleGame: React.FC<AlgorithmPuzzleGameProps> = ({ onComp
           type: 'success',
         });
 
+        addPoints(25, level.id);
+        confetti({ particleCount: 70, spread: 60, origin: { y: 0.6 } });
         if (!completedLevels.includes(level.id)) {
           setCompletedLevels((prev) => [...prev, level.id]);
-          addPoints(25);
-          confetti({ particleCount: 70, spread: 60, origin: { y: 0.6 } });
           if (completedLevels.length + 1 >= ALGORITHM_LEVELS.length) {
             onComplete();
           }

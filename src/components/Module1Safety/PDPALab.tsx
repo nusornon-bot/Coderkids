@@ -218,7 +218,12 @@ export const PDPA_SCENARIOS: PDPAScenario[] = [
 ];
 
 interface PDPALabProps {
-  addPoints: (points: number, reason?: string, category?: 'safety' | 'thinking' | 'coding' | 'showcase' | 'classroom') => void;
+  addPoints: (
+    points: number,
+    reason?: string,
+    category?: 'safety' | 'thinking' | 'coding' | 'showcase' | 'classroom',
+    options?: { dailyActivityId?: string }
+  ) => void;
   onComplete?: () => void;
 }
 
@@ -251,7 +256,6 @@ export const PDPALab: React.FC<PDPALabProps> = ({ addPoints, onComplete }) => {
     const isCorrect = decision === currentScenario.correctDecision;
     if (isCorrect) {
       setTotalLabPoints((prev) => prev + currentScenario.pointsReward);
-      addPoints(currentScenario.pointsReward, `ตัดสินใจสถานการณ์ PDPA "${currentScenario.title.slice(0, 25)}..." ถูกต้อง`, 'safety');
       confetti({ particleCount: 45, spread: 60, origin: { y: 0.6 } });
     }
 
@@ -273,6 +277,11 @@ export const PDPALab: React.FC<PDPALabProps> = ({ addPoints, onComplete }) => {
       setCurrentIndex((prev) => prev + 1);
     } else {
       setIsCompletedAll(true);
+      if (totalLabPoints > 0) {
+        addPoints(totalLabPoints, 'ทำกิจกรรมจำลองสถานการณ์ PDPA Lab สำเร็จ', 'safety', {
+          dailyActivityId: 'mod1_pdpa_lab',
+        });
+      }
       if (onComplete) onComplete();
       confetti({ particleCount: 90, spread: 80, origin: { y: 0.5 } });
     }

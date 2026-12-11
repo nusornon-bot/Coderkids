@@ -1,4 +1,9 @@
-import type { ClassroomAssignment, VirtualClassroomRoom } from '../types/index.ts';
+import type {
+  ClassroomAssignment,
+  LeaderboardEntry,
+  UserProfile,
+  VirtualClassroomRoom,
+} from '../types/index.ts';
 import { matchesFlexibleSearch } from './studentSearchUtils.ts';
 
 export const BUILT_IN_VIRTUAL_ROOM_CODES = ['COD-2026', 'CK-P4-02', 'CYBER-401'] as const;
@@ -101,6 +106,7 @@ export interface VirtualClassroomMemberLike {
   memberId: string;
   displayName: string;
   avatarEmoji?: string;
+  grade?: string;
   role: 'student' | 'teacher';
 }
 
@@ -108,6 +114,7 @@ export interface StudentHomeworkSummaryEntry {
   memberId: string;
   displayName: string;
   avatarEmoji: string;
+  grade?: string;
   role: 'student' | 'teacher';
   homeworkStatus: StudentHomeworkStatus;
   submittedCount: number;
@@ -144,6 +151,7 @@ export function buildStudentHomeworkDirectory(
       memberId: m.memberId,
       displayName: (m.displayName || 'ผู้เรียน Coder Kids').trim() || 'ผู้เรียน Coder Kids',
       avatarEmoji: m.avatarEmoji || (m.role === 'teacher' ? '👩‍🏫' : '🐱'),
+      grade: m.grade ? String(m.grade).trim() : undefined,
       role: m.role === 'teacher' ? 'teacher' : 'student',
     });
     const normName = (m.displayName || '').trim().toLowerCase();
@@ -216,6 +224,7 @@ export function buildStudentHomeworkDirectory(
       memberId,
       displayName: member.displayName,
       avatarEmoji: member.avatarEmoji || '🐱',
+      grade: member.grade,
       role: member.role,
       homeworkStatus,
       submittedCount,
@@ -266,11 +275,127 @@ export function filterStudentHomeworkDirectory(
     }
 
     if (!q) return true;
-    return matchesFlexibleSearch(q, [
-      entry.displayName,
-      entry.memberId,
-      ...entry.submissions.flatMap((s) => [s.submissionText, s.submissionFileName]),
-    ]);
+    return matchesFlexibleSearch(
+      q,
+      [
+        entry.displayName,
+        entry.memberId,
+        ...entry.submissions.flatMap((s) => [s.submissionText, s.submissionFileName]),
+      ],
+      [entry.grade]
+    );
+  });
+}
+
+/**
+ * Generates a Firestore-rule-safe VirtualClassroom memberId matching ^[a-zA-Z0-9_-]{1,128}$.
+ */
+export function makeSafeClassroomMemberId(rawId?: string): string {
+  const cleaned = String(rawId || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 120);
+  if (cleaned.length >= 2 && /^[a-zA-Z0-9_-]{1,128}$/.test(cleaned)) {
+    return cleaned;
+  }
+  return `roster_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export interface ClassroomStudentCandidate {
+  memberId: string;
+  displayName: string;
+  studentId?: string;
+  grade: string;
+  avatarEmoji: string;
+  source: 'cloud' | 'sheet';
+  alreadyInRoom: boolean;
+}
+
+/**
+ * Builds a deduplicated directory of real students (from Cloud Firestore leaderboard + Google Sheets profiles)
+ * that a teacher can pick from when adding students into a Virtual Classroom.
+ */
+export function buildAvailableStudentsForClassroom(params: {
+  cloudStudents: readonly LeaderboardEntry[];
+  sheetProfiles: readonly UserProfile[];
+  existingMembers: readonly VirtualClassroomMemberLike[];
+}): ClassroomStudentCandidate[] {
+  const { cloudStudents, sheetProfiles, existingMembers } = params;
+
+  const existingIds = new Set<string>();
+  const existingNames = new Set<string>();
+  for (const m of existingMembers) {
+    if (m.memberId) existingIds.add(m.memberId.trim());
+    const n = (m.displayName || '').trim().toLowerCase();
+    if (n) existingNames.add(n);
+  }
+
+  const byKey = new Map<string, ClassroomStudentCandidate>();
+  const seenNames = new Map<string, string>();
+
+  for (const entry of cloudStudents) {
+    const name = (entry.studentName || '').trim();
+    if (!name) continue;
+    const memberId = makeSafeClassroomMemberId(entry.id);
+    const normName = name.toLowerCase();
+    const alreadyInRoom = existingIds.has(memberId) || existingNames.has(normName);
+
+    byKey.set(memberId, {
+      memberId,
+      displayName: name,
+      studentId: entry.studentId && entry.studentId !== '-' ? entry.studentId : undefined,
+      grade: (entry.grade || 'ประถมศึกษาปีที่ 4/1').trim(),
+      avatarEmoji: entry.avatarEmoji || '🐱',
+      source: 'cloud',
+      alreadyInRoom,
+    });
+    if (!seenNames.has(normName)) {
+      seenNames.set(normName, memberId);
+    }
+  }
+
+  for (const p of sheetProfiles) {
+    if (!p || p.role === 'admin') continue;
+    if (typeof p.id === 'string' && (p.id.startsWith('admin_') || p.id === 'guest_learner')) {
+      continue;
+    }
+    const name = (p.name || '').trim();
+    if (!name) continue;
+    const normName = name.toLowerCase();
+    const matchedKey = seenNames.get(normName);
+    const cleanStudentId = p.studentId && p.studentId !== '-' ? p.studentId.trim() : undefined;
+
+    if (matchedKey && byKey.has(matchedKey)) {
+      const existing = byKey.get(matchedKey)!;
+      byKey.set(matchedKey, {
+        ...existing,
+        studentId: existing.studentId || cleanStudentId,
+        grade: existing.grade || (p.grade || 'ประถมศึกษาปีที่ 4/1').trim(),
+      });
+      continue;
+    }
+
+    const memberId = makeSafeClassroomMemberId(
+      cleanStudentId ? `stu_${cleanStudentId}` : p.id || name
+    );
+    const alreadyInRoom = existingIds.has(memberId) || existingNames.has(normName);
+    byKey.set(memberId, {
+      memberId,
+      displayName: name,
+      studentId: cleanStudentId,
+      grade: (p.grade || 'ประถมศึกษาปีที่ 4/1').trim(),
+      avatarEmoji: p.avatarEmoji || '🐱',
+      source: 'sheet',
+      alreadyInRoom,
+    });
+    seenNames.set(normName, memberId);
+  }
+
+  return Array.from(byKey.values()).sort((a, b) => {
+    if (a.alreadyInRoom !== b.alreadyInRoom) return a.alreadyInRoom ? 1 : -1;
+    return a.displayName.localeCompare(b.displayName, 'th');
   });
 }
 

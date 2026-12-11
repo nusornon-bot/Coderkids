@@ -10,14 +10,18 @@ import {
   MAX_SYSTEM_BATTLE_AWARD,
   POINTS_INTEGRITY_STORAGE_KEY,
   POINTS_STORAGE_KEY,
+  countClaimedDailyActivitiesByPrefix,
   evaluatePointAward,
   getThailandDateKey,
   getThailandWeekKey,
+  hasClaimedDailyActivity,
   hasCompletedDailyCheckIn,
   loadDailyEarnedTracker,
   loadVerifiedStoredPoints,
+  makeDailyActivityKey,
   markDailyCheckInCompleted,
   persistPointsIntegrity,
+  pruneExpiredDailyActivityKeys,
   saveDailyEarnedTracker,
   validatePointSpend,
   type DailyEarnedTracker,
@@ -370,6 +374,107 @@ describe('antiCheatGuard', () => {
 
       saveDailyEarnedTracker({ dateKey: '2026-11-22', totalEarned: 120, reasonCounts: { x: 1 } });
       expect(loadDailyEarnedTracker('2026-11-22').totalEarned).toBe(120);
+    });
+
+    it('allows repeating core module activities while awarding points strictly once per day and resetting next day', () => {
+      const day1Tracker: DailyEarnedTracker = {
+        dateKey: '2026-12-10',
+        totalEarned: 0,
+        reasonCounts: {},
+      };
+
+      const firstRun = evaluatePointAward({
+        amount: 25,
+        reason: 'รันสคริปต์บล็อก Scratch สำเร็จ',
+        category: 'coding',
+        claimedActivities: [],
+        recentAwardTimestamps: [],
+        lastActionTimestamps: new Map(),
+        dailyTracker: day1Tracker,
+        options: { dailyActivityId: 'mod3_scratch_studio' },
+        nowMs: 100_000,
+      });
+
+      expect(firstRun.allowed).toBe(true);
+      expect(firstRun.sanitizedAmount).toBe(25);
+      expect(firstRun.claimKey).toBe('daily_mod_2026-12-10__mod3_scratch_studio');
+
+      const claimedAfterFirst = [firstRun.claimKey!];
+      expect(hasClaimedDailyActivity(claimedAfterFirst, 'mod3_scratch_studio', '2026-12-10')).toBe(true);
+      expect(hasClaimedDailyActivity(claimedAfterFirst, 'mod3_scratch_studio', '2026-12-11')).toBe(false);
+      expect(countClaimedDailyActivitiesByPrefix(claimedAfterFirst, 'mod3_scratch', '2026-12-10')).toBe(1);
+
+      // Replaying the same activity later on the same day is blocked from earning extra points (even for teacher preview)
+      const secondRunSameDay = evaluatePointAward({
+        amount: 25,
+        reason: 'รันสคริปต์บล็อก Scratch สำเร็จ',
+        category: 'coding',
+        claimedActivities: claimedAfterFirst,
+        recentAwardTimestamps: [],
+        lastActionTimestamps: new Map(),
+        dailyTracker: firstRun.nextDailyTracker!,
+        options: { dailyActivityId: 'mod3_scratch_studio', isTeacher: true },
+        nowMs: 200_000,
+      });
+
+      expect(secondRunSameDay.allowed).toBe(false);
+      expect(secondRunSameDay.reasonCode).toBe('daily_activity_claimed');
+
+      // Different activity on the same day earns points immediately
+      const otherActivitySameDay = evaluatePointAward({
+        amount: 20,
+        reason: 'ทดลองเล่นบอร์ด Micro:bit V2 และเซ็นเซอร์',
+        category: 'coding',
+        claimedActivities: claimedAfterFirst,
+        recentAwardTimestamps: [],
+        lastActionTimestamps: new Map(),
+        dailyTracker: firstRun.nextDailyTracker!,
+        options: { dailyActivityId: 'mod3_microbit_sim' },
+        nowMs: 100_500,
+      });
+
+      expect(otherActivitySameDay.allowed).toBe(true);
+      expect(otherActivitySameDay.sanitizedAmount).toBe(20);
+
+      // Next day: the exact same activity can earn points once again
+      const nextDayTracker: DailyEarnedTracker = {
+        dateKey: '2026-12-11',
+        totalEarned: 0,
+        reasonCounts: {},
+      };
+      const nextDayRun = evaluatePointAward({
+        amount: 25,
+        reason: 'รันสคริปต์บล็อก Scratch สำเร็จ',
+        category: 'coding',
+        claimedActivities: claimedAfterFirst,
+        recentAwardTimestamps: [],
+        lastActionTimestamps: new Map(),
+        dailyTracker: nextDayTracker,
+        options: { dailyActivityId: 'mod3_scratch_studio' },
+        nowMs: 300_000,
+      });
+
+      expect(nextDayRun.allowed).toBe(true);
+      expect(nextDayRun.claimKey).toBe('daily_mod_2026-12-11__mod3_scratch_studio');
+    });
+
+    it('prunes expired daily activity keys older than 30 days while keeping lifetime keys intact', () => {
+      const today = new Date('2026-12-10T12:00:00+07:00');
+      const input = [
+        'module_complete_safety',
+        'onboarding_wizard_complete_v1',
+        makeDailyActivityKey('mod1_pdpa_lab', '2026-10-01'), // expired (> 30 days)
+        makeDailyActivityKey('mod1_pdpa_lab', '2026-12-05'), // recent (5 days)
+        makeDailyActivityKey('mod1_pdpa_lab', '2026-12-10'), // today
+      ];
+
+      const pruned = pruneExpiredDailyActivityKeys(input, 30, today);
+      expect(pruned).toEqual([
+        'module_complete_safety',
+        'onboarding_wizard_complete_v1',
+        'daily_mod_2026-12-05__mod1_pdpa_lab',
+        'daily_mod_2026-12-10__mod1_pdpa_lab',
+      ]);
     });
   });
 });

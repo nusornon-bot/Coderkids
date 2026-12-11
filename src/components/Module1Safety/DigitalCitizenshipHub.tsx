@@ -33,7 +33,7 @@ interface DigitalCitizenshipHubProps {
   addPoints: (
     pts: number,
     reason?: string,
-    opts?: { uniqueKey?: string }
+    opts?: { uniqueKey?: string; dailyActivityId?: string }
   ) => void;
   onComplete: () => void;
 }
@@ -133,18 +133,19 @@ export const DigitalCitizenshipHub: React.FC<DigitalCitizenshipHubProps> = ({
     xp: number,
     reason: string
   ) => {
-    addPoints(xp, reason, { uniqueKey: `dc_mission_${missionId}` });
+    addPoints(xp, reason, { dailyActivityId: `mod1_dc_mission_${missionId}` });
 
     setCompletedMissions((prev) => {
-      if (prev.includes(missionId)) return prev;
-      const next = [...prev, missionId];
-      saveCompletedCitizenshipMissions(next);
+      const next = prev.includes(missionId) ? prev : [...prev, missionId];
+      if (!prev.includes(missionId)) {
+        saveCompletedCitizenshipMissions(next);
+      }
       if (next.length >= 4) {
         onComplete();
       }
       if (next.length === totalMissions) {
         addPoints(50, 'โบนัสสำเร็จครบทั้ง 8 ภารกิจพลเมืองดิจิทัล (DQ Master)', {
-          uniqueKey: 'dc_all_8_missions_bonus',
+          dailyActivityId: 'mod1_dc_all8_bonus',
         });
       }
       return next;

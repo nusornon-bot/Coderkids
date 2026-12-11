@@ -307,12 +307,12 @@ export const CodeDebuggingLab: React.FC<CodeDebuggingLabProps> = ({ addPoints, o
     const opt = challenge.fixOptions[fixIdx];
     if (opt.isCorrect) {
       soundEffects.play('correct');
+      addPoints(20, `แก้บั๊กโค้ดสำเร็จ: ${challenge.title}`, {
+        dailyActivityId: `mod3_debug_lab_${challenge.id}`,
+      });
       if (!solvedIds.includes(challenge.id)) {
         const nextSolved = [...solvedIds, challenge.id];
         setSolvedIds(nextSolved);
-        addPoints(20, `แก้บั๊กโค้ดสำเร็จ: ${challenge.title}`, {
-          uniqueKey: `code_debugging_lab_${challenge.id}`,
-        });
         if (nextSolved.length >= 3) {
           onComplete?.();
         }

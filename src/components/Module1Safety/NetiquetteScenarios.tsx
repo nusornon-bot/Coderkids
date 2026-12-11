@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { NETIQUETTE_SCENARIOS } from '../../data/learningData.ts';
-import { CheckCircle2, AlertCircle, ArrowRight } from 'lucide-react';
+import { CheckCircle2, AlertCircle, RotateCcw } from 'lucide-react';
 
 interface NetiquetteScenariosProps {
-  addPoints: (points: number) => void;
+  addPoints: (points: number, scenarioId?: string) => void;
 }
 
 export const NetiquetteScenarios: React.FC<NetiquetteScenariosProps> = ({ addPoints }) => {
@@ -20,22 +20,40 @@ export const NetiquetteScenarios: React.FC<NetiquetteScenariosProps> = ({ addPoi
       [activeScenario.id]: idx,
     }));
 
-    if (activeScenario.options[idx].isAppropriate && !awardedScenarios.includes(activeScenario.id)) {
-      addPoints(10);
-      setAwardedScenarios((prev) => [...prev, activeScenario.id]);
+    if (activeScenario.options[idx].isAppropriate) {
+      addPoints(10, activeScenario.id);
+      if (!awardedScenarios.includes(activeScenario.id)) {
+        setAwardedScenarios((prev) => [...prev, activeScenario.id]);
+      }
     }
+  };
+
+  const handleResetScenarios = () => {
+    setSelectedAnswers({});
+    setAwardedScenarios([]);
+    setActiveScenarioId(NETIQUETTE_SCENARIOS[0].id);
   };
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 p-6 md:p-8">
-      <div className="mb-6 pb-4 border-b border-slate-100">
-        <span className="text-xs font-semibold text-purple-600 uppercase tracking-wider">สถานการณ์จำลอง</span>
-        <h3 className="text-xl font-bold text-slate-900 mt-0.5">
-          มารยาทดิจิทัล &amp; พลเมืองดิจิทัลรู้เท่าทัน (Digital Citizenship)
-        </h3>
-        <p className="text-sm text-slate-500 mt-1">
-          วิเคราะห์ 4 สถานการณ์จริงในชีวิตประจำวันเพื่อตัดสินใจอย่างมีจริยธรรม เคารพสิทธิผู้อื่น และต่อต้าน Cyberbullying
-        </p>
+      <div className="mb-6 pb-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <span className="text-xs font-semibold text-purple-600 uppercase tracking-wider">สถานการณ์จำลอง</span>
+          <h3 className="text-xl font-bold text-slate-900 mt-0.5">
+            มารยาทดิจิทัล &amp; พลเมืองดิจิทัลรู้เท่าทัน (Digital Citizenship)
+          </h3>
+          <p className="text-sm text-slate-500 mt-1">
+            วิเคราะห์ 4 สถานการณ์จริงในชีวิตประจำวันเพื่อตัดสินใจอย่างมีจริยธรรม เคารพสิทธิผู้อื่น และต่อต้าน Cyberbullying
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleResetScenarios}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors shrink-0 cursor-pointer"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>ทำซ้ำใหม่ทั้งหมด</span>
+        </button>
       </div>
 
       {/* Scenario navigation tabs */}

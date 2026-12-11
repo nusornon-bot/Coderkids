@@ -49,7 +49,6 @@ export const PeerReviewWall: React.FC<PeerReviewWallProps> = ({
     setStar1('');
     setStar2('');
     setWish('');
-    addPoints(15);
     confetti({ particleCount: 40, spread: 50, origin: { y: 0.8 } });
   };
 

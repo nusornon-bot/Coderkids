@@ -8,10 +8,17 @@ import {
   buildStudentHomeworkDirectory,
   filterStudentHomeworkDirectory,
   filterAssignmentSubmissionsForTeacher,
+  makeSafeClassroomMemberId,
+  buildAvailableStudentsForClassroom,
   type VirtualClassroomMemberLike,
   type VirtualClassroomSubmissionRecord,
 } from '../virtualClassroomSync.ts';
-import type { ClassroomAssignment, VirtualClassroomRoom } from '../../types/index.ts';
+import type {
+  ClassroomAssignment,
+  LeaderboardEntry,
+  UserProfile,
+  VirtualClassroomRoom,
+} from '../../types/index.ts';
 
 describe('virtualClassroomSync', () => {
   it('normalizes room codes consistently (case-insensitive & trimmed)', () => {
@@ -163,9 +170,9 @@ describe('virtualClassroomSync', () => {
 
     const members: VirtualClassroomMemberLike[] = [
       { memberId: 'teacher_1', displayName: 'ครูนุสรณ์ อ่อนทอง', role: 'teacher', avatarEmoji: '👩‍🏫' },
-      { memberId: 'stu_1', displayName: 'ด.ช.ต้นกล้า ใจดี', role: 'student', avatarEmoji: '🐶' },
-      { memberId: 'stu_2', displayName: 'ด.ญ.มะลิ แสนสุข', role: 'student', avatarEmoji: '🐱' },
-      { memberId: 'stu_3', displayName: 'ด.ช.ภูผา รักเรียน', role: 'student', avatarEmoji: '🦊' },
+      { memberId: 'stu_1', displayName: 'ด.ช.ต้นกล้า ใจดี', role: 'student', avatarEmoji: '🐶', grade: 'ประถมศึกษาปีที่ 4/1' },
+      { memberId: 'stu_2', displayName: 'ด.ญ.มะลิ แสนสุข', role: 'student', avatarEmoji: '🐱', grade: 'ประถมศึกษาปีที่ 5/5' },
+      { memberId: 'stu_3', displayName: 'ด.ช.ภูผา รักเรียน', role: 'student', avatarEmoji: '🦊', grade: 'ป.6/2' },
     ];
 
     const submissions: VirtualClassroomSubmissionRecord[] = [
@@ -296,6 +303,127 @@ describe('virtualClassroomSync', () => {
           statusFilter: 'graded',
         }).map((s) => s.studentMemberId)
       ).toEqual(['stu_2']);
+    });
+
+    it('supports flexible grade search in student directory (e.g. 5/5 or ป.5/5)', () => {
+      const directory = buildStudentHomeworkDirectory(members, submissions, assignments, 'all');
+
+      expect(
+        filterStudentHomeworkDirectory(directory, { searchQuery: '5/5' }).map((e) => e.memberId)
+      ).toEqual(['stu_2']);
+
+      expect(
+        filterStudentHomeworkDirectory(directory, { searchQuery: 'ป.6/2' }).map((e) => e.memberId)
+      ).toEqual(['stu_3']);
+    });
+  });
+
+  describe('classroom student roster directory helpers', () => {
+    it('sanitizes member IDs to satisfy Firestore rule pattern ^[a-zA-Z0-9_-]{1,128}$', () => {
+      expect(makeSafeClassroomMemberId('uid_abc-123')).toBe('uid_abc-123');
+      expect(makeSafeClassroomMemberId('  stu 10894 / p5  ')).toBe('stu_10894_p5');
+      expect(makeSafeClassroomMemberId('ด.ช.ต้นกล้า')).toMatch(/^roster_\d+_[a-z0-9]+$/);
+      expect(makeSafeClassroomMemberId('')).toMatch(/^roster_\d+_[a-z0-9]+$/);
+    });
+
+    it('merges Cloud and Sheet students, skips admins/guests, deduplicates by name, and marks existing room members', () => {
+      const cloudStudents: LeaderboardEntry[] = [
+        {
+          id: 'uid_cloud_1',
+          studentName: 'ด.ช.พณสร ไทยจินดา',
+          studentId: '10894',
+          avatarColor: 'bg-indigo-500',
+          grade: 'ประถมศึกษาปีที่ 5/5',
+          school: 'โรงเรียนอนุบาลนราธิวาส',
+          avatarEmoji: '🐱',
+          badgeTitle: 'นักคิดรุ่นเยาว์',
+          points: 200,
+          completedModules: 3,
+        },
+        {
+          id: 'uid_cloud_2',
+          studentName: 'ด.ญ.อริสา รักดี',
+          studentId: '10901',
+          avatarColor: 'bg-pink-500',
+          grade: 'ประถมศึกษาปีที่ 4/1',
+          school: 'โรงเรียนอนุบาลนราธิวาส',
+          avatarEmoji: '🦊',
+          badgeTitle: 'นักโค้ด',
+          points: 150,
+          completedModules: 2,
+        },
+      ];
+
+      const baseProfile = {
+        avatarId: 'cat',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        bio: '',
+        joinedDate: '2026-01-01',
+        streakDays: 1,
+        unlockedRewardIds: [] as string[],
+        selectedTitle: 'นักคิดรุ่นเยาว์',
+      };
+
+      const sheetProfiles: UserProfile[] = [
+        {
+          ...baseProfile,
+          id: 'admin_teacher',
+          name: 'ครูนุสรณ์ อ่อนทอง',
+          grade: 'ครูผู้สอน',
+          avatarEmoji: '👩‍🏫',
+          role: 'admin',
+        },
+        {
+          ...baseProfile,
+          id: 'guest_learner',
+          name: 'ผู้เยี่ยมชม',
+          grade: 'ป.4',
+          avatarEmoji: '🐱',
+          role: 'student',
+        },
+        {
+          ...baseProfile,
+          id: 'sheet_dup',
+          name: 'ด.ช.พณสร ไทยจินดา',
+          studentId: '10894',
+          grade: 'ป.5/5',
+          avatarEmoji: '🐱',
+          role: 'student',
+        },
+        {
+          ...baseProfile,
+          id: 'sheet_only',
+          name: 'ด.ช.กวิน ใจกล้า',
+          studentId: '10955',
+          grade: 'ประถมศึกษาปีที่ 6/1',
+          avatarEmoji: '🐼',
+          role: 'student',
+        },
+      ];
+
+      const existingMembers: VirtualClassroomMemberLike[] = [
+        { memberId: 'uid_cloud_2', displayName: 'ด.ญ.อริสา รักดี', role: 'student' },
+      ];
+
+      const candidates = buildAvailableStudentsForClassroom({
+        cloudStudents,
+        sheetProfiles,
+        existingMembers,
+      });
+
+      expect(candidates).toHaveLength(3);
+      // Not-yet-in-room students appear before alreadyInRoom students
+      expect(candidates[candidates.length - 1].displayName).toBe('ด.ญ.อริสา รักดี');
+      expect(candidates[candidates.length - 1].alreadyInRoom).toBe(true);
+
+      const sheetOnly = candidates.find((c) => c.studentId === '10955');
+      expect(sheetOnly?.memberId).toBe('stu_10955');
+      expect(sheetOnly?.source).toBe('sheet');
+      expect(sheetOnly?.alreadyInRoom).toBe(false);
+
+      const dedupedCloud = candidates.find((c) => c.studentId === '10894');
+      expect(dedupedCloud?.memberId).toBe('uid_cloud_1');
+      expect(dedupedCloud?.source).toBe('cloud');
     });
   });
 });

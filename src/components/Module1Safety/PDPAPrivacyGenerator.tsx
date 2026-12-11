@@ -26,7 +26,12 @@ import { printElementInIframe } from '../../utils/printDocument.ts';
 
 interface PDPAPrivacyGeneratorProps {
   currentProfile?: UserProfile;
-  addPoints?: (amount: number, reason?: string, category?: string, options?: { uniqueKey?: string }) => void;
+  addPoints?: (
+    amount: number,
+    reason?: string,
+    category?: string,
+    options?: { uniqueKey?: string; dailyActivityId?: string }
+  ) => void;
   onBackToLab?: () => void;
 }
 
@@ -194,7 +199,7 @@ export const PDPAPrivacyGenerator: React.FC<PDPAPrivacyGeneratorProps> = ({
 
       if (addPoints) {
         addPoints(40, 'สร้างหนังสือยินยอม PDPA สำหรับโครงงานดิจิทัลสำเร็จ', 'safety', {
-          uniqueKey: 'pdpa_consent_pdf_export',
+          dailyActivityId: 'mod1_pdpa_generator',
         });
       }
     } catch (err) {
@@ -221,7 +226,7 @@ export const PDPAPrivacyGenerator: React.FC<PDPAPrivacyGeneratorProps> = ({
     });
     if (addPoints) {
       addPoints(20, 'พิมพ์เอกสารยินยอม PDPA สำหรับใช้งานจริง', 'safety', {
-        uniqueKey: 'pdpa_consent_print',
+        dailyActivityId: 'mod1_pdpa_generator',
       });
     }
   };

@@ -830,6 +830,11 @@
           "minLength": 1,
           "maxLength": 16
         },
+        "grade": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Optional non-PII student grade/room label (e.g. ป.4/1)."
+        },
         "role": {
           "type": "string",
           "enum": ["student", "teacher"]

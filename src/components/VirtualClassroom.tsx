@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import {
   ClassroomAssignment,
   ClassroomPost,
@@ -7,6 +8,7 @@ import {
   UserProfile,
   ClassScheduleItem,
   DigitalLessonMaterial,
+  LeaderboardEntry,
 } from '../types/index.ts';
 import {
   CLASSROOM_ASSIGNMENTS,
@@ -18,13 +20,18 @@ import {
 } from '../data/learningData.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
 import {
+  firebaseAuth,
   isCloudFirestoreReadyForUser,
   createOrUpdateVirtualClassroomInFirestore,
   getVirtualClassroomFromFirestore,
   listVirtualClassroomsFromFirestore,
+  subscribeVirtualClassroomsInFirestore,
   subscribeVirtualClassroomInFirestore,
   joinVirtualClassroomMemberInFirestore,
+  addStudentToVirtualClassroomInFirestore,
+  removeVirtualClassroomMemberInFirestore,
   subscribeVirtualClassroomMembersInFirestore,
+  listPublicLeaderboardFromFirestore,
   createVirtualClassroomAssignmentInFirestore,
   subscribeVirtualClassroomAssignmentsInFirestore,
   submitVirtualClassroomHomeworkInFirestore,
@@ -50,9 +57,13 @@ import {
   buildStudentHomeworkDirectory,
   filterStudentHomeworkDirectory,
   filterAssignmentSubmissionsForTeacher,
+  buildAvailableStudentsForClassroom,
+  makeSafeClassroomMemberId,
   type StudentHomeworkFilterStatus,
   type VirtualClassroomSubmissionRecord,
+  type ClassroomStudentCandidate,
 } from '../utils/virtualClassroomSync.ts';
+import { matchesFlexibleSearch, parseThaiGradeAndRoom } from '../utils/studentSearchUtils.ts';
 import { TEACHER_QUICK_ASSIGN_PRESETS } from '../utils/classroomMissionBridge.ts';
 import {
   Users,
@@ -89,6 +100,9 @@ import {
   Trash2,
   Laptop,
   Loader2,
+  UserPlus,
+  UserMinus,
+  DoorOpen,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -97,6 +111,7 @@ interface VirtualClassroomProps {
   addPoints: (amount: number, reason?: string, category?: 'safety' | 'thinking' | 'coding' | 'showcase' | 'classroom', options?: any) => void;
   studentName: string;
   profile?: UserProfile;
+  profiles?: UserProfile[];
   onUpdateProfile?: (updated: UserProfile) => void;
   isAdmin?: boolean;
 }
@@ -106,9 +121,23 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
   addPoints,
   studentName,
   profile,
+  profiles = [],
   onUpdateProfile,
   isAdmin = false,
 }) => {
+  // Reactively track verified Firebase Auth UID so direct visits to ?tab=classroom sync rooms & roster immediately
+  const [verifiedAuthUid, setVerifiedAuthUid] = useState<string | null>(() => {
+    const user = firebaseAuth.currentUser;
+    return user && user.emailVerified ? user.uid : null;
+  });
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(firebaseAuth, (user) => {
+      setVerifiedAuthUid(user && user.emailVerified ? user.uid : null);
+    });
+    return () => unsub();
+  }, []);
+
   // Role switcher: 'student' or 'teacher' (only verified admins can enter teacher mode)
   const [currentRole, setCurrentRole] = useState<'student' | 'teacher'>(() => {
     return isAdmin ? 'teacher' : 'student';
@@ -146,12 +175,32 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
   // Cloud Firestore real-time state for active classroom
   const [cloudRoomExists, setCloudRoomExists] = useState<boolean>(false);
   const [cloudMembers, setCloudMembers] = useState<VirtualClassroomMemberRecord[]>([]);
+  const [localMembersByRoom, setLocalMembersByRoom] = useState<Record<string, VirtualClassroomMemberRecord[]>>(() => {
+    try {
+      const saved = localStorage.getItem('coderkids_vc_local_members');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return {};
+  });
   const [cloudAssignments, setCloudAssignments] = useState<ClassroomAssignment[]>([]);
   const [cloudSubmissions, setCloudSubmissions] = useState<VirtualClassroomSubmissionRecord[]>([]);
   const [cloudSchedules, setCloudSchedules] = useState<ClassScheduleItem[]>([]);
   const [cloudMaterials, setCloudMaterials] = useState<DigitalLessonMaterial[]>([]);
   const [cloudPosts, setCloudPosts] = useState<ClassroomPost[]>([]);
   const syncedLocalRoomsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('coderkids_vc_local_members', JSON.stringify(localMembersByRoom));
+    } catch {
+      // ignore storage errors
+    }
+  }, [localMembersByRoom]);
 
   // Sync activeRoomCode if profile.enrolledClassroomCode changes externally
   useEffect(() => {
@@ -161,10 +210,21 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
     }
   }, [profile?.enrolledClassroomCode]);
 
-  // Initial Cloud Firestore fetch:
-  // 1) Fetch enrolled classroom by code (works for both Google-verified and Student-ID logins)
-  // 2) For verified Google users / teachers, list active cloud classrooms
-  // 3) For verified teachers, auto-publish any existing custom local rooms (e.g. created earlier) to Cloud Firestore
+  // Live subscription to active Cloud Firestore classrooms for verified users
+  useEffect(() => {
+    if (!verifiedAuthUid) return;
+    const unsubRooms = subscribeVirtualClassroomsInFirestore(
+      (listed) => {
+        if (listed.length > 0) {
+          setClassrooms((prev) => mergeVirtualClassrooms(prev, listed));
+        }
+      },
+      (err) => console.warn('Could not subscribe to cloud virtual classrooms:', err)
+    );
+    return () => unsubRooms();
+  }, [verifiedAuthUid]);
+
+  // Initial Cloud Firestore fetch & teacher sync of active/custom rooms
   useEffect(() => {
     let cancelled = false;
 
@@ -172,7 +232,7 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
       const enrolledCode = normalizeVirtualRoomCode(profile?.enrolledClassroomCode || '');
       let discoveredCloudRooms: VirtualClassroomRoom[] = [];
 
-      if (isCloudFirestoreReadyForUser()) {
+      if (verifiedAuthUid && isCloudFirestoreReadyForUser()) {
         try {
           const listed = await listVirtualClassroomsFromFirestore();
           if (!cancelled && listed.length > 0) {
@@ -195,13 +255,17 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
         }
       }
 
-      // If verified teacher has custom non-built-in rooms in localStorage that aren't in Firestore yet, sync them now
-      if (isAdmin && isCloudFirestoreReadyForUser()) {
+      // For verified teachers, publish any unsynced rooms (including active built-in room) so students can join & roster syncs live
+      if (isAdmin && verifiedAuthUid && isCloudFirestoreReadyForUser()) {
         const cloudCodes = new Set(discoveredCloudRooms.map((r) => normalizeVirtualRoomCode(r.code)));
-        const customLocalRooms = classrooms.filter(
-          (r) => !isBuiltInDefaultRoomCode(r.code) && !cloudCodes.has(normalizeVirtualRoomCode(r.code))
-        );
-        for (const localRoom of customLocalRooms) {
+        const activeNormalized = normalizeVirtualRoomCode(activeRoomCode);
+        const roomsToSync = classrooms.filter((r) => {
+          const code = normalizeVirtualRoomCode(r.code);
+          if (!code || cloudCodes.has(code)) return false;
+          return !isBuiltInDefaultRoomCode(code) || code === activeNormalized;
+        });
+
+        for (const localRoom of roomsToSync) {
           const code = normalizeVirtualRoomCode(localRoom.code);
           if (!code || !isValidVirtualRoomCode(code) || syncedLocalRoomsRef.current.has(code)) {
             continue;
@@ -215,7 +279,7 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
               grade: localRoom.grade,
               school: localRoom.school || 'โรงเรียนอนุบาลนราธิวาส',
               description: localRoom.description,
-              studentsCount: localRoom.studentsCount,
+              studentsCount: Math.max(0, localRoom.studentsCount || 0),
             });
             if (saved && !cancelled) {
               setClassrooms((prev) => mergeVirtualClassrooms(prev, [saved]));
@@ -232,7 +296,7 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isAdmin, profile?.enrolledClassroomCode]);
+  }, [isAdmin, verifiedAuthUid, profile?.enrolledClassroomCode, activeRoomCode]);
 
   // Active Room Object
   const currentRoom = useMemo(() => {
@@ -385,12 +449,30 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
   });
   const [newQuestionText, setNewQuestionText] = useState('');
 
-  // 6. Enter & Create Room Modals
+  // 6. Enter & Create Room Modals + Teacher Add Student Modal
   const [isEnterModalOpen, setIsEnterModalOpen] = useState(false);
+  const [enterModalTab, setEnterModalTab] = useState<'browse' | 'code'>('browse');
+  const [roomPickerSearch, setRoomPickerSearch] = useState('');
   const [inputClassroomCode, setInputClassroomCode] = useState('');
   const [enterError, setEnterError] = useState<string | null>(null);
   const [enterSuccess, setEnterSuccess] = useState<string | null>(null);
   const [isJoiningRoom, setIsJoiningRoom] = useState(false);
+
+  // Teacher Add Student Modal state
+  const [isAddStudentModalOpen, setIsAddStudentModalOpen] = useState(false);
+  const [addStudentTab, setAddStudentTab] = useState<'directory' | 'manual'>('directory');
+  const [directoryCloudStudents, setDirectoryCloudStudents] = useState<LeaderboardEntry[]>([]);
+  const [isLoadingStudentDirectory, setIsLoadingStudentDirectory] = useState(false);
+  const [addStudentSearch, setAddStudentSearch] = useState('');
+  const [addStudentGradeFilter, setAddStudentGradeFilter] = useState<'all' | 'p4' | 'p5' | 'p6'>('all');
+  const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([]);
+  const [isAddingStudents, setIsAddingStudents] = useState(false);
+  const [addStudentError, setAddStudentError] = useState<string | null>(null);
+  const [manualStudentName, setManualStudentName] = useState('');
+  const [manualStudentId, setManualStudentId] = useState('');
+  const [manualStudentGrade, setManualStudentGrade] = useState('');
+  const [manualStudentEmoji, setManualStudentEmoji] = useState('🐱');
+  const [pendingRemoveMemberId, setPendingRemoveMemberId] = useState<string | null>(null);
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isCreatingRoom, setIsCreatingRoom] = useState(false);
@@ -476,28 +558,62 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
       unsubMaterials();
       unsubPosts();
     };
-  }, [currentRoom.code, isAdmin, currentRole]);
+  }, [currentRoom.code, isAdmin, currentRole, verifiedAuthUid]);
 
-  // Register current user in /virtualClassrooms/{roomCode}/members when room exists on cloud
+  // Register current user in /virtualClassrooms/{roomCode}/members when room exists on cloud (or locally if offline)
   useEffect(() => {
-    if (!cloudRoomExists) return;
     const roomCode = normalizeVirtualRoomCode(currentRoom.code);
     if (!isValidVirtualRoomCode(roomCode)) return;
+    const memberName = studentName || profile?.name || 'ผู้เรียน Coder Kids';
+    const memberEmoji = profile?.avatarEmoji || (isAdmin && currentRole === 'teacher' ? '👩‍🏫' : '🐱');
+    const memberGrade = isAdmin && currentRole === 'teacher' ? undefined : profile?.grade || currentRoom.grade;
+    const memberRole: 'student' | 'teacher' = isAdmin && currentRole === 'teacher' ? 'teacher' : 'student';
 
-    joinVirtualClassroomMemberInFirestore({
-      roomCode,
-      displayName: studentName || profile?.name || 'ผู้เรียน Coder Kids',
-      avatarEmoji: profile?.avatarEmoji || '🐱',
-      role: isAdmin && currentRole === 'teacher' ? 'teacher' : 'student',
-    }).catch((err) => {
-      console.warn('Member sync skipped:', err);
-    });
+    if (cloudRoomExists) {
+      joinVirtualClassroomMemberInFirestore({
+        roomCode,
+        displayName: memberName,
+        avatarEmoji: memberEmoji,
+        grade: memberGrade,
+        role: memberRole,
+      }).catch((err) => {
+        console.warn('Member sync skipped:', err);
+      });
+    } else if (profile?.name && profile.id !== 'guest_learner') {
+      const localId = makeSafeClassroomMemberId(verifiedAuthUid || profile.id || profile.studentId || memberName);
+      setLocalMembersByRoom((prev) => {
+        const list = prev[roomCode] || [];
+        const exists = list.some(
+          (m) => m.memberId === localId || m.displayName.trim().toLowerCase() === memberName.trim().toLowerCase()
+        );
+        if (exists) return prev;
+        return {
+          ...prev,
+          [roomCode]: [
+            ...list,
+            {
+              roomCode,
+              memberId: localId,
+              displayName: memberName,
+              avatarEmoji: memberEmoji,
+              grade: memberGrade,
+              role: memberRole,
+            },
+          ],
+        };
+      });
+    }
   }, [
     cloudRoomExists,
     currentRoom.code,
+    currentRoom.grade,
     studentName,
+    profile?.id,
+    profile?.studentId,
     profile?.name,
     profile?.avatarEmoji,
+    profile?.grade,
+    verifiedAuthUid,
     isAdmin,
     currentRole,
   ]);
@@ -622,21 +738,41 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
     submissionsByAssignmentId,
   ]);
 
+  // Effective classroom members (live Cloud Firestore when synced; local fallback when room is offline/unseeded)
+  const effectiveMembers = useMemo(() => {
+    const roomCode = normalizeVirtualRoomCode(currentRoom.code);
+    if (cloudRoomExists) {
+      return cloudMembers;
+    }
+    const localList = localMembersByRoom[roomCode] || [];
+    const seen = new Map<string, VirtualClassroomMemberRecord>();
+    for (const cm of cloudMembers) {
+      seen.set(cm.memberId, cm);
+    }
+    for (const lm of localList) {
+      if (!seen.has(lm.memberId)) {
+        seen.set(lm.memberId, lm);
+      }
+    }
+    return Array.from(seen.values());
+  }, [cloudRoomExists, cloudMembers, localMembersByRoom, currentRoom.code]);
+
   // Unified Student Directory with Live Homework Submission Status (for Members tab search & filter)
   const studentHomeworkDirectory = useMemo(() => {
     return buildStudentHomeworkDirectory(
-      cloudMembers,
+      effectiveMembers,
       cloudSubmissions,
       effectiveAssignments,
       memberAssignmentFilter
     );
-  }, [cloudMembers, cloudSubmissions, effectiveAssignments, memberAssignmentFilter]);
+  }, [effectiveMembers, cloudSubmissions, effectiveAssignments, memberAssignmentFilter]);
 
   const studentHomeworkCounts = useMemo(() => {
     const studentsOnly = studentHomeworkDirectory.filter((e) => e.role === 'student');
     return {
       all: studentHomeworkDirectory.length,
       students: studentsOnly.length,
+      teachers: studentHomeworkDirectory.length - studentsOnly.length,
       not_submitted: studentsOnly.filter((e) => e.homeworkStatus === 'not_submitted').length,
       submitted: studentsOnly.filter((e) => e.homeworkStatus === 'submitted').length,
       graded: studentsOnly.filter((e) => e.homeworkStatus === 'graded').length,
@@ -649,6 +785,212 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
       statusFilter: memberHomeworkFilter,
     });
   }, [studentHomeworkDirectory, memberSearchQuery, memberHomeworkFilter]);
+
+  // Filtered classrooms for Student Classroom Picker modal
+  const filteredPickerClassrooms = useMemo(() => {
+    const q = roomPickerSearch.trim();
+    if (!q) return classrooms;
+    return classrooms.filter((room) =>
+      matchesFlexibleSearch(q, [room.code, room.name, room.teacherName, room.school, room.description], [room.grade])
+    );
+  }, [classrooms, roomPickerSearch]);
+
+  // Available student candidates for Teacher Add Student modal (Cloud Firestore + Google Sheets profiles)
+  const availableStudentCandidates = useMemo(() => {
+    return buildAvailableStudentsForClassroom({
+      cloudStudents: directoryCloudStudents,
+      sheetProfiles: profiles,
+      existingMembers: effectiveMembers,
+    });
+  }, [directoryCloudStudents, profiles, effectiveMembers]);
+
+  const filteredStudentCandidates = useMemo(() => {
+    return availableStudentCandidates.filter((cand) => {
+      if (addStudentGradeFilter !== 'all') {
+        if (parseThaiGradeAndRoom(cand.grade).gradeBucket !== addStudentGradeFilter) {
+          return false;
+        }
+      }
+      if (!addStudentSearch.trim()) return true;
+      return matchesFlexibleSearch(addStudentSearch, [cand.displayName, cand.studentId, cand.memberId], [cand.grade]);
+    });
+  }, [availableStudentCandidates, addStudentGradeFilter, addStudentSearch]);
+
+  const openTeacherAddStudentModal = async () => {
+    if (!isAdmin || currentRole !== 'teacher') return;
+    soundEffects.playClick();
+    setAddStudentError(null);
+    setSelectedCandidateIds([]);
+    setManualStudentGrade(currentRoom.grade || 'ประถมศึกษาปีที่ 4/1');
+    setIsAddStudentModalOpen(true);
+
+    if (isCloudFirestoreReadyForUser()) {
+      setIsLoadingStudentDirectory(true);
+      try {
+        const list = await listPublicLeaderboardFromFirestore();
+        if (Array.isArray(list)) {
+          setDirectoryCloudStudents(list);
+        }
+      } catch (err) {
+        console.warn('Could not fetch cloud student directory:', err);
+      } finally {
+        setIsLoadingStudentDirectory(false);
+      }
+    }
+  };
+
+  const handleTeacherAddCandidates = async (candidates: ClassroomStudentCandidate[]) => {
+    if (!isAdmin || currentRole !== 'teacher' || candidates.length === 0) return;
+    setIsAddingStudents(true);
+    setAddStudentError(null);
+    const roomCode = normalizeVirtualRoomCode(currentRoom.code);
+
+    try {
+      const roomReady = await ensureCloudRoomForTeacherWrite();
+      let addedCount = 0;
+      const localAdded: VirtualClassroomMemberRecord[] = [];
+
+      for (const cand of candidates) {
+        if (roomReady) {
+          const saved = await addStudentToVirtualClassroomInFirestore({
+            roomCode,
+            memberId: cand.memberId,
+            displayName: cand.displayName,
+            avatarEmoji: cand.avatarEmoji || '🐱',
+            grade: cand.grade,
+          });
+          if (saved) addedCount += 1;
+        } else {
+          localAdded.push({
+            roomCode,
+            memberId: cand.memberId,
+            displayName: cand.displayName,
+            avatarEmoji: cand.avatarEmoji || '🐱',
+            grade: cand.grade,
+            role: 'student',
+          });
+          addedCount += 1;
+        }
+      }
+
+      if (localAdded.length > 0) {
+        setLocalMembersByRoom((prev) => {
+          const existing = prev[roomCode] || [];
+          const byId = new Map(existing.map((m) => [m.memberId, m]));
+          for (const m of localAdded) byId.set(m.memberId, m);
+          return { ...prev, [roomCode]: Array.from(byId.values()) };
+        });
+      }
+
+      if (addedCount > 0) {
+        soundEffects.playSuccess();
+        setSelectedCandidateIds((prev) =>
+          prev.filter((id) => !candidates.some((c) => c.memberId === id))
+        );
+        setEnterSuccess(
+          addedCount === 1
+            ? `เพิ่ม "${candidates[0].displayName}" เข้าห้องเรียน ${currentRoom.name} เรียบร้อยแล้ว!`
+            : `เพิ่มนักเรียน ${addedCount} คน เข้าห้องเรียน ${currentRoom.name} เรียบร้อยแล้ว!`
+        );
+        setActiveSection('members');
+        setTimeout(() => setEnterSuccess(null), 4000);
+      }
+    } catch (err) {
+      console.error('Failed to add student(s) to classroom:', err);
+      setAddStudentError('ไม่สามารถเพิ่มนักเรียนเข้าห้องเรียนบน Cloud ได้ กรุณาลองใหม่อีกครั้ง');
+    } finally {
+      setIsAddingStudents(false);
+    }
+  };
+
+  const handleTeacherAddManualStudent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin || currentRole !== 'teacher') return;
+    const cleanName = manualStudentName.trim();
+    if (!cleanName) {
+      setAddStudentError('กรุณากรอกชื่อ-นามสกุลของนักเรียน');
+      return;
+    }
+
+    setIsAddingStudents(true);
+    setAddStudentError(null);
+    const roomCode = normalizeVirtualRoomCode(currentRoom.code);
+    const cleanSid = manualStudentId.trim();
+    const memberId = makeSafeClassroomMemberId(cleanSid ? `stu_${cleanSid}` : undefined);
+    const gradeText = manualStudentGrade.trim() || currentRoom.grade || 'ประถมศึกษาปีที่ 4/1';
+
+    try {
+      const roomReady = await ensureCloudRoomForTeacherWrite();
+      if (roomReady) {
+        await addStudentToVirtualClassroomInFirestore({
+          roomCode,
+          memberId,
+          displayName: cleanName,
+          avatarEmoji: manualStudentEmoji || '🐱',
+          grade: gradeText,
+        });
+      } else {
+        setLocalMembersByRoom((prev) => {
+          const existing = prev[roomCode] || [];
+          return {
+            ...prev,
+            [roomCode]: [
+              ...existing.filter((m) => m.memberId !== memberId),
+              {
+                roomCode,
+                memberId,
+                displayName: cleanName,
+                avatarEmoji: manualStudentEmoji || '🐱',
+                grade: gradeText,
+                role: 'student',
+              },
+            ],
+          };
+        });
+      }
+
+      soundEffects.playSuccess();
+      setManualStudentName('');
+      setManualStudentId('');
+      setIsAddStudentModalOpen(false);
+      setActiveSection('members');
+      setEnterSuccess(`เพิ่มนักเรียน "${cleanName}" เข้าห้องเรียน ${currentRoom.name} เรียบร้อยแล้ว!`);
+      setTimeout(() => setEnterSuccess(null), 4000);
+    } catch (err) {
+      console.error('Failed to manually add student:', err);
+      setAddStudentError('ไม่สามารถเพิ่มนักเรียนเข้าห้องเรียนได้ กรุณาลองใหม่อีกครั้ง');
+    } finally {
+      setIsAddingStudents(false);
+    }
+  };
+
+  const handleRemoveClassroomMember = async (memberId: string, displayName: string) => {
+    if (!isAdmin || currentRole !== 'teacher') return;
+    soundEffects.playClick();
+    if (pendingRemoveMemberId !== memberId) {
+      setPendingRemoveMemberId(memberId);
+      setTimeout(() => {
+        setPendingRemoveMemberId((curr) => (curr === memberId ? null : curr));
+      }, 4000);
+      return;
+    }
+
+    const roomCode = normalizeVirtualRoomCode(currentRoom.code);
+    try {
+      if (cloudRoomExists && isCloudFirestoreReadyForUser()) {
+        await removeVirtualClassroomMemberInFirestore(roomCode, memberId);
+      }
+      setLocalMembersByRoom((prev) => ({
+        ...prev,
+        [roomCode]: (prev[roomCode] || []).filter((m) => m.memberId !== memberId),
+      }));
+      setPendingRemoveMemberId(null);
+      setEnterSuccess(`นำ "${displayName}" ออกจากห้องเรียน ${currentRoom.name} เรียบร้อยแล้ว`);
+      setTimeout(() => setEnterSuccess(null), 3500);
+    } catch (err) {
+      console.warn('Could not remove member:', err);
+    }
+  };
 
   // Effective & Filtered Schedules (cloud + local)
   const effectiveSchedules = useMemo(() => {
@@ -1047,14 +1389,43 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
       return;
     }
 
+    const memberName = studentName || profile?.name || 'ผู้เรียน Coder Kids';
+    const memberEmoji = profile?.avatarEmoji || (isAdmin && currentRole === 'teacher' ? '👩‍🏫' : '🐱');
+    const memberGrade = isAdmin && currentRole === 'teacher' ? undefined : profile?.grade || found.grade;
+    const memberRole: 'student' | 'teacher' = isAdmin && currentRole === 'teacher' ? 'teacher' : 'student';
+
     if (cloudRoom) {
       setClassrooms((prev) => mergeVirtualClassrooms(prev, [cloudRoom]));
       joinVirtualClassroomMemberInFirestore({
         roomCode: cloudRoom.code,
-        displayName: studentName || profile?.name || 'ผู้เรียน Coder Kids',
-        avatarEmoji: profile?.avatarEmoji || '🐱',
-        role: isAdmin && currentRole === 'teacher' ? 'teacher' : 'student',
+        displayName: memberName,
+        avatarEmoji: memberEmoji,
+        grade: memberGrade,
+        role: memberRole,
       }).catch((err) => console.warn('Could not register classroom member:', err));
+    } else {
+      const localId = makeSafeClassroomMemberId(verifiedAuthUid || profile?.id || profile?.studentId || memberName);
+      setLocalMembersByRoom((prev) => {
+        const list = prev[found.code] || [];
+        const exists = list.some(
+          (m) => m.memberId === localId || m.displayName.trim().toLowerCase() === memberName.trim().toLowerCase()
+        );
+        if (exists) return prev;
+        return {
+          ...prev,
+          [found.code]: [
+            ...list,
+            {
+              roomCode: found.code,
+              memberId: localId,
+              displayName: memberName,
+              avatarEmoji: memberEmoji,
+              grade: memberGrade,
+              role: memberRole,
+            },
+          ],
+        };
+      });
     }
 
     setActiveRoomCode(found.code);
@@ -1068,6 +1439,7 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
     setIsJoiningRoom(false);
     setIsEnterModalOpen(false);
     setInputClassroomCode('');
+    setRoomPickerSearch('');
     setEnterError(null);
     setEnterSuccess(`เข้าร่วมห้องเรียน "${found.name}" (รหัส: ${found.code}) สำเร็จแล้ว!`);
     addPoints(20, `กรอกรหัสเข้าเรียนห้อง ${found.name}`, 'classroom', { uniqueKey: `vc_join_${found.code}` });
@@ -1259,10 +1631,21 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
                 <span>{currentRoom.grade || 'ประถมศึกษาปีที่ 4/1'}</span>
               </span>
               <span aria-hidden="true">·</span>
-              <span className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEffects.playClick();
+                  setActiveSection('members');
+                }}
+                className="flex items-center gap-1 hover:text-white underline-offset-2 hover:underline cursor-pointer"
+                title="คลิกเพื่อดูรายชื่อนักเรียนในห้องเรียนนี้"
+              >
                 <Users className="w-3.5 h-3.5 text-emerald-400" />
-                <span>สมาชิก {Math.max(currentRoom.studentsCount, cloudMembers.length)} คน</span>
-              </span>
+                <span className="tabular-nums">
+                  นักเรียน {studentHomeworkCounts.students} คน
+                  {studentHomeworkCounts.teachers > 0 ? ` (สมาชิกทั้งหมด ${studentHomeworkDirectory.length} คน)` : ''}
+                </span>
+              </button>
               {cloudRoomExists && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -1281,39 +1664,56 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
             </p>
           </div>
 
-          {/* Action Hub: Enter Code (Students) & Create Room (Teachers) */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-            {/* Student Action: Enter Classroom by Code */}
+          {/* Action Hub: Pick/Join Room (Students), Add Student & Create Room (Teachers) */}
+          <div className="flex flex-wrap items-stretch sm:items-center gap-2.5 shrink-0">
+            {/* Student & Teacher Action: Browse & Pick Classroom or Enter Code */}
             <button
+              type="button"
               onClick={() => {
+                soundEffects.playClick();
                 setEnterError(null);
+                setEnterModalTab('browse');
                 setIsEnterModalOpen(true);
               }}
-              className="inline-flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold rounded-2xl text-xs sm:text-sm shadow-md transition-all active:scale-95 cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold rounded-2xl text-xs sm:text-sm shadow-md transition-all active:scale-95 cursor-pointer whitespace-nowrap"
             >
-              <KeyRound className="w-4 h-4" />
-              <span>🔑 กรอกรหัสเพื่อสลับห้อง</span>
+              <DoorOpen className="w-4 h-4" />
+              <span>เลือกเข้าห้องเรียน</span>
             </button>
+
+            {/* Teacher Action: Add Student to Classroom */}
+            {currentRole === 'teacher' && (
+              <button
+                type="button"
+                onClick={openTeacherAddStudentModal}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-2xl text-xs sm:text-sm shadow-md transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>เพิ่มนักเรียนเข้าห้อง</span>
+              </button>
+            )}
 
             {/* Teacher Action: Create Classroom */}
             {currentRole === 'teacher' && (
               <button
+                type="button"
                 onClick={() => setIsCreateModalOpen(true)}
-                className="inline-flex items-center justify-center gap-2 px-4 py-3 bg-white/10 hover:bg-white/20 text-white font-bold border border-white/20 rounded-2xl text-xs sm:text-sm shadow-sm transition-all active:scale-95 cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white font-bold border border-white/20 rounded-2xl text-xs sm:text-sm shadow-sm transition-all active:scale-95 cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-4 h-4 text-emerald-300" />
-                <span>+ สร้างห้องเรียนใหม่</span>
+                <span>สร้างห้องเรียนใหม่</span>
               </button>
             )}
 
             {/* Leaderboard Link */}
             <button
+              type="button"
               onClick={() => onNavigateModule('leaderboard')}
-              className="inline-flex items-center justify-center gap-2 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold border border-indigo-400/30 rounded-2xl text-xs sm:text-sm shadow-md transition-all active:scale-95 cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold border border-indigo-400/30 rounded-2xl text-xs sm:text-sm shadow-md transition-all active:scale-95 cursor-pointer whitespace-nowrap"
               title="ดูทำเนียบจัดอันดับคะแนนของผู้เรียนในห้องเรียนนี้"
             >
               <Trophy className="w-4 h-4 text-amber-300" />
-              <span>🏆 ดู Leaderboard</span>
+              <span>ดู Leaderboard</span>
             </button>
           </div>
         </div>
@@ -1323,7 +1723,7 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
       <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300 shrink-0">
           <BookOpen className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-          <span>ห้องเรียนในระบบ ({classrooms.length} ห้อง):</span>
+          <span>เลือกเข้าห้องเรียน ({classrooms.length} ห้อง):</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -1332,6 +1732,7 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
             return (
               <button
                 key={room.id}
+                type="button"
                 onClick={() => handleEnterClassroom(room.code)}
                 className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 font-medium cursor-pointer ${
                   isCurrent
@@ -1341,11 +1742,24 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
               >
                 <span className="font-mono text-[11px] font-bold opacity-80">{room.code}</span>
                 <span>·</span>
-                <span className="truncate max-w-[150px]">{room.name}</span>
-                {isCurrent && <Check className="w-3 h-3 ml-0.5" />}
+                <span className="truncate max-w-[160px]">{room.name}</span>
+                {isCurrent && <Check className="w-3 h-3 ml-0.5 shrink-0" />}
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => {
+              soundEffects.playClick();
+              setEnterError(null);
+              setEnterModalTab('code');
+              setIsEnterModalOpen(true);
+            }}
+            className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/50 font-bold flex items-center gap-1 cursor-pointer transition-colors"
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>กรอกรหัสห้อง</span>
+          </button>
         </div>
       </div>
 
@@ -1431,20 +1845,20 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
           <span>กระดานถาม-ตอบ ({effectivePosts.length})</span>
         </button>
 
-        {/* Tab 6: Classroom Members */}
+        {/* Tab 6: Classroom Students & Members */}
         <button
           onClick={() => {
             soundEffects.playClick();
             setActiveSection('members');
           }}
-          className={`flex-1 min-w-[110px] py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+          className={`flex-1 min-w-[135px] py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
             activeSection === 'members'
               ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-400 shadow-sm font-bold'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
           }`}
         >
           <Users className="w-3.5 h-3.5 text-emerald-500" />
-          <span>สมาชิก ({studentHomeworkDirectory.length})</span>
+          <span>รายชื่อนักเรียน ({studentHomeworkCounts.students})</span>
         </button>
       </div>
 
@@ -2300,15 +2714,42 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
       {/* ----------------- SECTION 6: CLASSROOM MEMBERS & HOMEWORK TRACKING ----------------- */}
       {activeSection === 'members' && (
         <div className="space-y-5">
-          <div className="p-5 rounded-2xl bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/40 border border-emerald-200 dark:border-emerald-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="p-5 rounded-2xl bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/40 border border-emerald-200 dark:border-emerald-900/60 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2 font-bold text-sm text-emerald-950 dark:text-emerald-200">
                 <Users className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                <span>รายชื่อสมาชิกและติดตามการส่งการบ้าน {currentRoom.name} ({currentRoom.code})</span>
+                <span>รายชื่อนักเรียนและสมาชิกห้อง {currentRoom.name} ({currentRoom.code})</span>
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-400">
-                สมาชิกทั้งหมด {studentHomeworkCounts.all} คน (นักเรียน {studentHomeworkCounts.students} คน • ส่งแล้วรอตรวจ {studentHomeworkCounts.submitted} • ตรวจแล้ว {studentHomeworkCounts.graded} • ยังไม่ส่ง {studentHomeworkCounts.not_submitted})
+              <p className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
+                นักเรียนทั้งหมด {studentHomeworkCounts.students} คน · ครูผู้สอน {studentHomeworkCounts.teachers} คน · ส่งงานแล้วรอตรวจ {studentHomeworkCounts.submitted} · ตรวจแล้ว {studentHomeworkCounts.graded} · ยังไม่ส่ง {studentHomeworkCounts.not_submitted}
               </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {currentRole === 'teacher' ? (
+                <button
+                  type="button"
+                  onClick={openTeacherAddStudentModal}
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>เพิ่มนักเรียนเข้าห้องเรียน</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEffects.playClick();
+                    setEnterError(null);
+                    setEnterModalTab('browse');
+                    setIsEnterModalOpen(true);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 font-bold text-xs flex items-center gap-1.5 hover:bg-emerald-50 transition-colors cursor-pointer"
+                >
+                  <DoorOpen className="w-4 h-4 text-emerald-600" />
+                  <span>เลือกเข้าห้องเรียนอื่น</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -2409,12 +2850,22 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
           </div>
 
           {studentHomeworkDirectory.length === 0 ? (
-            <div className="p-10 text-center bg-slate-50 dark:bg-slate-800/40 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2">
+            <div className="p-10 text-center bg-slate-50 dark:bg-slate-800/40 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3">
               <div className="text-3xl">👥</div>
-              <h4 className="font-bold text-slate-800 dark:text-slate-200">ยังไม่มีสมาชิกออนไลน์ในห้องนี้</h4>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                เมื่อนักเรียนนำรหัส <span className="font-mono font-bold text-indigo-600">{currentRoom.code}</span> ไปกรอกเข้าร่วมห้องเรียน รายชื่อจะแสดงที่นี่อัตโนมัติ
+              <h4 className="font-bold text-slate-800 dark:text-slate-200">ยังไม่มีรายชื่อนักเรียนในห้องนี้</h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                นักเรียนสามารถเลือกเข้าห้องเรียน <span className="font-mono font-bold text-indigo-600">{currentRoom.code}</span> ได้ทันที หรือคุณครูสามารถเพิ่มรายชื่อนักเรียนเข้าห้องเรียนนี้ได้เลย
               </p>
+              {currentRole === 'teacher' && (
+                <button
+                  type="button"
+                  onClick={openTeacherAddStudentModal}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>เพิ่มนักเรียนเข้าห้องเรียนนี้</span>
+                </button>
+              )}
             </div>
           ) : filteredStudentDirectory.length === 0 ? (
             <div className="p-10 text-center bg-slate-50 dark:bg-slate-800/40 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3">
@@ -2442,11 +2893,19 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
                 const matchedAssignment = targetSub
                   ? effectiveAssignments.find((a) => a.id === targetSub.assignmentId)
                   : undefined;
+                const isSelf =
+                  (verifiedAuthUid && member.memberId === verifiedAuthUid) ||
+                  (profile?.name &&
+                    member.displayName.trim().toLowerCase() === profile.name.trim().toLowerCase());
 
                 return (
                   <div
                     key={member.memberId}
-                    className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-3 shadow-2xs"
+                    className={`p-4 rounded-2xl bg-white dark:bg-slate-900 border flex flex-col justify-between gap-3 shadow-2xs ${
+                      isSelf
+                        ? 'border-indigo-300 dark:border-indigo-700 ring-1 ring-indigo-200/70 dark:ring-indigo-800/60'
+                        : 'border-slate-200 dark:border-slate-800'
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-2.5">
                       <div className="flex items-center gap-3 min-w-0">
@@ -2454,13 +2913,29 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
                           {member.avatarEmoji || '🐱'}
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                            {member.displayName}
+                          <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5 min-w-0">
+                            <span className="truncate">{member.displayName}</span>
+                            {isSelf && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 shrink-0">
+                                คุณ
+                              </span>
+                            )}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {member.role === 'teacher'
-                              ? '👩‍🏫 คุณครูผู้สอน'
-                              : `🎒 นักเรียน • ส่งแล้ว ${member.submittedCount}/${Math.max(member.totalAssignments, member.submittedCount)} ชิ้น`}
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-1.5 mt-0.5">
+                            {member.role === 'teacher' ? (
+                              <span>👩‍🏫 คุณครูผู้สอน</span>
+                            ) : (
+                              <>
+                                {member.grade && (
+                                  <span className="font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-1.5 py-0.5 rounded">
+                                    {member.grade}
+                                  </span>
+                                )}
+                                <span>
+                                  ส่งงาน {member.submittedCount}/{Math.max(member.totalAssignments, member.submittedCount)} ชิ้น
+                                </span>
+                              </>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -2484,31 +2959,54 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
                       )}
                     </div>
 
-                    {member.role === 'student' && targetSub && (
+                    {member.role === 'student' && (targetSub || currentRole === 'teacher') && (
                       <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px]">
                         <div className="min-w-0 text-slate-600 dark:text-slate-400 truncate">
-                          {targetSub.status === 'graded' && typeof targetSub.score === 'number'
-                            ? `คะแนนล่าสุด: ${targetSub.score} คะแนน (${targetSub.submittedAt})`
-                            : `ส่งล่าสุด: ${targetSub.submittedAt}`}
+                          {targetSub
+                            ? targetSub.status === 'graded' && typeof targetSub.score === 'number'
+                              ? `คะแนนล่าสุด: ${targetSub.score} คะแนน (${targetSub.submittedAt})`
+                              : `ส่งล่าสุด: ${targetSub.submittedAt}`
+                            : 'สมาชิกในห้องเรียน'}
                         </div>
-                        {currentRole === 'teacher' && matchedAssignment && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              soundEffects.playClick();
-                              setGradingAssignment(matchedAssignment);
-                              setGradingSubmissionId(targetSub.id);
-                              setGradingStudentName(member.displayName);
-                              setGradingScore(targetSub.score ?? matchedAssignment.rewardPoints ?? 30);
-                              setGradingFeedback(
-                                targetSub.teacherFeedback || 'ผลงานถูกต้อง เรียบร้อย และนำความรู้ไปประยุกต์ใช้ได้ดี'
-                              );
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px] shrink-0 cursor-pointer"
-                          >
-                            {targetSub.status === 'graded' ? '✏️ แก้คะแนน' : '✏️ ตรวจงาน'}
-                          </button>
-                        )}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {currentRole === 'teacher' && targetSub && matchedAssignment && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                soundEffects.playClick();
+                                setGradingAssignment(matchedAssignment);
+                                setGradingSubmissionId(targetSub.id);
+                                setGradingStudentName(member.displayName);
+                                setGradingScore(targetSub.score ?? matchedAssignment.rewardPoints ?? 30);
+                                setGradingFeedback(
+                                  targetSub.teacherFeedback || 'ผลงานถูกต้อง เรียบร้อย และนำความรู้ไปประยุกต์ใช้ได้ดี'
+                                );
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px] cursor-pointer"
+                            >
+                              {targetSub.status === 'graded' ? '✏️ แก้คะแนน' : '✏️ ตรวจงาน'}
+                            </button>
+                          )}
+                          {currentRole === 'teacher' && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveClassroomMember(member.memberId, member.displayName)}
+                              className={`px-2 py-1 rounded-lg font-bold text-[10px] flex items-center gap-1 transition-colors cursor-pointer ${
+                                pendingRemoveMemberId === member.memberId
+                                  ? 'bg-rose-600 text-white'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400'
+                              }`}
+                              title={
+                                pendingRemoveMemberId === member.memberId
+                                  ? 'คลิกอีกครั้งเพื่อยืนยันการนำนักเรียนออกจากห้อง'
+                                  : 'นำนักเรียนออกจากห้องเรียนนี้'
+                              }
+                            >
+                              <UserMinus className="w-3 h-3" />
+                              <span>{pendingRemoveMemberId === member.memberId ? 'ยืนยันนำออก' : 'นำออก'}</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -3122,16 +3620,24 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
         </div>
       )}
 
-      {/* ----------------- MODAL: ENTER CLASSROOM BY CODE ----------------- */}
+      {/* ----------------- MODAL: BROWSE & JOIN CLASSROOM / ENTER BY CODE ----------------- */}
       {isEnterModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-hidden animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-2xl max-w-md w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-7 space-y-5 border border-slate-200 dark:border-slate-800">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-2xl max-w-2xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-7 space-y-5 border border-slate-200 dark:border-slate-800">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2">
-                <KeyRound className="w-5 h-5 text-amber-500" />
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">กรอกรหัสเพื่อเข้าห้องเรียน</h3>
+                <DoorOpen className="w-5 h-5 text-amber-500" />
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                    เลือกเข้าห้องเรียนเสมือนจริง
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    เลือกจากห้องเรียนที่เปิดสอน หรือกรอกรหัสห้องเรียนจากคุณครู
+                  </p>
+                </div>
               </div>
               <button
+                type="button"
                 onClick={() => setIsEnterModalOpen(false)}
                 className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 cursor-pointer"
               >
@@ -3139,54 +3645,540 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
               </button>
             </div>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleEnterClassroom();
-              }}
-              className="space-y-3"
-            >
-              <p className="text-xs text-slate-600 dark:text-slate-400">
-                นำรหัสห้องเรียนจากคุณครู เช่น <span className="font-mono font-bold text-amber-600">COD-2026</span> หรือ <span className="font-mono font-bold text-amber-600">CK-P4-02</span> มากรอกเพื่อเข้าสู่พื้นที่เรียนรู้
-              </p>
-
-              <input
-                type="text"
-                value={inputClassroomCode}
-                onChange={(e) => {
-                  setInputClassroomCode(e.target.value.toUpperCase());
+            {/* Modal Mode Tabs */}
+            <div className="flex items-center gap-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEffects.playClick();
+                  setEnterModalTab('browse');
                   setEnterError(null);
                 }}
-                placeholder="กรอกรหัส เช่น COD-2026"
-                className="w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-center font-mono font-bold tracking-widest text-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
-              />
+                className={`flex-1 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                  enterModalTab === 'browse'
+                    ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                <School className="w-3.5 h-3.5" />
+                <span>เลือกห้องเรียนที่เปิดสอน ({classrooms.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEffects.playClick();
+                  setEnterModalTab('code');
+                  setEnterError(null);
+                }}
+                className={`flex-1 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                  enterModalTab === 'code'
+                    ? 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>กรอกรหัสห้องเรียน</span>
+              </button>
+            </div>
 
-              {enterError && (
-                <div className="p-3 rounded-xl bg-rose-50 text-rose-700 text-xs flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{enterError}</span>
+            {enterModalTab === 'browse' ? (
+              <div className="space-y-4">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={roomPickerSearch}
+                    onChange={(e) => setRoomPickerSearch(e.target.value)}
+                    placeholder="ค้นหาชื่อห้องเรียน, รหัสห้อง, ระดับชั้น (เช่น ป.4/1, ป.5) หรือชื่อคุณครู..."
+                    className="w-full pl-9 pr-8 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  {roomPickerSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setRoomPickerSearch('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
-              )}
 
-              <div className="pt-2 flex justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={isJoiningRoom}
-                  onClick={() => setIsEnterModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300"
-                >
-                  ยกเลิก
-                </button>
-                <button
-                  type="submit"
-                  disabled={isJoiningRoom}
-                  className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white font-bold text-xs shadow-md cursor-pointer flex items-center gap-1.5"
-                >
-                  {isJoiningRoom && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>{isJoiningRoom ? 'กำลังค้นหาห้องเรียน...' : 'เข้าร่วมห้องเรียน'}</span>
-                </button>
+                {filteredPickerClassrooms.length === 0 ? (
+                  <div className="p-8 text-center rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2">
+                    <div className="text-2xl">🏫</div>
+                    <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                      ไม่พบห้องเรียนที่ตรงกับ "{roomPickerSearch}"
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      ลองเปลี่ยนคำค้นหา หรือสลับไปที่แท็บ "กรอกรหัสห้องเรียน" เพื่อกรอกรหัสจากคุณครูโดยตรง
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[48dvh] overflow-y-auto pr-1">
+                    {filteredPickerClassrooms.map((room) => {
+                      const isCurrent = room.code.toUpperCase() === currentRoom.code.toUpperCase();
+                      return (
+                        <div
+                          key={room.id}
+                          className={`p-4 rounded-2xl border flex flex-col justify-between gap-3 transition-all ${
+                            isCurrent
+                              ? 'bg-indigo-50/80 dark:bg-indigo-950/40 border-indigo-400 dark:border-indigo-700'
+                              : 'bg-white dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:border-indigo-300 dark:hover:border-indigo-600'
+                          }`}
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-900 dark:bg-slate-700 text-amber-300">
+                                {room.code}
+                              </span>
+                              <span className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                                {room.grade || 'ป.4-6'}
+                              </span>
+                            </div>
+                            <h4 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                              {room.name}
+                            </h4>
+                            <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2">
+                              {room.description || 'ห้องเรียนวิทยาการคำนวณออนไลน์'}
+                            </p>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 pt-0.5">
+                              <GraduationCap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                              <span className="truncate">ครูผู้สอน: {room.teacherName}</span>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={isJoiningRoom}
+                            onClick={() => handleEnterClassroom(room.code)}
+                            className={`w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                              isCurrent
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs'
+                            }`}
+                          >
+                            {isJoiningRoom ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : isCurrent ? (
+                              <Check className="w-3.5 h-3.5" />
+                            ) : (
+                              <DoorOpen className="w-3.5 h-3.5" />
+                            )}
+                            <span>{isCurrent ? 'กำลังอยู่ในห้องนี้แล้ว' : 'เข้าห้องเรียนนี้'}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </form>
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleEnterClassroom();
+                }}
+                className="space-y-3"
+              >
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  นำรหัสห้องเรียนจากคุณครู เช่น <span className="font-mono font-bold text-amber-600">COD-2026</span> หรือ <span className="font-mono font-bold text-amber-600">CK-P4-02</span> มากรอกเพื่อเข้าสู่พื้นที่เรียนรู้
+                </p>
+
+                <input
+                  type="text"
+                  value={inputClassroomCode}
+                  onChange={(e) => {
+                    setInputClassroomCode(e.target.value.toUpperCase());
+                    setEnterError(null);
+                  }}
+                  placeholder="กรอกรหัส เช่น COD-2026"
+                  className="w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-center font-mono font-bold tracking-widest text-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+
+                {enterError && (
+                  <div className="p-3 rounded-xl bg-rose-50 text-rose-700 text-xs flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{enterError}</span>
+                  </div>
+                )}
+
+                <div className="pt-2 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={isJoiningRoom}
+                    onClick={() => setIsEnterModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300"
+                  >
+                    ยกเลิก
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isJoiningRoom}
+                    className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white font-bold text-xs shadow-md cursor-pointer flex items-center gap-1.5"
+                  >
+                    {isJoiningRoom && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{isJoiningRoom ? 'กำลังค้นหาห้องเรียน...' : 'เข้าร่วมห้องเรียน'}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ----------------- MODAL: TEACHER ADD STUDENT TO CLASSROOM ----------------- */}
+      {isAddStudentModalOpen && currentRole === 'teacher' && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-hidden animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-2xl max-w-2xl w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[90dvh] overflow-y-auto overscroll-contain p-5 sm:p-7 space-y-5 border border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-600 dark:text-emerald-300 flex items-center justify-center">
+                  <UserPlus className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                    เพิ่มนักเรียนเข้าห้องเรียน {currentRoom.name}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    รหัสห้อง {currentRoom.code} · เลือกจากรายชื่อนักเรียนในระบบ หรือกรอกเพิ่มด้วยตนเอง
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAddStudentModalOpen(false);
+                  setAddStudentError(null);
+                }}
+                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Mode Switcher */}
+            <div className="flex items-center gap-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEffects.playClick();
+                  setAddStudentTab('directory');
+                  setAddStudentError(null);
+                }}
+                className={`flex-1 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                  addStudentTab === 'directory'
+                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>เลือกจากรายชื่อในระบบ ({availableStudentCandidates.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEffects.playClick();
+                  setAddStudentTab('manual');
+                  setAddStudentError(null);
+                }}
+                className={`flex-1 py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                  addStudentTab === 'manual'
+                    ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>กรอกเพิ่มนักเรียนใหม่</span>
+              </button>
+            </div>
+
+            {addStudentError && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{addStudentError}</span>
+              </div>
+            )}
+
+            {addStudentTab === 'directory' ? (
+              <div className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={addStudentSearch}
+                      onChange={(e) => setAddStudentSearch(e.target.value)}
+                      placeholder="ค้นหาชื่อนักเรียน, รหัสนักเรียน หรือชั้น/ห้อง (เช่น ป.5/5, 5/5, 10894)..."
+                      className="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                    {addStudentSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setAddStudentSearch('')}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    {(
+                      [
+                        { id: 'all', label: 'ทุกชั้น' },
+                        { id: 'p4', label: 'ป.4' },
+                        { id: 'p5', label: 'ป.5' },
+                        { id: 'p6', label: 'ป.6' },
+                      ] as const
+                    ).map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => {
+                          soundEffects.playClick();
+                          setAddStudentGradeFilter(g.id);
+                        }}
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                          addStudentGradeFilter === g.id
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                        }`}
+                      >
+                        {g.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Batch selection toolbar */}
+                {(() => {
+                  const addableFiltered = filteredStudentCandidates.filter((c) => !c.alreadyInRoom);
+                  const selectedCandidates = availableStudentCandidates.filter(
+                    (c) => !c.alreadyInRoom && selectedCandidateIds.includes(c.memberId)
+                  );
+                  return (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="text-slate-500 dark:text-slate-400">
+                            พบ {filteredStudentCandidates.length} คน (เพิ่มได้ {addableFiltered.length} คน)
+                          </span>
+                          {addableFiltered.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const allIds = addableFiltered.map((c) => c.memberId);
+                                const allSelected = allIds.every((id) => selectedCandidateIds.includes(id));
+                                setSelectedCandidateIds(allSelected ? [] : allIds);
+                              }}
+                              className="text-emerald-700 dark:text-emerald-400 font-bold hover:underline cursor-pointer"
+                            >
+                              {addableFiltered.every((c) => selectedCandidateIds.includes(c.memberId))
+                                ? 'ยกเลิกเลือกทั้งหมด'
+                                : `เลือกทั้งหมด (${addableFiltered.length})`}
+                            </button>
+                          )}
+                        </div>
+
+                        {selectedCandidates.length > 0 && (
+                          <button
+                            type="button"
+                            disabled={isAddingStudents}
+                            onClick={() => handleTeacherAddCandidates(selectedCandidates)}
+                            className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
+                          >
+                            {isAddingStudents ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <UserPlus className="w-3.5 h-3.5" />
+                            )}
+                            <span>เพิ่มที่เลือกเข้าห้อง ({selectedCandidates.length} คน)</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {isLoadingStudentDirectory && availableStudentCandidates.length === 0 ? (
+                        <div className="p-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                          <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                          <span>กำลังโหลดรายชื่อนักเรียนจาก Cloud Firestore...</span>
+                        </div>
+                      ) : filteredStudentCandidates.length === 0 ? (
+                        <div className="p-8 text-center rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2">
+                          <div className="text-2xl">🧑‍🎓</div>
+                          <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                            ไม่พบรายชื่อนักเรียนในระบบที่ตรงกับเงื่อนไข
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setAddStudentTab('manual')}
+                            className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                          >
+                            + กรอกเพิ่มนักเรียนด้วยตนเอง
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="space-y-2 max-h-[42dvh] overflow-y-auto pr-1">
+                          {filteredStudentCandidates.map((cand) => {
+                            const isChecked = selectedCandidateIds.includes(cand.memberId);
+                            return (
+                              <div
+                                key={cand.memberId}
+                                className={`p-3 rounded-xl border flex items-center justify-between gap-3 transition-colors ${
+                                  cand.alreadyInRoom
+                                    ? 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 opacity-75'
+                                    : isChecked
+                                    ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700'
+                                    : 'bg-white dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  {!cand.alreadyInRoom && (
+                                    <input
+                                      type="checkbox"
+                                      checked={isChecked}
+                                      onChange={(e) => {
+                                        if (e.target.checked) {
+                                          setSelectedCandidateIds((prev) => [...prev, cand.memberId]);
+                                        } else {
+                                          setSelectedCandidateIds((prev) =>
+                                            prev.filter((id) => id !== cand.memberId)
+                                          );
+                                        }
+                                      }}
+                                      className="w-4 h-4 rounded accent-emerald-600 cursor-pointer shrink-0"
+                                    />
+                                  )}
+                                  <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center text-lg shrink-0">
+                                    {cand.avatarEmoji || '🐱'}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                      {cand.displayName}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-1.5">
+                                      <span className="font-semibold text-indigo-700 dark:text-indigo-300">
+                                        {cand.grade}
+                                      </span>
+                                      {cand.studentId && (
+                                        <span className="font-mono text-[10px]">· รหัส {cand.studentId}</span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {cand.alreadyInRoom ? (
+                                  <span className="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold shrink-0">
+                                    ✓ อยู่ในห้องแล้ว
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={isAddingStudents}
+                                    onClick={() => handleTeacherAddCandidates([cand])}
+                                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs flex items-center gap-1 shrink-0 cursor-pointer"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>เพิ่ม</span>
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+            ) : (
+              <form onSubmit={handleTeacherAddManualStudent} className="space-y-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    ชื่อ-นามสกุล นักเรียน:
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={manualStudentName}
+                    onChange={(e) => setManualStudentName(e.target.value)}
+                    placeholder="เช่น เด็กหญิงพณสร ไทยจินดา"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      ระดับชั้น / ห้อง:
+                    </label>
+                    <input
+                      type="text"
+                      value={manualStudentGrade}
+                      onChange={(e) => setManualStudentGrade(e.target.value)}
+                      placeholder="เช่น ป.5/5"
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      รหัสนักเรียน (ถ้ามี):
+                    </label>
+                    <input
+                      type="text"
+                      value={manualStudentId}
+                      onChange={(e) => setManualStudentId(e.target.value)}
+                      placeholder="เช่น 10894"
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono text-slate-800 dark:text-slate-200"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    เลือกอวตารประจำตัว:
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {['🐱', '🐶', '🦊', '🐼', '🤖', '🚀', '🦄', '🦁'].map((emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => setManualStudentEmoji(emoji)}
+                        className={`w-10 h-10 rounded-xl text-lg flex items-center justify-center border transition-all cursor-pointer ${
+                          manualStudentEmoji === emoji
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 ring-2 ring-emerald-300'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                        }`}
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pt-2 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={isAddingStudents}
+                    onClick={() => setIsAddStudentModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300"
+                  >
+                    ยกเลิก
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isAddingStudents}
+                    className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs shadow-md flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {isAddingStudents ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <UserPlus className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isAddingStudents ? 'กำลังเพิ่มนักเรียน...' : 'เพิ่มนักเรียนเข้าห้องเรียน'}</span>
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

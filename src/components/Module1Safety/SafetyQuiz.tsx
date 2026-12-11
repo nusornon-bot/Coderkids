@@ -4,7 +4,7 @@ import { CheckCircle2, XCircle, RotateCcw, Award } from 'lucide-react';
 
 interface SafetyQuizProps {
   onComplete: () => void;
-  addPoints: (points: number) => void;
+  addPoints: (points: number, subKey?: string) => void;
 }
 
 interface ComplexChoiceSet {
@@ -96,7 +96,7 @@ export const SafetyQuiz: React.FC<SafetyQuizProps> = ({ onComplete, addPoints })
   const handleSubmit = () => {
     setSubmitted(true);
     const score = calculateScore();
-    if (!hasAwardedPoints) {
+    if (score > 0) {
       addPoints(score * 10);
       setHasAwardedPoints(true);
     }
@@ -354,8 +354,8 @@ export const SafetyQuiz: React.FC<SafetyQuizProps> = ({ onComplete, addPoints })
                     disabled={!allSetAnswered}
                     onClick={() => {
                       setComplexSubmitted((prev) => ({ ...prev, [set.id]: true }));
-                      if (allSetRight && !awardedComplexIds[set.id]) {
-                        addPoints(15);
+                      if (allSetRight) {
+                        addPoints(15, set.id);
                         setAwardedComplexIds((prev) => ({ ...prev, [set.id]: true }));
                       }
                     }}
