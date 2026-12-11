@@ -616,10 +616,395 @@ export function autoComputePracticeSessionsFromData(params: {
   };
 }
 
+/**
+ * Normalizes Thai student names for strict identity matching between
+ * teacher-entered evaluations and student profiles (strips optional prefix ด.ช./ด.ญ.).
+ */
+export function normalizeStudentNameForMatch(name: string): string {
+  return (name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^(ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง)\s*/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function matchesStudentIdentity(
+  record: { studentName?: string; respondentName?: string; ownerId?: string },
+  student: { uid?: string; name?: string }
+): boolean {
+  if (student.uid && record.ownerId && record.ownerId === student.uid) {
+    return true;
+  }
+  const targetNorm = normalizeStudentNameForMatch(student.name || '');
+  if (!targetNorm) return false;
+  const recNameNorm = normalizeStudentNameForMatch(
+    record.studentName || record.respondentName || ''
+  );
+  return Boolean(recNameNorm && recNameNorm === targetNorm);
+}
+
+/**
+ * Automatically computes personal 40-hour practice progress strictly for a single student
+ * based on their own module progress, PorPor5 record, projects, behavior evaluations,
+ * satisfaction survey, and exam history.
+ */
+export function autoComputeStudentPracticeSessions(params: {
+  sessions: PracticeSessionRecord[];
+  studentUid?: string;
+  studentName: string;
+  roster: PorPor5StudentRecord[];
+  moduleProgress?: {
+    safety?: boolean;
+    thinking?: boolean;
+    codingLab?: boolean;
+    showcase?: boolean;
+  };
+  projects: ShowcaseProject[];
+  behaviorRecords: BehaviorDiscussionRecord[];
+  surveys: SatisfactionSurveyRecord[];
+  examHistory: LocalExamAttemptRecord[];
+}): AutoPracticeCalcResult {
+  const {
+    sessions,
+    studentUid,
+    studentName,
+    roster,
+    moduleProgress,
+    projects,
+    behaviorRecords,
+    surveys,
+    examHistory,
+  } = params;
+
+  const targetIdentity = { uid: studentUid, name: studentName };
+  const myRosterRecord =
+    roster.find(
+      (r) =>
+        r.isCurrentActiveUser ||
+        matchesStudentIdentity({ studentName: r.name, ownerId: r.id }, targetIdentity)
+    ) || null;
+
+  const myProjects = projects.filter((p) =>
+    matchesStudentIdentity({ studentName: p.studentName }, targetIdentity)
+  );
+  const myBehaviors = behaviorRecords.filter((b) =>
+    matchesStudentIdentity(b, targetIdentity)
+  );
+  const mySurveys = surveys.filter((s) =>
+    matchesStudentIdentity(s, targetIdentity)
+  );
+
+  const hasBehaviorAct = (actNo: ProjectActivityNo) =>
+    myBehaviors.some((b) => b.activityNo === actNo);
+
+  const pdpaScore = Number(myRosterRecord?.pdpaScore) || 0;
+  const logicScore = Number(myRosterRecord?.logicScore) || 0;
+  const codingScore = Number(myRosterRecord?.codingScore) || 0;
+  const showcaseScore = Number(myRosterRecord?.showcaseScore) || 0;
+  const ind1 = Number(myRosterRecord?.indicator1) || 0;
+  const ind2 = Number(myRosterRecord?.indicator2) || 0;
+  const ind3 = Number(myRosterRecord?.indicator3) || 0;
+  const ind4 = Number(myRosterRecord?.indicator4) || 0;
+
+  // Determine personal completion & participation per Activity (1..4)
+  const act1Completed = Boolean(moduleProgress?.safety) || pdpaScore >= 12 || ind4 >= 3;
+  const act1Started = act1Completed || pdpaScore > 0 || ind4 >= 2 || hasBehaviorAct(1);
+
+  const act2Completed = Boolean(moduleProgress?.thinking) || logicScore >= 12 || ind1 >= 3;
+  const act2Started =
+    act2Completed || logicScore > 0 || ind1 >= 2 || hasBehaviorAct(2) || examHistory.length > 0;
+
+  const act3Completed = Boolean(moduleProgress?.codingLab) || codingScore >= 15 || ind2 >= 3;
+  const act3Started = act3Completed || codingScore > 0 || ind2 >= 2 || hasBehaviorAct(3);
+
+  const act4Completed =
+    Boolean(moduleProgress?.showcase) ||
+    showcaseScore >= 10 ||
+    ind3 >= 3 ||
+    myProjects.length > 0;
+  const act4Started =
+    act4Completed ||
+    showcaseScore > 0 ||
+    ind3 >= 2 ||
+    mySurveys.length > 0 ||
+    hasBehaviorAct(4);
+
+  const personalActState: Record<
+    ProjectActivityNo,
+    { started: boolean; completed: boolean; sourceSummary: string }
+  > = {
+    1: {
+      started: act1Started,
+      completed: act1Completed,
+      sourceSummary: act1Completed
+        ? 'ผ่านโมดูล 1 ความปลอดภัยดิจิทัล & PDPA แล้ว'
+        : act1Started
+        ? 'กำลังเรียนโมดูล 1 / ประเมินพฤติกรรมกิจกรรมที่ 1'
+        : 'ยังไม่เริ่มเรียนโมดูล 1',
+    },
+    2: {
+      started: act2Started,
+      completed: act2Completed,
+      sourceSummary: act2Completed
+        ? 'ผ่านโมดูล 2 การคิดเชิงคำนวณ & ผังงานแล้ว'
+        : act2Started
+        ? `กำลังเรียนโมดูล 2 / ทำข้อสอบแล้ว ${examHistory.length} ครั้ง`
+        : 'ยังไม่เริ่มเรียนโมดูล 2',
+    },
+    3: {
+      started: act3Started,
+      completed: act3Completed,
+      sourceSummary: act3Completed
+        ? 'ผ่านโมดูล 3 ห้องปฏิบัติการโค้ดดิ้งแล้ว'
+        : act3Started
+        ? 'กำลังฝึกปฏิบัติ Scratch / Micro:bit / Debug Lab'
+        : 'ยังไม่เริ่มเรียนโมดูล 3',
+    },
+    4: {
+      started: act4Started,
+      completed: act4Completed,
+      sourceSummary: act4Completed
+        ? `ผ่านโมดูล 4 Showcase แล้ว (ผลงาน ${myProjects.length} ชิ้น)`
+        : act4Started
+        ? `กำลังดำเนินการกิจกรรมที่ 4 (ประเมินความพึงพอใจ ${mySurveys.length > 0 ? 'แล้ว' : 'ยังไม่ส่ง'})`
+        : 'ยังไม่เริ่มส่งโครงงานในโมดูล 4',
+    },
+  };
+
+  const indicesByAct: Record<ProjectActivityNo, number[]> = { 1: [], 2: [], 3: [], 4: [] };
+  sessions.forEach((s, idx) => {
+    if (indicesByAct[s.activityNo]) {
+      indicesByAct[s.activityNo].push(idx);
+    }
+  });
+
+  const nextSessions = sessions.map((s) => ({ ...s }));
+  const byActivity = {} as Record<ProjectActivityNo, AutoPracticeActivityBreakdown>;
+
+  ([1, 2, 3, 4] as ProjectActivityNo[]).forEach((actNo) => {
+    const idxs = indicesByAct[actNo];
+    const info = personalActState[actNo];
+    const completedSessionsCount = info.completed ? idxs.length : 0;
+
+    idxs.forEach((sessionIdx, pos) => {
+      let status: PracticeSessionRecord['status'] = 'planned';
+      let participantCount = 0;
+
+      if (info.completed) {
+        status = 'completed';
+        participantCount = 1;
+      } else if (info.started && pos === 0) {
+        status = 'in_progress';
+        participantCount = 1;
+      }
+
+      nextSessions[sessionIdx] = {
+        ...nextSessions[sessionIdx],
+        targetParticipants: 1,
+        participantCount,
+        status,
+      };
+    });
+
+    byActivity[actNo] = {
+      activeStudents: info.started ? 1 : 0,
+      completedStudents: info.completed ? 1 : 0,
+      targetStudents: 1,
+      attendancePercent: info.completed ? 100 : info.started ? 50 : 0,
+      completedSessionsCount,
+      totalSessionsCount: idxs.length,
+      sourceSummary: info.sourceSummary,
+    };
+  });
+
+  return {
+    sessions: nextSessions,
+    totalRealStudents: 1,
+    byActivity,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // 2. Technology Usage Behavior & Classroom Discussion Evaluation (KPI #3)
 // ---------------------------------------------------------------------------
 export type BehaviorEvaluatorRole = 'teacher' | 'student';
+
+export type BehaviorCriterionKey =
+  | 'safeUsage'
+  | 'ethicsCopyright'
+  | 'mediaLiteracy'
+  | 'digitalEmpathy'
+  | 'discussionParticipation'
+  | 'discussionReasoning';
+
+export interface BehaviorCriterionItem {
+  key: BehaviorCriterionKey;
+  category: 'behavior' | 'discussion';
+  teacherLabel: string;
+  studentLabel: string;
+}
+
+export const BEHAVIOR_CRITERIA_BY_ACTIVITY: Record<ProjectActivityNo, BehaviorCriterionItem[]> = {
+  1: [
+    {
+      key: 'safeUsage',
+      category: 'behavior',
+      teacherLabel: 'พฤติกรรม 1: ตั้งรหัสผ่านแข็งแกร่งและปกป้องข้อมูลส่วนบุคคล (PDPA)',
+      studentLabel: 'พฤติกรรม 1: ฉันตั้งรหัสผ่านปลอดภัยและไม่เปิดเผยข้อมูลส่วนตัว (PDPA)',
+    },
+    {
+      key: 'ethicsCopyright',
+      category: 'behavior',
+      teacherLabel: 'พฤติกรรม 2: เคารพลิขสิทธิ์และอ้างอิงแหล่งที่มาของสื่อดิจิทัล',
+      studentLabel: 'พฤติกรรม 2: ฉันเคารพลิขสิทธิ์และระบุแหล่งที่มาของรูปภาพ/ข้อมูลที่ใช้',
+    },
+    {
+      key: 'mediaLiteracy',
+      category: 'behavior',
+      teacherLabel: 'พฤติกรรม 3: รู้เท่าทันสื่อ ตรวจสอบข่าวปลอมและลิงก์ฟิชชิ่ง',
+      studentLabel: 'พฤติกรรม 3: ฉันตรวจสอบข่าวปลอมและลิงก์ต้องสงสัยก่อนเชื่อหรือแชร์',
+    },
+    {
+      key: 'digitalEmpathy',
+      category: 'behavior',
+      teacherLabel: 'พฤติกรรม 4: มีมารยาทดิจิทัลและไม่กลั่นแกล้งผู้อื่นทางออนไลน์',
+      studentLabel: 'พฤติกรรม 4: ฉันสื่อสารอย่างสุภาพ มีมารยาทดิจิทัล ไม่กลั่นแกล้งเพื่อนออนไลน์',
+    },
+    {
+      key: 'discussionParticipation',
+      category: 'discussion',
+      teacherLabel: 'อภิปราย 1: มีส่วนร่วมและรับฟังความคิดเห็นในกรณีศึกษาภัยไซเบอร์',
+      studentLabel: 'อภิปราย 1: ฉันร่วมแสดงความคิดเห็นและรับฟังเพื่อนเรื่องความปลอดภัยไซเบอร์',
+    },
+    {
+      key: 'discussionReasoning',
+      category: 'discussion',
+      teacherLabel: 'อภิปราย 2: ให้เหตุผลและเสนอแนวทางป้องกันภัยไซเบอร์ได้ชัดเจน',
+      studentLabel: 'อภิปราย 2: ฉันอธิบายเหตุผลและยกตัวอย่างวิธีป้องกันภัยไซเบอร์ได้ชัดเจน',
+    },
+  ],
+  2: [
+    {
+      key: 'safeUsage',
+      category: 'behavior',
+      teacherLabel: 'พฤติกรรม 1: แยกย่อยปัญหาใหญ่เป็นขั้นตอนย่อยอย่างเป็นระบบ (Decomposition)',
+      studentLabel: 'พฤติกรรม 1: ฉันแยกย่อยโจทย์ปัญหาออกเป็นขั้นตอนย่อยได้เป็นระบบ',
+    },
+    {
+      key: 'ethicsCopyright',
+      category: 'behavior',
+      teacherLabel: 'พฤติกรรม 2: สังเกตรูปแบบและคัดกรองสาระสำคัญ (Pattern & Abstraction)',
+      studentLabel: 'พฤติกรรม 2: ฉันหารูปแบบที่ซ้ำกันและสรุปเฉพาะข้อมูลสำคัญของโจทย์ได้',
+    },
+    {
+      key: 'mediaLiteracy',
+      category: 'behavior',
+      teacherLabel: 'พฤติกรรม 3: ออกแบบอัลกอริทึมและเขียนผังงาน Flowchart ได้ถูกต้อง',
+      studentLabel: 'พฤติกรรม 3: ฉันเขียนขั้นตอนและสัญลักษณ์ผังงาน (ลำดับ/ทางเลือก/ทำซ้ำ) ได้ถูกต้อง',
+    },
+    {
+      key: 'digitalEmpathy',
+      category: 'behavior',
+      teacherLabel: 'พฤติกรรม 4: ใช้สื่อ Unplugged / Flowchart Studio อย่างรับผิดชอบและแบ่งปันเพื่อน',
+      studentLabel: 'พฤติกรรม 4: ฉันใช้อุปกรณ์และสื่อ Unplugged/Flowchart อย่างตั้งใจและช่วยเหลือเพื่อน',
+    },
+    {
+      key: 'discussionParticipation',
+      category: 'discussion',
+      teacherLabel: 'อภิปราย 1: ร่วมแลกเปลี่ยนแนวคิดการแก้โจทย์ Unplugged / Bebras กับกลุ่ม',
+      studentLabel: 'อภิปราย 1: ฉันร่วมคิดและรับฟังวิธีแก้โจทย์ Unplugged/Bebras จากเพื่อนในกลุ่ม',
+    },
+    {
+      key: 'discussionReasoning',
+      category: 'discussion',
+      teacherLabel: 'อภิปราย 2: อธิบายเหตุผลเชิงตรรกะและลำดับขั้นตอนของผังงานได้ชัดเจน',
+      studentLabel: 'อภิปราย 2: ฉันอธิบายเหตุผลเชิงตรรกะของผังงานและขั้นตอนแก้ปัญหาได้ชัดเจน',
+    },
+  ],
+  3: [
+    {
+      key: 'safeUsage',
+      category: 'behavior',
+      teacherLabel: 'พฤติกรรม 1: เขียนบล็อกคำสั่งลำดับ ลูป (Loop) และเงื่อนไข (If-Else) ถูกต้อง',
+      studentLabel: 'พฤติกรรม 1: ฉันต่อบล็อกคำสั่ง ลูป และเงื่อนไข If-Else ใน Scratch/Micro:bit ได้ถูกต้อง',
+    },
+    {
+      key: 'ethicsCopyright',
+      category: 'behavior',
+      teacherLabel: 'พฤติกรรม 2: ตรวจสอบและแก้ไขข้อผิดพลาดของโปรแกรม (Debug) อย่างเป็นระบบ',
+      studentLabel: 'พฤติกรรม 2: ฉันค้นหาจุดผิดพลาดของโค้ด (Debug) และทดลองแก้ไขด้วยตนเองได้',
+    },
+    {
+      key: 'mediaLiteracy',
+      category: 'behavior',
+      teacherLabel: 'พฤติกรรม 3: ประยุกต์ใช้ตัวแปรหรือเซ็นเซอร์ Micro:bit สร้างชิ้นงานแก้ปัญหา',
+      studentLabel: 'พฤติกรรม 3: ฉันใช้ตัวแปรหรือเซ็นเซอร์ Micro:bit สร้างชิ้นงานให้ทำงานได้จริง',
+    },
+    {
+      key: 'digitalEmpathy',
+      category: 'behavior',
+      teacherLabel: 'พฤติกรรม 4: ดูแลอุปกรณ์คอมพิวเตอร์/บอร์ด Micro:bit และเคารพผลงานโค้ดเพื่อน',
+      studentLabel: 'พฤติกรรม 4: ฉันใช้อุปกรณ์คอมพิวเตอร์/Micro:bit อย่างระมัดระวังและไม่คัดลอกโค้ดเพื่อน',
+    },
+    {
+      key: 'discussionParticipation',
+      category: 'discussion',
+      teacherLabel: 'อภิปราย 1: แลกเปลี่ยนวิธีเขียนโค้ดและร่วมกันหาจุดผิดพลาดในชั้นเรียน',
+      studentLabel: 'อภิปราย 1: ฉันร่วมแลกเปลี่ยนเทคนิคการเขียนโค้ดและช่วยเพื่อนหาบั๊กในห้องเรียน',
+    },
+    {
+      key: 'discussionReasoning',
+      category: 'discussion',
+      teacherLabel: 'อภิปราย 2: อธิบายการทำงานของโค้ด สาเหตุของบั๊ก และวิธีแก้ไขได้ชัดเจน',
+      studentLabel: 'อภิปราย 2: ฉันอธิบายการทำงานของโค้ดและสาเหตุที่แก้บั๊กสำเร็จได้อย่างชัดเจน',
+    },
+  ],
+  4: [
+    {
+      key: 'safeUsage',
+      category: 'behavior',
+      teacherLabel: 'พฤติกรรม 1: พัฒนาโครงงานดิจิทัลที่ใช้งานได้จริง ปลอดภัย และไม่เปิดเผยข้อมูลส่วนตัว',
+      studentLabel: 'พฤติกรรม 1: ฉันสร้างโครงงานที่ใช้งานได้จริง ปลอดภัย และไม่ใส่ข้อมูลส่วนตัว (PDPA)',
+    },
+    {
+      key: 'ethicsCopyright',
+      category: 'behavior',
+      teacherLabel: 'พฤติกรรม 2: อ้างอิงแหล่งที่มาของสื่อ ภาพ เสียง หรือโค้ดต้นแบบอย่างถูกต้อง',
+      studentLabel: 'พฤติกรรม 2: ฉันให้เครดิตและอ้างอิงแหล่งที่มาของภาพ เสียง หรือโค้ดในโครงงานครบถ้วน',
+    },
+    {
+      key: 'mediaLiteracy',
+      category: 'behavior',
+      teacherLabel: 'พฤติกรรม 3: นำเสนอแนวคิด ขั้นตอนการสร้าง และประโยชน์ของโครงงานอย่างสร้างสรรค์',
+      studentLabel: 'พฤติกรรม 3: ฉันนำเสนอโครงงานและอธิบายประโยชน์ของชิ้นงานได้อย่างสร้างสรรค์',
+    },
+    {
+      key: 'digitalEmpathy',
+      category: 'behavior',
+      teacherLabel: 'พฤติกรรม 4: ให้ข้อเสนอแนะเพื่อนตามหลัก 2 Stars 1 Wish อย่างสุภาพและสร้างสรรค์',
+      studentLabel: 'พฤติกรรม 4: ฉันชื่นชมและแนะนำผลงานเพื่อน (2 Stars 1 Wish) อย่างสุภาพและจริงใจ',
+    },
+    {
+      key: 'discussionParticipation',
+      category: 'discussion',
+      teacherLabel: 'อภิปราย 1: มีส่วนร่วมชมผลงาน ซักถาม และเปิดใจรับฟังคำแนะนำเพื่อพัฒนาชิ้นงาน',
+      studentLabel: 'อภิปราย 1: ฉันตั้งใจชมผลงานเพื่อน ซักถาม และรับฟังคำแนะนำมาปรับปรุงโครงงาน',
+    },
+    {
+      key: 'discussionReasoning',
+      category: 'discussion',
+      teacherLabel: 'อภิปราย 2: ตอบคำถามคณะกรรมการ/เพื่อน และสะท้อนสิ่งที่ได้เรียนรู้ได้ชัดเจน',
+      studentLabel: 'อภิปราย 2: ฉันตอบคำถามเกี่ยวกับโครงงานและเล่าสิ่งที่ได้เรียนรู้ได้อย่างชัดเจน',
+    },
+  ],
+};
+
+export function getBehaviorCriteriaForActivity(
+  activityNo: ProjectActivityNo
+): BehaviorCriterionItem[] {
+  return BEHAVIOR_CRITERIA_BY_ACTIVITY[activityNo] || BEHAVIOR_CRITERIA_BY_ACTIVITY[1];
+}
 
 export interface BehaviorDiscussionRecord {
   id: string;

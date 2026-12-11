@@ -6,12 +6,15 @@ import {
   INITIAL_PRACTICE_SESSIONS_2570,
   INITIAL_SATISFACTION_SURVEYS_2570,
   autoComputePracticeSessionsFromData,
+  autoComputeStudentPracticeSessions,
   computeBehaviorSummary,
   computePracticeHoursSummary,
   computeProject2570Summary,
   computeSatisfactionSummary,
   evaluateBehaviorRecord,
+  getBehaviorCriteriaForActivity,
   getDefaultProject2570State,
+  matchesStudentIdentity,
   rankContestProjects,
 } from '../coderKidsProject2570Store.ts';
 import type { ShowcaseProject } from '../../types/index.ts';
@@ -302,5 +305,139 @@ describe('Coder Kids Project 2570 Store & Analytics Engine', () => {
     expect(summary.teacherCount).toBe(1);
     expect(summary.studentSelfCount).toBe(1);
     expect(summary.teacherAvgPercent).toBeGreaterThan(summary.studentSelfAvgPercent);
+  });
+
+  it('matches student identity across UID and normalized Thai prefixes without leaking other students', () => {
+    const student = { uid: 'uid_alice', name: 'นารี ใจดี' };
+
+    expect(
+      matchesStudentIdentity({ ownerId: 'uid_alice', studentName: 'ชื่ออื่น' }, student)
+    ).toBe(true);
+    expect(
+      matchesStudentIdentity({ studentName: 'ด.ญ. นารี ใจดี' }, student)
+    ).toBe(true);
+    expect(
+      matchesStudentIdentity({ studentName: 'เด็กหญิงนารี   ใจดี' }, student)
+    ).toBe(true);
+    expect(
+      matchesStudentIdentity({ ownerId: 'uid_bob', studentName: 'ด.ช. สมชาย รักเรียน' }, student)
+    ).toBe(false);
+  });
+
+  it('auto-computes personal 40-hour schedule strictly for one student and ignores other students', () => {
+    const defaultSessions = getDefaultProject2570State().sessions;
+    const otherStudent: PorPor5StudentRecord = {
+      id: 'uid_other',
+      studentId: 'ST-99',
+      name: 'ด.ช. สมชาย เรียนจบหมดแล้ว',
+      nickname: 'ชาย',
+      gradeLevelTag: 'ป.6',
+      room: '6/1',
+      fullGradeText: 'ป.6/1',
+      school: 'โรงเรียนอนุบาลนราธิวาส',
+      avatarEmoji: '🤖',
+      email: '',
+      points: 900,
+      indicator1: 4,
+      indicator2: 4,
+      indicator3: 4,
+      indicator4: 4,
+      pdpaScore: 25,
+      logicScore: 25,
+      codingScore: 30,
+      showcaseScore: 20,
+      totalScore: 100,
+      rubricAvg: 4,
+      gradeLevel: 'ดีเยี่ยม (4)',
+      status: 'ผ่านเกณฑ์',
+      attendancePercent: 100,
+      notes: '',
+      isRealStudent: true,
+      isCurrentActiveUser: false,
+      sourceLabel: 'Cloud',
+      lastUpdated: '2027-01-10',
+    };
+
+    const meStudent: PorPor5StudentRecord = {
+      ...otherStudent,
+      id: 'uid_me',
+      studentId: 'ST-01',
+      name: 'นารี ใจดี',
+      nickname: 'นารี',
+      indicator1: 1,
+      indicator2: 1,
+      indicator3: 1,
+      indicator4: 4,
+      pdpaScore: 22,
+      logicScore: 0,
+      codingScore: 0,
+      showcaseScore: 0,
+      totalScore: 22,
+      isCurrentActiveUser: true,
+    };
+
+    const result = autoComputeStudentPracticeSessions({
+      sessions: defaultSessions,
+      studentUid: 'uid_me',
+      studentName: 'นารี ใจดี',
+      roster: [otherStudent, meStudent],
+      moduleProgress: {
+        safety: true,
+        thinking: false,
+        codingLab: false,
+        showcase: false,
+      },
+      projects: [
+        {
+          id: 'proj_other',
+          title: 'โครงงานของเพื่อน',
+          studentName: 'ด.ช. สมชาย เรียนจบหมดแล้ว',
+          grade: 'ป.6/1',
+          tool: 'Scratch',
+          description: '',
+          thumbnailUrl: '',
+          codeHighlights: '',
+          reflectionNote: '',
+          likes: 5,
+          stage: 'final',
+          tags: [],
+        },
+      ],
+      behaviorRecords: [],
+      surveys: [],
+      examHistory: [],
+    });
+
+    expect(result.totalRealStudents).toBe(1);
+    expect(result.sessions.every((s) => s.targetParticipants === 1)).toBe(true);
+    // Activity 1 passed (8h), Activities 2–4 untouched despite otherStudent having 100%
+    expect(result.byActivity[1].completedStudents).toBe(1);
+    expect(result.byActivity[2].activeStudents).toBe(0);
+    expect(result.byActivity[3].activeStudents).toBe(0);
+    expect(result.byActivity[4].activeStudents).toBe(0);
+
+    const summary = computePracticeHoursSummary(result.sessions);
+    expect(summary.totalCompletedHours).toBe(8);
+  });
+
+  it('provides distinct activity-aligned behavior & discussion criteria for all 4 activities', () => {
+    const act1 = getBehaviorCriteriaForActivity(1);
+    const act2 = getBehaviorCriteriaForActivity(2);
+    const act3 = getBehaviorCriteriaForActivity(3);
+    const act4 = getBehaviorCriteriaForActivity(4);
+
+    for (const criteria of [act1, act2, act3, act4]) {
+      expect(criteria).toHaveLength(6);
+      expect(criteria.every((c) => c.studentLabel.trim().length > 0 && c.teacherLabel.trim().length > 0)).toBe(true);
+    }
+
+    // Criteria labels must adapt meaningfully across all 4 activities
+    const firstStudentLabels = new Set([
+      act1[0].studentLabel,
+      act2[0].studentLabel,
+      act3[0].studentLabel,
+      act4[0].studentLabel,
+    ]);
+    expect(firstStudentLabels.size).toBe(4);
   });
 });

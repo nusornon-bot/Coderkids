@@ -39,12 +39,15 @@ import {
   CODER_KIDS_PROJECT_2570_META,
   SATISFACTION_ITEMS,
   autoComputePracticeSessionsFromData,
+  autoComputeStudentPracticeSessions,
   computeBehaviorSummary,
   computePracticeHoursSummary,
   computeProject2570Summary,
   computeSatisfactionSummary,
   evaluateBehaviorRecord,
+  getBehaviorCriteriaForActivity,
   loadProject2570LocalState,
+  matchesStudentIdentity,
   rankContestProjects,
   saveProject2570LocalState,
   type BehaviorDiscussionRecord,
@@ -214,7 +217,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
 
   useEffect(() => {
     if (isOpen) {
-      setActiveTab(initialTab);
+      setActiveTab(!isAdmin && initialTab === 'reports' ? 'schedule' : initialTab);
       setSurveyForm((prev) => ({
         ...prev,
         respondentName: prev.respondentName || currentProfile.name || '',
@@ -229,6 +232,13 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
       }
     }
   }, [isOpen, initialTab, isAdmin, currentProfile.name, currentProfile.grade]);
+
+  // Never allow Student Mode to remain on the Teacher-only A4 Reports tab
+  useEffect(() => {
+    if (!isAdmin && activeTab === 'reports') {
+      setActiveTab('schedule');
+    }
+  }, [isAdmin, activeTab]);
 
   // Persist local state whenever updated
   useEffect(() => {
@@ -413,29 +423,72 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     };
   }, [isOpen, currentProfile, profiles, currentPoints, moduleProgress]);
 
-  const isAutoSyncHours = state.autoSyncHours !== false;
+  // Students always see their own personal auto-calculated 40-hour progress;
+  // teachers can toggle between class-wide auto-calc and manual editing.
+  const isAutoSyncHours = !isAdmin ? true : state.autoSyncHours !== false;
 
-  const autoCalcResult = useMemo(
-    () =>
-      autoComputePracticeSessionsFromData({
+  const autoCalcResult = useMemo(() => {
+    if (!isAdmin) {
+      return autoComputeStudentPracticeSessions({
         sessions: state.sessions,
+        studentUid: currentLearnerUid,
+        studentName: currentProfile.name || '',
         roster,
+        moduleProgress,
         projects,
         behaviorRecords: state.behaviorRecords,
         surveys: state.surveys,
         examHistory,
-      }),
-    [state.sessions, roster, projects, state.behaviorRecords, state.surveys, examHistory]
-  );
+      });
+    }
+    return autoComputePracticeSessionsFromData({
+      sessions: state.sessions,
+      roster,
+      projects,
+      behaviorRecords: state.behaviorRecords,
+      surveys: state.surveys,
+      examHistory,
+    });
+  }, [
+    isAdmin,
+    state.sessions,
+    currentLearnerUid,
+    currentProfile.name,
+    roster,
+    moduleProgress,
+    projects,
+    state.behaviorRecords,
+    state.surveys,
+    examHistory,
+  ]);
 
   const effectiveSessions = useMemo(
-    () => (isAutoSyncHours ? autoCalcResult.sessions : state.sessions),
-    [isAutoSyncHours, autoCalcResult.sessions, state.sessions]
+    () => (!isAdmin || isAutoSyncHours ? autoCalcResult.sessions : state.sessions),
+    [isAdmin, isAutoSyncHours, autoCalcResult.sessions, state.sessions]
   );
 
   const hoursSummary = useMemo(
     () => computePracticeHoursSummary(effectiveSessions),
     [effectiveSessions]
+  );
+
+  const studentCompletedActivitiesCount = useMemo(() => {
+    return ([1, 2, 3, 4] as ProjectActivityNo[]).filter(
+      (actNo) => autoCalcResult.byActivity[actNo].completedStudents >= 1
+    ).length;
+  }, [autoCalcResult]);
+
+  const activeBehaviorCriteria = useMemo(
+    () => getBehaviorCriteriaForActivity(newBehavior.activityNo),
+    [newBehavior.activityNo]
+  );
+
+  const selectedBehaviorActMeta = useMemo(
+    () =>
+      CODER_KIDS_PROJECT_2570_META.activities.find(
+        (a) => a.activityNo === newBehavior.activityNo
+      ) || CODER_KIDS_PROJECT_2570_META.activities[0],
+    [newBehavior.activityNo]
   );
 
   const filteredSessions = useMemo(() => {
@@ -468,15 +521,15 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
   const isSessionFilterActive = activityFilter !== 'all' || sessionSearchQuery.trim().length > 0;
 
   // Scope visible behavior records: teachers see all (teacher + student self-evals);
-  // students see their own self-evaluations + teacher evaluations of themselves.
+  // students strictly see ONLY their own self-evaluations + teacher evaluations of themselves.
   const visibleBehaviorRecords = useMemo(() => {
     if (isAdmin) return state.behaviorRecords;
-    const myNameNorm = (currentProfile.name || '').trim().toLowerCase();
-    return state.behaviorRecords.filter((rec) => {
-      if (rec.ownerId && rec.ownerId === currentLearnerUid) return true;
-      if (myNameNorm && rec.studentName.trim().toLowerCase() === myNameNorm) return true;
-      return false;
-    });
+    return state.behaviorRecords.filter((rec) =>
+      matchesStudentIdentity(rec, {
+        uid: currentLearnerUid,
+        name: currentProfile.name,
+      })
+    );
   }, [isAdmin, state.behaviorRecords, currentProfile.name, currentLearnerUid]);
 
   const visibleBehaviorRoleCounts = useMemo(() => {
@@ -783,7 +836,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     const isTeacherEval = isAdmin;
     const studentNameClean = isTeacherEval
       ? newBehavior.studentName.trim()
-      : newBehavior.studentName.trim() || currentProfile.name || 'นักเรียนผู้ร่วมโครงการ';
+      : (currentProfile.name || '').trim() || newBehavior.studentName.trim() || 'นักเรียนผู้ร่วมโครงการ';
     if (!studentNameClean) return;
 
     const todayText = new Date().toLocaleDateString('th-TH', {
@@ -1063,7 +1116,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     { id: 'behavior', label: '2. พฤติกรรม & อภิปราย', icon: ShieldCheck },
     { id: 'satisfaction', label: '3. ประเมินความพึงพอใจ', icon: HeartHandshake },
     { id: 'contest', label: '4. ประกวดโครงงาน', icon: Trophy },
-    { id: 'reports', label: '5. รายงานผล A4', icon: FileText },
+    ...(isAdmin ? [{ id: 'reports' as const, label: '5. รายงานผล A4', icon: FileText }] : []),
   ];
 
   return (
@@ -1152,7 +1205,9 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
                   <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    ชั่วโมงฝึกปฏิบัติที่ดำเนินการแล้ว
+                    {isAdmin
+                      ? 'ชั่วโมงฝึกปฏิบัติที่ดำเนินการแล้ว'
+                      : 'ชั่วโมงฝึกปฏิบัติของฉันที่ผ่านแล้ว'}
                   </div>
                   <div className="mt-1 flex items-baseline gap-2">
                     <span className="text-2xl font-extrabold text-indigo-700 dark:text-indigo-300 tabular-nums">
@@ -1182,33 +1237,51 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                     {hoursSummary.totalPlannedHours} ชม.
                   </div>
                   <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                    ทั้งหมด {hoursSummary.totalSessions} ครั้ง · เสร็จสิ้น {hoursSummary.completedSessions} ครั้ง
+                    {isAdmin
+                      ? `ทั้งหมด ${hoursSummary.totalSessions} ครั้ง · เสร็จสิ้น ${hoursSummary.completedSessions} ครั้ง`
+                      : `ทั้งหมด ${hoursSummary.totalSessions} รอบ · ผ่านแล้ว ${hoursSummary.completedSessions} รอบ`}
                   </div>
                 </div>
 
                 <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
                   <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    อัตราการเข้าร่วมกิจกรรมเฉลี่ย
+                    {isAdmin ? 'อัตราการเข้าร่วมกิจกรรมเฉลี่ย' : 'ความก้าวหน้าการเข้าร่วมของฉัน'}
                   </div>
                   <div className="mt-1 text-2xl font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums">
                     {hoursSummary.avgAttendancePercent}%
                   </div>
                   <div className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                    กลุ่มเป้าหมาย ป.4 – ป.6 · เกณฑ์ผ่าน 85%
+                    {isAdmin
+                      ? 'กลุ่มเป้าหมาย ป.4 – ป.6 · เกณฑ์ผ่าน 85%'
+                      : `เฉพาะข้อมูลของ ${currentProfile.name || 'นักเรียน'} · เกณฑ์ผ่าน 85%`}
                   </div>
                 </div>
 
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
-                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    งบประมาณโครงการ (ปี 2570)
+                {isAdmin ? (
+                  <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
+                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      งบประมาณโครงการ (ปี 2570)
+                    </div>
+                    <div className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+                      {CODER_KIDS_PROJECT_2570_META.totalBudgetBaht.toLocaleString('th-TH')} บาท
+                    </div>
+                    <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      เบิกจ่ายจริง {totalBudgetSpent.toLocaleString('th-TH')} บาท (ขอถัวจ่ายทุกรายการ)
+                    </div>
                   </div>
-                  <div className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
-                    {CODER_KIDS_PROJECT_2570_META.totalBudgetBaht.toLocaleString('th-TH')} บาท
+                ) : (
+                  <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
+                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      กิจกรรมหลักที่ฉันผ่านแล้ว
+                    </div>
+                    <div className="mt-1 text-2xl font-extrabold text-indigo-700 dark:text-indigo-300 tabular-nums">
+                      {studentCompletedActivitiesCount} / 4 กิจกรรม
+                    </div>
+                    <div className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                      คำนวณอัตโนมัติจากผลการเรียนและผลงานของฉัน
+                    </div>
                   </div>
-                  <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                    เบิกจ่ายจริง {totalBudgetSpent.toLocaleString('th-TH')} บาท (ขอถัวจ่ายทุกรายการ)
-                  </div>
-                </div>
+                )}
               </div>
 
               {/* Auto-Calculation Controls & Transparent Formula Explanation */}
@@ -1221,7 +1294,9 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
-                          {isAutoSyncHours
+                          {!isAdmin
+                            ? `ตารางปฏิบัติ 40 ชม. ของฉัน (${currentProfile.name || 'นักเรียน'}) — คำนวณอัตโนมัติ`
+                            : isAutoSyncHours
                             ? `โหมดคำนวณอัตโนมัติจากข้อมูลผู้เรียนจริง (${roster.length} คน)`
                             : 'โหมดกำหนดชั่วโมงและผู้เข้าร่วมเองโดยคุณครู'}
                         </span>
@@ -1232,11 +1307,23 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                               : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
                           }`}
                         >
-                          {isAutoSyncHours ? 'ซิงก์อัตโนมัติเปิดอยู่' : 'กำหนดเอง'}
+                          {!isAdmin
+                            ? 'แสดงเฉพาะข้อมูลของฉัน'
+                            : isAutoSyncHours
+                            ? 'ซิงก์อัตโนมัติเปิดอยู่'
+                            : 'กำหนดเอง'}
                         </span>
                       </div>
                       <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                        ชั่วโมงที่ดำเนินการแล้วนับจากรอบที่มีสถานะ <strong>“เสร็จสิ้น”</strong> · อัตราเข้าร่วมเฉลี่ยคำนวณจาก <strong>(ผู้เข้าร่วมจริง ÷ นักเรียนเป้าหมาย)</strong> เชื่อมโยงข้อมูล ปพ.5 ทั้ง 4 โมดูล, โครงงาน และแบบประเมินอัตโนมัติ
+                        {isAdmin ? (
+                          <>
+                            ชั่วโมงที่ดำเนินการแล้วนับจากรอบที่มีสถานะ <strong>“เสร็จสิ้น”</strong> · อัตราเข้าร่วมเฉลี่ยคำนวณจาก <strong>(ผู้เข้าร่วมจริง ÷ นักเรียนเป้าหมาย)</strong> เชื่อมโยงข้อมูล ปพ.5 ทั้ง 4 โมดูล, โครงงาน และแบบประเมินอัตโนมัติ
+                          </>
+                        ) : (
+                          <>
+                            ระบบคำนวณชั่วโมงและสถานะของ <strong>{currentProfile.name || 'นักเรียน'}</strong> อัตโนมัติจากความก้าวหน้าทั้ง 4 โมดูล, ผลสอบ, โครงงานที่ส่ง และแบบประเมินของตนเองโดยเฉพาะ
+                          </>
+                        )}
                       </p>
                     </div>
                   </div>
@@ -1296,10 +1383,20 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                           className="p-2.5 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-indigo-100 dark:border-indigo-900/50 space-y-0.5"
                         >
                           <div className="font-bold text-indigo-700 dark:text-indigo-300">
-                            กิจกรรมที่ {act.activityNo}: {act.shortTitle} ({info.activeStudents}/{info.targetStudents} คน · {info.attendancePercent}%)
+                            {isAdmin
+                              ? `กิจกรรมที่ ${act.activityNo}: ${act.shortTitle} (${info.activeStudents}/${info.targetStudents} คน · ${info.attendancePercent}%)`
+                              : `กิจกรรมที่ ${act.activityNo}: ${act.shortTitle} (${
+                                  info.completedStudents >= 1
+                                    ? 'ผ่านแล้ว'
+                                    : info.activeStudents >= 1
+                                    ? 'กำลังเรียน'
+                                    : 'ยังไม่เริ่ม'
+                                } · ${info.completedSessionsCount}/${info.totalSessionsCount} รอบ)`}
                           </div>
                           <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                            แหล่งข้อมูล: {info.sourceSummary} · ผ่านเกณฑ์ {info.completedStudents} คน ({info.completedSessionsCount}/{info.totalSessionsCount} รอบเสร็จสิ้น)
+                            {isAdmin
+                              ? `แหล่งข้อมูล: ${info.sourceSummary} · ผ่านเกณฑ์ ${info.completedStudents} คน (${info.completedSessionsCount}/${info.totalSessionsCount} รอบเสร็จสิ้น)`
+                              : `ที่มาของฉัน: ${info.sourceSummary}`}
                           </div>
                         </div>
                       );
@@ -1314,6 +1411,12 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                   const stat = hoursSummary.byActivity[act.activityNo];
                   const autoAct = autoCalcResult.byActivity[act.activityNo];
                   const selected = activityFilter === act.activityNo;
+                  const studentStatusLabel =
+                    autoAct.completedStudents >= 1
+                      ? 'ผ่านแล้ว'
+                      : autoAct.activeStudents >= 1
+                      ? 'กำลังเรียน'
+                      : 'ยังไม่เริ่ม';
                   return (
                     <button
                       key={act.activityNo}
@@ -1339,15 +1442,38 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                       </div>
                       <div className="mt-2 flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 tabular-nums">
                         <span>
-                          ปฏิบัติจริง <strong>{stat.completedHours}</strong>/{stat.plannedHours} ชม.
+                          {isAdmin ? 'ปฏิบัติจริง' : 'ผ่านแล้ว'}{' '}
+                          <strong>{stat.completedHours}</strong>/{stat.plannedHours} ชม.
                         </span>
-                        <span>งบ {act.budgetBaht.toLocaleString('th-TH')} บ.</span>
+                        {isAdmin ? (
+                          <span>งบ {act.budgetBaht.toLocaleString('th-TH')} บ.</span>
+                        ) : (
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${
+                              autoAct.completedStudents >= 1
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                : autoAct.activeStudents >= 1
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                            }`}
+                          >
+                            {studentStatusLabel}
+                          </span>
+                        )}
                       </div>
                       <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                        {act.deliverableNumbers} · เข้าร่วม {stat.avgAttendancePercent}%
-                        {isAutoSyncHours && autoAct.targetStudents > 0
-                          ? ` (${autoAct.activeStudents}/${autoAct.targetStudents} คน)`
-                          : ''}
+                        {isAdmin ? (
+                          <>
+                            {act.deliverableNumbers} · เข้าร่วม {stat.avgAttendancePercent}%
+                            {isAutoSyncHours && autoAct.targetStudents > 0
+                              ? ` (${autoAct.activeStudents}/${autoAct.targetStudents} คน)`
+                              : ''}
+                          </>
+                        ) : (
+                          <>
+                            {act.deliverableNumbers} · {autoAct.completedSessionsCount}/{autoAct.totalSessionsCount} รอบที่ผ่าน
+                          </>
+                        )}
                       </div>
                     </button>
                   );
@@ -1598,16 +1724,18 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                       <th className="py-3 px-3 font-bold">รอบ / ช่วงเวลา</th>
                       <th className="py-3 px-3 font-bold">กิจกรรม & หัวข้อฝึกปฏิบัติ</th>
                       <th className="py-3 px-3 font-bold text-center">ชั่วโมง</th>
-                      <th className="py-3 px-3 font-bold text-center">ผู้เข้าร่วม (คน)</th>
+                      <th className="py-3 px-3 font-bold text-center">
+                        {isAdmin ? 'ผู้เข้าร่วม (คน)' : 'การเข้าร่วมของฉัน'}
+                      </th>
                       <th className="py-3 px-3 font-bold text-center">สถานะ</th>
-                      <th className="py-3 px-3 font-bold text-right">จัดการ</th>
+                      {isAdmin && <th className="py-3 px-3 font-bold text-right">จัดการ</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                     {filteredSessions.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={6}
+                          colSpan={isAdmin ? 6 : 5}
                           className="py-10 px-4 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400"
                         >
                           ไม่พบรอบฝึกปฏิบัติที่ตรงกับคำค้นหาหรือกิจกรรมที่เลือก
@@ -1622,6 +1750,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                               Math.round((session.participantCount / session.targetParticipants) * 100)
                             )
                           : 0;
+                      const studentParticipated = session.participantCount >= 1;
                       return (
                         <tr
                           key={session.id}
@@ -1674,35 +1803,43 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                             </div>
                           </td>
                           <td className="py-3 px-3 align-top text-center">
-                            <div className="inline-flex items-center gap-1">
-                              {isAdmin ? (
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={500}
-                                  value={session.participantCount}
-                                  onChange={(e) =>
-                                    handleUpdateSessionHoursOrAttendance(
-                                      session.id,
-                                      'participantCount',
-                                      Number(e.target.value)
-                                    )
-                                  }
-                                  aria-label={`ผู้เข้าร่วม ${session.weekLabel}`}
-                                  className="w-16 text-center p-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold text-slate-900 dark:text-white tabular-nums"
-                                />
-                              ) : (
-                                <span className="font-bold text-slate-900 dark:text-white tabular-nums">
-                                  {session.participantCount}
-                                </span>
-                              )}
-                              <span className="text-xs text-slate-500 tabular-nums">
-                                /{session.targetParticipants}
+                            {isAdmin ? (
+                              <>
+                                <div className="inline-flex items-center gap-1">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={500}
+                                    value={session.participantCount}
+                                    onChange={(e) =>
+                                      handleUpdateSessionHoursOrAttendance(
+                                        session.id,
+                                        'participantCount',
+                                        Number(e.target.value)
+                                      )
+                                    }
+                                    aria-label={`ผู้เข้าร่วม ${session.weekLabel}`}
+                                    className="w-16 text-center p-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold text-slate-900 dark:text-white tabular-nums"
+                                  />
+                                  <span className="text-xs text-slate-500 tabular-nums">
+                                    /{session.targetParticipants}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5">
+                                  {attPct}%
+                                </div>
+                              </>
+                            ) : (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold border ${
+                                  studentParticipated
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
+                                    : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
+                                }`}
+                              >
+                                {studentParticipated ? 'เข้าร่วมแล้ว' : 'ยังไม่เริ่ม'}
                               </span>
-                            </div>
-                            <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5">
-                              {attPct}%
-                            </div>
+                            )}
                           </td>
                           <td className="py-3 px-3 align-top text-center">
                             <button
@@ -1726,15 +1863,19 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                               )}
                               <span>
                                 {session.status === 'completed'
-                                  ? 'เสร็จสิ้น'
+                                  ? isAdmin
+                                    ? 'เสร็จสิ้น'
+                                    : 'ผ่านแล้ว'
                                   : session.status === 'in_progress'
-                                  ? 'กำลังดำเนินการ'
+                                  ? isAdmin
+                                    ? 'กำลังดำเนินการ'
+                                    : 'กำลังเรียน'
                                   : 'ตามแผน'}
                               </span>
                             </button>
                           </td>
-                          <td className="py-3 px-3 align-top text-right">
-                            {isAdmin ? (
+                          {isAdmin && (
+                            <td className="py-3 px-3 align-top text-right">
                               <button
                                 onClick={() => handleDeleteSession(session.id)}
                                 className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition-colors cursor-pointer"
@@ -1742,10 +1883,8 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
-                            ) : (
-                              <span className="text-[11px] text-slate-400">—</span>
-                            )}
-                          </td>
+                            </td>
+                          )}
                         </tr>
                       );
                     }))}
@@ -1791,7 +1930,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                     {filteredBehaviorSummary.behaviorAvg4.toFixed(2)}
                   </div>
                   <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    ปลอดภัย · ลิขสิทธิ์ · รู้ทันสื่อ · มารยาท
+                    ทักษะและพฤติกรรมตามกิจกรรมที่ 1–4
                   </div>
                 </div>
                 <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
@@ -1862,9 +2001,15 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                     <input
                       type="text"
                       required
+                      readOnly={!isAdmin && Boolean(currentProfile.name)}
                       list={isAdmin ? 'project2570-roster-names' : undefined}
-                      value={newBehavior.studentName}
+                      value={
+                        !isAdmin && currentProfile.name
+                          ? currentProfile.name
+                          : newBehavior.studentName
+                      }
                       onChange={(e) => {
+                        if (!isAdmin && currentProfile.name) return;
                         const val = e.target.value;
                         const matchedStudent = isAdmin
                           ? roster.find((stu) => stu.name === val)
@@ -1882,7 +2027,11 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                           ? 'พิมพ์หรือเลือกชื่อนักเรียนจาก ปพ.5...'
                           : 'ชื่อ-สกุลของนักเรียน...'
                       }
-                      className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                      className={`w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 ${
+                        !isAdmin && currentProfile.name
+                          ? 'bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 cursor-not-allowed'
+                          : 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white'
+                      }`}
                     />
                     {isAdmin && (
                       <datalist id="project2570-roster-names">
@@ -1929,24 +2078,25 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                   </div>
                 </div>
 
-                {/* 6 Criteria Selectors */}
+                {/* Activity-Aligned Criteria Header */}
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 text-xs">
+                  <div className="font-bold text-slate-800 dark:text-slate-100">
+                    รายการประเมินสำหรับกิจกรรมที่ {newBehavior.activityNo}: “{selectedBehaviorActMeta?.shortTitle}”
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    ปรับรายการอัตโนมัติตามกิจกรรมที่เลือก (พฤติกรรม 4 ข้อ · อภิปราย 2 ข้อ)
+                  </div>
+                </div>
+
+                {/* 6 Activity-Aligned Criteria Selectors */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-                  {(
-                    [
-                      { key: 'safeUsage', label: 'พฤติกรรม 1: ใช้รหัสผ่าน/PDPA ปลอดภัย' },
-                      { key: 'ethicsCopyright', label: 'พฤติกรรม 2: เคารพลิขสิทธิ์/อ้างอิงแหล่งที่มา' },
-                      { key: 'mediaLiteracy', label: 'พฤติกรรม 3: รู้ทันสื่อ/ตรวจสอบข่าวปลอม' },
-                      { key: 'digitalEmpathy', label: 'พฤติกรรม 4: มารยาทดิจิทัล/ไม่กลั่นแกล้งออนไลน์' },
-                      { key: 'discussionParticipation', label: 'อภิปราย 1: มีส่วนร่วมและรับฟังความคิดเห็น' },
-                      { key: 'discussionReasoning', label: 'อภิปราย 2: ให้เหตุผลและยกตัวอย่างชัดเจน' },
-                    ] as const
-                  ).map((item) => (
+                  {activeBehaviorCriteria.map((item) => (
                     <div
                       key={item.key}
-                      className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                      className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex flex-col justify-between"
                     >
-                      <div className="font-semibold text-slate-800 dark:text-slate-200 mb-2">
-                        {item.label}
+                      <div className="font-semibold text-slate-800 dark:text-slate-200 mb-2 leading-snug">
+                        {isAdmin ? item.teacherLabel : item.studentLabel}
                       </div>
                       <div className="grid grid-cols-4 gap-1.5">
                         {[1, 2, 3, 4].map((score) => (
@@ -1981,7 +2131,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                     placeholder={
                       isAdmin
                         ? 'บันทึกพฤติกรรมเด่นหรือข้อสังเกตของครูระหว่างการอภิปรายในชั้นเรียน...'
-                        : 'สะท้อนคิดของตนเอง: สิ่งที่ฉันทำได้ดีและสิ่งที่อยากพัฒนาเพิ่มเติม...'
+                        : `สะท้อนคิดกิจกรรมที่ ${newBehavior.activityNo}: สิ่งที่ฉันทำได้ดีและสิ่งที่อยากพัฒนาเพิ่มเติม...`
                     }
                     className="flex-1 p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm text-slate-900 dark:text-white"
                   />
@@ -2001,15 +2151,32 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
 
               {/* Behavior Search, Role Filter & Activity Filter Bar */}
               <div className="space-y-2.5">
+                {!isAdmin && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80 text-xs">
+                    <span className="font-bold text-slate-800 dark:text-slate-100">
+                      ผลการประเมินของฉัน ({currentProfile.name || 'นักเรียน'})
+                    </span>
+                    <span className="text-slate-500 dark:text-slate-400">
+                      แสดงเฉพาะรายการที่ฉันประเมินตนเองและรายการที่ครูประเมินให้ฉันเท่านั้น
+                    </span>
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     {(
                       [
                         { id: 'all', label: `ทั้งหมด (${visibleBehaviorRoleCounts.total})` },
-                        { id: 'teacher', label: `ครูประเมิน (${visibleBehaviorRoleCounts.teacher})` },
+                        {
+                          id: 'teacher',
+                          label: isAdmin
+                            ? `ครูประเมิน (${visibleBehaviorRoleCounts.teacher})`
+                            : `ครูประเมินให้ฉัน (${visibleBehaviorRoleCounts.teacher})`,
+                        },
                         {
                           id: 'student',
-                          label: `นักเรียนประเมินตนเอง (${visibleBehaviorRoleCounts.student})`,
+                          label: isAdmin
+                            ? `นักเรียนประเมินตนเอง (${visibleBehaviorRoleCounts.student})`
+                            : `ฉันประเมินตนเอง (${visibleBehaviorRoleCounts.student})`,
                         },
                       ] as const
                     ).map((roleTab) => (
@@ -2899,9 +3066,9 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
           )}
 
           {/* =================================================================
-              TAB 5: OFFICIAL A4 REPORTS (ACTIVITIES 1–4 + FULL PROJECT REPORT)
+              TAB 5: OFFICIAL A4 REPORTS (TEACHER ONLY — HIDDEN FROM STUDENTS)
           ================================================================== */}
-          {activeTab === 'reports' && (
+          {isAdmin && activeTab === 'reports' && (
             <div className="space-y-5">
               {/* Report Selector & Print Controls (hidden when printing) */}
               <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 print:hidden">
