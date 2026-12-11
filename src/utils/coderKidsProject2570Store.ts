@@ -403,15 +403,233 @@ export function computePracticeHoursSummary(
   };
 }
 
+export interface AutoPracticeActivityBreakdown {
+  activeStudents: number;
+  completedStudents: number;
+  targetStudents: number;
+  attendancePercent: number;
+  completedSessionsCount: number;
+  totalSessionsCount: number;
+  sourceSummary: string;
+}
+
+export interface AutoPracticeCalcResult {
+  sessions: PracticeSessionRecord[];
+  totalRealStudents: number;
+  byActivity: Record<ProjectActivityNo, AutoPracticeActivityBreakdown>;
+}
+
+/**
+ * Automatically computes real participant counts, target participants (from real PorPor5 roster),
+ * and completion statuses for all 40-hour practice sessions based on real synced student data:
+ * - Activity 1 (ICT ปลอดภัย): Module 1 / PDPA scores (pdpaScore, indicator4) & Activity 1 behavior evals
+ * - Activity 2 (คิดอย่างนักโค้ดดิ้ง): Module 2 / CT Logic scores (logicScore, indicator1) & exams/evals
+ * - Activity 3 (ชั่วโมงโปรแกรมเมอร์รุ่นจิ๋ว): Module 3 / Coding Lab scores (codingScore, indicator2) & evals
+ * - Activity 4 (สุดยอดนักสร้างสรรค์ดิจิทัล): Module 4 / Showcase scores (showcaseScore, indicator3), submitted projects & satisfaction surveys
+ */
+export function autoComputePracticeSessionsFromData(params: {
+  sessions: PracticeSessionRecord[];
+  roster: PorPor5StudentRecord[];
+  projects: ShowcaseProject[];
+  behaviorRecords: BehaviorDiscussionRecord[];
+  surveys: SatisfactionSurveyRecord[];
+  examHistory: LocalExamAttemptRecord[];
+}): AutoPracticeCalcResult {
+  const { sessions, roster, projects, behaviorRecords, surveys, examHistory } = params;
+  const totalRealStudents = roster.length;
+  const targetStudents = totalRealStudents > 0 ? totalRealStudents : 0;
+
+  const uniqueNameCount = (names: string[]) => {
+    const set = new Set(names.map((n) => n.trim().toLowerCase()).filter(Boolean));
+    return set.size;
+  };
+
+  const countBehaviorByAct = (actNo: ProjectActivityNo) =>
+    uniqueNameCount(behaviorRecords.filter((b) => b.activityNo === actNo).map((b) => b.studentName));
+
+  // Activity 1: PDPA / Digital Citizenship (Module 1 & Indicator 4)
+  const act1ActiveRoster = roster.filter(
+    (s) => (Number(s.pdpaScore) || 0) > 0 || (Number(s.indicator4) || 0) >= 2
+  ).length;
+  const act1CompletedRoster = roster.filter(
+    (s) => (Number(s.pdpaScore) || 0) >= 12 || (Number(s.indicator4) || 0) >= 3
+  ).length;
+  const act1BehaviorCount = countBehaviorByAct(1);
+  const act1Active = Math.max(act1ActiveRoster, act1BehaviorCount);
+  const act1Completed = Math.max(act1CompletedRoster, act1BehaviorCount);
+
+  // Activity 2: Computational Thinking & Flowchart (Module 2 & Indicator 1)
+  const act2ActiveRoster = roster.filter(
+    (s) => (Number(s.logicScore) || 0) > 0 || (Number(s.indicator1) || 0) >= 2
+  ).length;
+  const act2CompletedRoster = roster.filter(
+    (s) => (Number(s.logicScore) || 0) >= 12 || (Number(s.indicator1) || 0) >= 3
+  ).length;
+  const act2BehaviorCount = countBehaviorByAct(2);
+  const act2ExamBoost = examHistory.length > 0 ? 1 : 0;
+  const act2Active = Math.max(act2ActiveRoster, act2BehaviorCount, act2ExamBoost);
+  const act2Completed = Math.max(act2CompletedRoster, act2BehaviorCount);
+
+  // Activity 3: Coding Lab Scratch / Micro:bit (Module 3 & Indicator 2)
+  const act3ActiveRoster = roster.filter(
+    (s) => (Number(s.codingScore) || 0) > 0 || (Number(s.indicator2) || 0) >= 2
+  ).length;
+  const act3CompletedRoster = roster.filter(
+    (s) => (Number(s.codingScore) || 0) >= 15 || (Number(s.indicator2) || 0) >= 3
+  ).length;
+  const act3BehaviorCount = countBehaviorByAct(3);
+  const act3Active = Math.max(act3ActiveRoster, act3BehaviorCount);
+  const act3Completed = Math.max(act3CompletedRoster, act3BehaviorCount);
+
+  // Activity 4: Digital Creator Showcase / Contest / Satisfaction Survey (Module 4 & Indicator 3)
+  const act4ActiveRoster = roster.filter(
+    (s) => (Number(s.showcaseScore) || 0) > 0 || (Number(s.indicator3) || 0) >= 2
+  ).length;
+  const act4CompletedRoster = roster.filter(
+    (s) => (Number(s.showcaseScore) || 0) >= 10 || (Number(s.indicator3) || 0) >= 3
+  ).length;
+  const uniqueProjectAuthors = uniqueNameCount(projects.map((p) => p.studentName));
+  const uniqueSurveyRespondents = uniqueNameCount(surveys.map((s) => s.respondentName));
+  const act4BehaviorCount = countBehaviorByAct(4);
+  const act4Active = Math.max(
+    act4ActiveRoster,
+    uniqueProjectAuthors,
+    uniqueSurveyRespondents,
+    act4BehaviorCount
+  );
+  const act4Completed = Math.max(
+    act4CompletedRoster,
+    uniqueProjectAuthors,
+    act4BehaviorCount
+  );
+
+  const rawByAct: Record<
+    ProjectActivityNo,
+    { active: number; completed: number; sourceSummary: string }
+  > = {
+    1: {
+      active: act1Active,
+      completed: act1Completed,
+      sourceSummary: `โมดูล 1 PDPA/ตัวชี้วัด 4 (${act1ActiveRoster} คน) · ประเมินพฤติกรรม (${act1BehaviorCount} คน)`,
+    },
+    2: {
+      active: act2Active,
+      completed: act2Completed,
+      sourceSummary: `โมดูล 2 การคิดเชิงคำนวณ/ตัวชี้วัด 1 (${act2ActiveRoster} คน) · ประวัติสอบ (${examHistory.length} ครั้ง)`,
+    },
+    3: {
+      active: act3Active,
+      completed: act3Completed,
+      sourceSummary: `โมดูล 3 Coding Lab/ตัวชี้วัด 2 (${act3ActiveRoster} คน) · ประเมินพฤติกรรม (${act3BehaviorCount} คน)`,
+    },
+    4: {
+      active: act4Active,
+      completed: act4Completed,
+      sourceSummary: `โมดูล 4 Showcase (${act4ActiveRoster} คน) · โครงงาน (${uniqueProjectAuthors} คน) · พึงพอใจ (${uniqueSurveyRespondents} คน)`,
+    },
+  };
+
+  // Group session indices per activity to assign proportional completed/in_progress states
+  const indicesByAct: Record<ProjectActivityNo, number[]> = { 1: [], 2: [], 3: [], 4: [] };
+  sessions.forEach((s, idx) => {
+    if (indicesByAct[s.activityNo]) {
+      indicesByAct[s.activityNo].push(idx);
+    }
+  });
+
+  const nextSessions = sessions.map((s) => ({ ...s }));
+  const byActivity = {} as Record<ProjectActivityNo, AutoPracticeActivityBreakdown>;
+
+  ([1, 2, 3, 4] as ProjectActivityNo[]).forEach((actNo) => {
+    const idxs = indicesByAct[actNo];
+    const info = rawByAct[actNo];
+    const effectiveTarget =
+      targetStudents > 0
+        ? Math.max(targetStudents, info.active)
+        : Math.max(info.active, idxs.length > 0 ? nextSessions[idxs[0]].targetParticipants : 120);
+    const activeClamped = Math.min(effectiveTarget, Math.max(0, info.active));
+    const completedClamped = Math.min(effectiveTarget, Math.max(0, info.completed));
+
+    let completedSessionsTarget = 0;
+    let hasInProgressTail = false;
+
+    if (idxs.length > 0 && activeClamped > 0) {
+      const completedRatio = effectiveTarget > 0 ? completedClamped / effectiveTarget : 0;
+      const activeRatio = effectiveTarget > 0 ? activeClamped / effectiveTarget : 0;
+
+      if (completedRatio >= 0.5 || activeRatio >= 0.85) {
+        completedSessionsTarget = idxs.length;
+      } else if (completedClamped > 0) {
+        completedSessionsTarget = Math.max(
+          1,
+          Math.min(idxs.length, Math.round(idxs.length * Math.max(completedRatio, activeRatio)))
+        );
+        hasInProgressTail = completedSessionsTarget < idxs.length;
+      } else {
+        completedSessionsTarget = 0;
+        hasInProgressTail = true;
+      }
+    }
+
+    idxs.forEach((sessionIdx, pos) => {
+      const targetForRow = targetStudents > 0 ? effectiveTarget : nextSessions[sessionIdx].targetParticipants;
+      let status: PracticeSessionRecord['status'] = 'planned';
+      let participantCount = 0;
+
+      if (pos < completedSessionsTarget) {
+        status = 'completed';
+        participantCount = activeClamped;
+      } else if (hasInProgressTail && pos === completedSessionsTarget) {
+        status = 'in_progress';
+        participantCount = activeClamped;
+      } else {
+        status = 'planned';
+        participantCount = 0;
+      }
+
+      nextSessions[sessionIdx] = {
+        ...nextSessions[sessionIdx],
+        targetParticipants: Math.max(1, targetForRow),
+        participantCount,
+        status,
+      };
+    });
+
+    const attendancePercent =
+      effectiveTarget > 0 ? Math.min(100, Math.round((activeClamped / effectiveTarget) * 100)) : 0;
+
+    byActivity[actNo] = {
+      activeStudents: activeClamped,
+      completedStudents: completedClamped,
+      targetStudents: effectiveTarget,
+      attendancePercent,
+      completedSessionsCount: completedSessionsTarget,
+      totalSessionsCount: idxs.length,
+      sourceSummary: info.sourceSummary,
+    };
+  });
+
+  return {
+    sessions: nextSessions,
+    totalRealStudents,
+    byActivity,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // 2. Technology Usage Behavior & Classroom Discussion Evaluation (KPI #3)
 // ---------------------------------------------------------------------------
+export type BehaviorEvaluatorRole = 'teacher' | 'student';
+
 export interface BehaviorDiscussionRecord {
   id: string;
   studentName: string;
   gradeRoom: string;
   activityNo: ProjectActivityNo;
   dateText: string;
+  evaluatorRole?: BehaviorEvaluatorRole; // 'teacher' = ครูประเมินนักเรียน, 'student' = นักเรียนประเมินตนเอง
+  evaluatorName?: string;
+  ownerId?: string;
   // แบบบันทึกพฤติกรรมการใช้งานเทคโนโลยี (1–4)
   safeUsage: number; // ปกป้องรหัสผ่าน/PDPA/อุปกรณ์
   ethicsCopyright: number; // เคารพสิทธิทรัพย์สินทางปัญญา อ้างอิงแหล่งที่มา
@@ -521,6 +739,10 @@ export interface BehaviorSummary {
   discussionAvg4: number;
   passGoodCount: number;
   passGoodPercent: number;
+  teacherCount: number;
+  studentSelfCount: number;
+  teacherAvgPercent: number;
+  studentSelfAvgPercent: number;
 }
 
 export function computeBehaviorSummary(records: BehaviorDiscussionRecord[]): BehaviorSummary {
@@ -533,12 +755,20 @@ export function computeBehaviorSummary(records: BehaviorDiscussionRecord[]): Beh
       discussionAvg4: 0,
       passGoodCount: 0,
       passGoodPercent: 0,
+      teacherCount: 0,
+      studentSelfCount: 0,
+      teacherAvgPercent: 0,
+      studentSelfAvgPercent: 0,
     };
   }
   let sum24 = 0;
   let sumBeh = 0;
   let sumDisc = 0;
   let passGoodCount = 0;
+  let teacherCount = 0;
+  let teacherPctSum = 0;
+  let studentSelfCount = 0;
+  let studentSelfPctSum = 0;
 
   for (const r of records) {
     const c = evaluateBehaviorRecord(r);
@@ -546,6 +776,13 @@ export function computeBehaviorSummary(records: BehaviorDiscussionRecord[]): Beh
     sumBeh += c.behaviorSum16 / 4;
     sumDisc += c.discussionSum8 / 2;
     if (c.passedGoodOrAbove) passGoodCount += 1;
+    if (r.evaluatorRole === 'student') {
+      studentSelfCount += 1;
+      studentSelfPctSum += c.percent;
+    } else {
+      teacherCount += 1;
+      teacherPctSum += c.percent;
+    }
   }
 
   const n = records.length;
@@ -557,6 +794,10 @@ export function computeBehaviorSummary(records: BehaviorDiscussionRecord[]): Beh
     discussionAvg4: Number((sumDisc / n).toFixed(2)),
     passGoodCount,
     passGoodPercent: Math.round((passGoodCount / n) * 100),
+    teacherCount,
+    studentSelfCount,
+    teacherAvgPercent: teacherCount > 0 ? Math.round(teacherPctSum / teacherCount) : 0,
+    studentSelfAvgPercent: studentSelfCount > 0 ? Math.round(studentSelfPctSum / studentSelfCount) : 0,
   };
 }
 
@@ -990,6 +1231,7 @@ export interface Project2570LocalState {
   contestExtraVotes: Record<string, number>;
   votedProjectIds: string[];
   budgetSpentByActivity: Record<ProjectActivityNo, number>;
+  autoSyncHours?: boolean;
 }
 
 const STORAGE_KEY = 'coderkids_project_2570_hub_v2';
@@ -1008,6 +1250,7 @@ export function getDefaultProject2570State(): Project2570LocalState {
     contestExtraVotes: {},
     votedProjectIds: [],
     budgetSpentByActivity: { 1: 0, 2: 0, 3: 0, 4: 0 },
+    autoSyncHours: true,
   };
 }
 
@@ -1019,8 +1262,13 @@ export function loadProject2570LocalState(): Project2570LocalState {
     if (!raw) return fallback;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return fallback;
+    const loadedSessions: PracticeSessionRecord[] =
+      Array.isArray(parsed.sessions) && parsed.sessions.length > 0 ? parsed.sessions : fallback.sessions;
+    const allUntouched = loadedSessions.every(
+      (s) => s.status === 'planned' && (Number(s.participantCount) || 0) === 0
+    );
     return {
-      sessions: Array.isArray(parsed.sessions) && parsed.sessions.length > 0 ? parsed.sessions : fallback.sessions,
+      sessions: loadedSessions,
       behaviorRecords: Array.isArray(parsed.behaviorRecords) ? parsed.behaviorRecords : fallback.behaviorRecords,
       surveys: Array.isArray(parsed.surveys) ? parsed.surveys : fallback.surveys,
       contestRubrics:
@@ -1041,6 +1289,7 @@ export function loadProject2570LocalState(): Project2570LocalState {
               4: Number(parsed.budgetSpentByActivity[4] ?? 0),
             }
           : fallback.budgetSpentByActivity,
+      autoSyncHours: typeof parsed.autoSyncHours === 'boolean' ? parsed.autoSyncHours : allUntouched,
     };
   } catch {
     return fallback;

@@ -4229,3 +4229,138 @@ export async function listProject2570SurveysFromFirestore(
   }
 }
 
+export async function deleteProject2570SurveyFromFirestore(surveyId: string): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
+  const safeId = clampStr(surveyId, 100, '').replace(/[^a-zA-Z0-9_-]/g, '_');
+  if (!safeId) return false;
+  try {
+    await deleteDoc(doc(db, 'project2570Surveys', safeId));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteProject2570RecordFromFirestore(recordId: string): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
+  const safeId = clampStr(recordId, 100, '').replace(/[^a-zA-Z0-9_-]/g, '_');
+  if (!safeId) return false;
+  try {
+    await deleteDoc(doc(db, 'project2570Records', safeId));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface CloudProject2570BehaviorEvalInput {
+  id: string;
+  studentName: string;
+  gradeRoom: string;
+  activityNo: 1 | 2 | 3 | 4;
+  dateText: string;
+  safeUsage: number;
+  ethicsCopyright: number;
+  mediaLiteracy: number;
+  digitalEmpathy: number;
+  discussionParticipation: number;
+  discussionReasoning: number;
+  notes?: string;
+}
+
+export async function saveProject2570BehaviorEvalToFirestore(
+  input: CloudProject2570BehaviorEvalInput
+): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
+  const safeId = clampStr(input.id, 100, `self_${user.uid}_act${input.activityNo}`).replace(
+    /[^a-zA-Z0-9_-]/g,
+    '_'
+  );
+  const path = `project2570BehaviorEvals/${safeId}`;
+  const clamp4 = (n: number) => Math.max(1, Math.min(4, Math.round(Number(n) || 3)));
+  try {
+    const ref = doc(db, 'project2570BehaviorEvals', safeId);
+    const snap = await getDoc(ref);
+    const payload: Record<string, unknown> = {
+      ownerId: snap.exists() ? String(snap.data()?.ownerId || user.uid) : user.uid,
+      evaluatorRole: 'student',
+      studentName: clampStr(input.studentName, 120, 'ผู้เรียน') || 'ผู้เรียน',
+      gradeRoom: clampStr(input.gradeRoom, 40, 'ป.5/1') || 'ป.5/1',
+      activityNo: Math.max(1, Math.min(4, Math.round(input.activityNo || 1))),
+      dateText: clampStr(input.dateText, 40, '2570') || '2570',
+      safeUsage: clamp4(input.safeUsage),
+      ethicsCopyright: clamp4(input.ethicsCopyright),
+      mediaLiteracy: clamp4(input.mediaLiteracy),
+      digitalEmpathy: clamp4(input.digitalEmpathy),
+      discussionParticipation: clamp4(input.discussionParticipation),
+      discussionReasoning: clamp4(input.discussionReasoning),
+      ...(input.notes && input.notes.trim().length > 0
+        ? { notes: clampStr(input.notes, 400, '') }
+        : {}),
+      createdAt: snap.exists() ? snap.data()?.createdAt || serverTimestamp() : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(ref, payload, { merge: false });
+    return true;
+  } catch (error) {
+    console.warn(`[Firestore] Skipped project2570BehaviorEval write (${path}):`, error);
+    return false;
+  }
+}
+
+export async function listProject2570BehaviorEvalsFromFirestore(
+  isTeacherAdmin: boolean
+): Promise<(CloudProject2570BehaviorEvalInput & { ownerId: string; evaluatorRole: 'student' })[]> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return [];
+  try {
+    const q = isTeacherAdmin
+      ? query(collection(db, 'project2570BehaviorEvals'), limit(250))
+      : query(
+          collection(db, 'project2570BehaviorEvals'),
+          where('ownerId', '==', user.uid),
+          limit(40)
+        );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      const actRaw = Number(data.activityNo || 1);
+      return {
+        id: d.id,
+        ownerId: String(data.ownerId || ''),
+        evaluatorRole: 'student' as const,
+        studentName: String(data.studentName || 'ผู้เรียน'),
+        gradeRoom: String(data.gradeRoom || 'ป.5/1'),
+        activityNo: (actRaw >= 1 && actRaw <= 4 ? Math.round(actRaw) : 1) as 1 | 2 | 3 | 4,
+        dateText: String(data.dateText || ''),
+        safeUsage: Number(data.safeUsage || 3),
+        ethicsCopyright: Number(data.ethicsCopyright || 3),
+        mediaLiteracy: Number(data.mediaLiteracy || 3),
+        digitalEmpathy: Number(data.digitalEmpathy || 3),
+        discussionParticipation: Number(data.discussionParticipation || 3),
+        discussionReasoning: Number(data.discussionReasoning || 3),
+        notes: typeof data.notes === 'string' ? data.notes : '',
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteProject2570BehaviorEvalFromFirestore(evalId: string): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
+  const safeId = clampStr(evalId, 100, '').replace(/[^a-zA-Z0-9_-]/g, '_');
+  if (!safeId) return false;
+  try {
+    await deleteDoc(doc(db, 'project2570BehaviorEvals', safeId));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+

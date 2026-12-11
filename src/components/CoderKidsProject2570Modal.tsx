@@ -17,6 +17,12 @@ import {
   Star,
   Check,
   Search,
+  Sparkles,
+  RefreshCw,
+  Info,
+  UserCheck,
+  GraduationCap,
+  Lock,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import type { ShowcaseProject, UserProfile } from '../types/index.ts';
@@ -32,6 +38,7 @@ import { matchesFlexibleSearch } from '../utils/studentSearchUtils.ts';
 import {
   CODER_KIDS_PROJECT_2570_META,
   SATISFACTION_ITEMS,
+  autoComputePracticeSessionsFromData,
   computeBehaviorSummary,
   computePracticeHoursSummary,
   computeProject2570Summary,
@@ -41,6 +48,7 @@ import {
   rankContestProjects,
   saveProject2570LocalState,
   type BehaviorDiscussionRecord,
+  type BehaviorEvaluatorRole,
   type ContestJudgeRubric,
   type PracticeSessionRecord,
   type Project2570LocalState,
@@ -48,10 +56,15 @@ import {
   type SatisfactionSurveyRecord,
 } from '../utils/coderKidsProject2570Store.ts';
 import {
+  deleteProject2570BehaviorEvalFromFirestore,
+  deleteProject2570RecordFromFirestore,
+  deleteProject2570SurveyFromFirestore,
   firebaseAuth,
   isCloudFirestoreReadyForUser,
+  listProject2570BehaviorEvalsFromFirestore,
   listProject2570RecordsFromFirestore,
   listProject2570SurveysFromFirestore,
+  saveProject2570BehaviorEvalToFirestore,
   saveProject2570RecordToFirestore,
   saveProject2570SurveyToFirestore,
 } from '../services/firestoreService.ts';
@@ -111,6 +124,8 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
   const [sessionSearchQuery, setSessionSearchQuery] = useState('');
   const [behaviorSearchQuery, setBehaviorSearchQuery] = useState('');
   const [behaviorActivityFilter, setBehaviorActivityFilter] = useState<'all' | ProjectActivityNo>('all');
+  const [behaviorRoleFilter, setBehaviorRoleFilter] = useState<'all' | BehaviorEvaluatorRole>('all');
+  const [showHoursFormulaInfo, setShowHoursFormulaInfo] = useState(false);
   const [surveySearchQuery, setSurveySearchQuery] = useState('');
   const [contestSearchQuery, setContestSearchQuery] = useState('');
   const [reportDocId, setReportDocId] = useState<'full' | 1 | 2 | 3 | 4>('full');
@@ -195,6 +210,8 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
   const [editingRubricProjectId, setEditingRubricProjectId] = useState<string | null>(null);
   const [rubricDraft, setRubricDraft] = useState<ContestJudgeRubric | null>(null);
 
+  const currentLearnerUid = firebaseAuth.currentUser?.uid || currentProfile.id || 'local_learner';
+
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
@@ -203,49 +220,90 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
         respondentName: prev.respondentName || currentProfile.name || '',
         gradeRoom: prev.gradeRoom || currentProfile.grade || 'ป.5/1',
       }));
+      if (!isAdmin) {
+        setNewBehavior((prev) => ({
+          ...prev,
+          studentName: currentProfile.name || prev.studentName || '',
+          gradeRoom: currentProfile.grade || prev.gradeRoom || 'ป.5/1',
+        }));
+      }
     }
-  }, [isOpen, initialTab, currentProfile.name, currentProfile.grade]);
+  }, [isOpen, initialTab, isAdmin, currentProfile.name, currentProfile.grade]);
 
   // Persist local state whenever updated
   useEffect(() => {
     saveProject2570LocalState(state);
   }, [state]);
 
-  // Hydrate cloud Firestore records & surveys when opened by verified user
+  // Hydrate cloud Firestore records, student self-evaluations & surveys when opened by verified user
   useEffect(() => {
     if (!isOpen || !isCloudFirestoreReadyForUser()) return;
     let cancelled = false;
     (async () => {
       try {
-        const [cloudRecords, cloudSurveys] = await Promise.all([
+        const [cloudRecords, cloudSurveys, cloudStudentBehaviorEvals] = await Promise.all([
           listProject2570RecordsFromFirestore(),
           listProject2570SurveysFromFirestore(isAdmin),
+          listProject2570BehaviorEvalsFromFirestore(isAdmin),
         ]);
         if (cancelled) return;
 
-        if (cloudRecords.length > 0 || cloudSurveys.length > 0) {
+        if (
+          cloudRecords.length > 0 ||
+          cloudSurveys.length > 0 ||
+          cloudStudentBehaviorEvals.length > 0
+        ) {
           setState((prev) => {
             const nextSessions = [...prev.sessions];
             const nextBehaviors = [...prev.behaviorRecords];
             const nextRubrics = { ...prev.contestRubrics };
+            let hasCloudManualSession = false;
 
             for (const rec of cloudRecords) {
               try {
                 const parsed = JSON.parse(rec.payloadJson);
                 if (rec.recordType === 'practice_session' && parsed && parsed.id) {
+                  hasCloudManualSession = true;
                   const idx = nextSessions.findIndex((s) => s.id === parsed.id);
                   if (idx >= 0) nextSessions[idx] = { ...nextSessions[idx], ...parsed };
                   else nextSessions.push(parsed);
                 } else if (rec.recordType === 'behavior_eval' && parsed && parsed.id) {
-                  const idx = nextBehaviors.findIndex((b) => b.id === parsed.id);
-                  if (idx >= 0) nextBehaviors[idx] = { ...nextBehaviors[idx], ...parsed };
-                  else nextBehaviors.unshift(parsed);
+                  const normalized: BehaviorDiscussionRecord = {
+                    ...parsed,
+                    evaluatorRole: parsed.evaluatorRole === 'student' ? 'student' : 'teacher',
+                  };
+                  const idx = nextBehaviors.findIndex((b) => b.id === normalized.id);
+                  if (idx >= 0) nextBehaviors[idx] = { ...nextBehaviors[idx], ...normalized };
+                  else nextBehaviors.unshift(normalized);
                 } else if (rec.recordType === 'contest_rubric' && parsed && parsed.projectId) {
                   nextRubrics[parsed.projectId] = parsed;
                 }
               } catch {
                 // Skip malformed JSON
               }
+            }
+
+            for (const ev of cloudStudentBehaviorEvals) {
+              const mapped: BehaviorDiscussionRecord = {
+                id: ev.id,
+                ownerId: ev.ownerId,
+                evaluatorRole: 'student',
+                evaluatorName: ev.studentName,
+                studentName: ev.studentName,
+                gradeRoom: ev.gradeRoom,
+                activityNo: ev.activityNo,
+                dateText: ev.dateText,
+                safeUsage: ev.safeUsage,
+                ethicsCopyright: ev.ethicsCopyright,
+                mediaLiteracy: ev.mediaLiteracy,
+                digitalEmpathy: ev.digitalEmpathy,
+                discussionParticipation: ev.discussionParticipation,
+                discussionReasoning: ev.discussionReasoning,
+                notes: ev.notes || '',
+              };
+              const idx = nextBehaviors.findIndex((b) => b.id === mapped.id);
+              if (idx >= 0) nextBehaviors[idx] = mapped;
+              else nextBehaviors.unshift(mapped);
             }
 
             const mergedSurveys = [...prev.surveys];
@@ -275,6 +333,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
               behaviorRecords: nextBehaviors,
               contestRubrics: nextRubrics,
               surveys: mergedSurveys,
+              autoSyncHours: hasCloudManualSession ? false : prev.autoSyncHours,
             };
           });
         }
@@ -354,16 +413,36 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     };
   }, [isOpen, currentProfile, profiles, currentPoints, moduleProgress]);
 
+  const isAutoSyncHours = state.autoSyncHours !== false;
+
+  const autoCalcResult = useMemo(
+    () =>
+      autoComputePracticeSessionsFromData({
+        sessions: state.sessions,
+        roster,
+        projects,
+        behaviorRecords: state.behaviorRecords,
+        surveys: state.surveys,
+        examHistory,
+      }),
+    [state.sessions, roster, projects, state.behaviorRecords, state.surveys, examHistory]
+  );
+
+  const effectiveSessions = useMemo(
+    () => (isAutoSyncHours ? autoCalcResult.sessions : state.sessions),
+    [isAutoSyncHours, autoCalcResult.sessions, state.sessions]
+  );
+
   const hoursSummary = useMemo(
-    () => computePracticeHoursSummary(state.sessions),
-    [state.sessions]
+    () => computePracticeHoursSummary(effectiveSessions),
+    [effectiveSessions]
   );
 
   const filteredSessions = useMemo(() => {
     const byActivity =
       activityFilter === 'all'
-        ? state.sessions
-        : state.sessions.filter((s) => s.activityNo === activityFilter);
+        ? effectiveSessions
+        : effectiveSessions.filter((s) => s.activityNo === activityFilter);
     if (!sessionSearchQuery.trim()) return byActivity;
     return byActivity.filter((s) =>
       matchesFlexibleSearch(
@@ -380,7 +459,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
         [s.gradeTarget]
       )
     );
-  }, [state.sessions, activityFilter, sessionSearchQuery]);
+  }, [effectiveSessions, activityFilter, sessionSearchQuery]);
 
   const filteredHoursSummary = useMemo(
     () => computePracticeHoursSummary(filteredSessions),
@@ -388,27 +467,89 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
   );
   const isSessionFilterActive = activityFilter !== 'all' || sessionSearchQuery.trim().length > 0;
 
+  // Scope visible behavior records: teachers see all (teacher + student self-evals);
+  // students see their own self-evaluations + teacher evaluations of themselves.
+  const visibleBehaviorRecords = useMemo(() => {
+    if (isAdmin) return state.behaviorRecords;
+    const myNameNorm = (currentProfile.name || '').trim().toLowerCase();
+    return state.behaviorRecords.filter((rec) => {
+      if (rec.ownerId && rec.ownerId === currentLearnerUid) return true;
+      if (myNameNorm && rec.studentName.trim().toLowerCase() === myNameNorm) return true;
+      return false;
+    });
+  }, [isAdmin, state.behaviorRecords, currentProfile.name, currentLearnerUid]);
+
+  const visibleBehaviorRoleCounts = useMemo(() => {
+    let teacher = 0;
+    let student = 0;
+    for (const r of visibleBehaviorRecords) {
+      if (r.evaluatorRole === 'student') student += 1;
+      else teacher += 1;
+    }
+    return { total: visibleBehaviorRecords.length, teacher, student };
+  }, [visibleBehaviorRecords]);
+
   const filteredBehaviorRecords = useMemo(() => {
+    const byRole =
+      behaviorRoleFilter === 'all'
+        ? visibleBehaviorRecords
+        : visibleBehaviorRecords.filter((rec) =>
+            behaviorRoleFilter === 'student'
+              ? rec.evaluatorRole === 'student'
+              : rec.evaluatorRole !== 'student'
+          );
     const byActivity =
       behaviorActivityFilter === 'all'
-        ? state.behaviorRecords
-        : state.behaviorRecords.filter((rec) => rec.activityNo === behaviorActivityFilter);
+        ? byRole
+        : byRole.filter((rec) => rec.activityNo === behaviorActivityFilter);
     if (!behaviorSearchQuery.trim()) return byActivity;
     return byActivity.filter((rec) =>
       matchesFlexibleSearch(
         behaviorSearchQuery,
-        [rec.studentName, rec.dateText, rec.notes, `กิจกรรมที่ ${rec.activityNo}`],
+        [
+          rec.studentName,
+          rec.dateText,
+          rec.notes,
+          rec.evaluatorName || '',
+          rec.evaluatorRole === 'student' ? 'นักเรียนประเมินตนเอง' : 'ครูประเมิน',
+          `กิจกรรมที่ ${rec.activityNo}`,
+        ],
         [rec.gradeRoom]
       )
     );
-  }, [state.behaviorRecords, behaviorActivityFilter, behaviorSearchQuery]);
+  }, [visibleBehaviorRecords, behaviorRoleFilter, behaviorActivityFilter, behaviorSearchQuery]);
 
   const filteredBehaviorSummary = useMemo(
     () => computeBehaviorSummary(filteredBehaviorRecords),
     [filteredBehaviorRecords]
   );
   const isBehaviorFilterActive =
-    behaviorActivityFilter !== 'all' || behaviorSearchQuery.trim().length > 0;
+    behaviorRoleFilter !== 'all' ||
+    behaviorActivityFilter !== 'all' ||
+    behaviorSearchQuery.trim().length > 0;
+
+  const myOwnSurvey = useMemo(() => {
+    const mySurveyId = `sat_${currentLearnerUid.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+    return (
+      state.surveys.find((s) => s.id === mySurveyId || s.ownerId === currentLearnerUid) || null
+    );
+  }, [state.surveys, currentLearnerUid]);
+
+  // Pre-fill student's existing survey if they revisit Tab 3
+  useEffect(() => {
+    if (!isOpen || isAdmin || !myOwnSurvey) return;
+    setSurveyForm({
+      respondentName: myOwnSurvey.respondentName,
+      gradeRoom: myOwnSurvey.gradeRoom,
+      q1Content: myOwnSurvey.q1Content,
+      q2CodingFun: myOwnSurvey.q2CodingFun,
+      q3SafetyAware: myOwnSurvey.q3SafetyAware,
+      q4ToolsMedia: myOwnSurvey.q4ToolsMedia,
+      q5Overall: myOwnSurvey.q5Overall,
+      favoriteActivity: myOwnSurvey.favoriteActivity,
+      suggestion: myOwnSurvey.suggestion || '',
+    });
+  }, [isOpen, isAdmin, myOwnSurvey]);
 
   const filteredSurveys = useMemo(() => {
     if (!surveySearchQuery.trim()) return state.surveys;
@@ -426,6 +567,16 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     [filteredSurveys]
   );
   const isSurveyFilterActive = surveySearchQuery.trim().length > 0;
+
+  const favoriteActivityBreakdown = useMemo(() => {
+    const counts: Record<ProjectActivityNo, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    for (const s of filteredSurveys) {
+      if (counts[s.favoriteActivity] !== undefined) {
+        counts[s.favoriteActivity] += 1;
+      }
+    }
+    return counts;
+  }, [filteredSurveys]);
 
   const contestRankings = useMemo(
     () => rankContestProjects(projects, state.contestRubrics, state.contestExtraVotes),
@@ -456,12 +607,12 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
       computeProject2570Summary({
         roster,
         examHistory,
-        sessions: state.sessions,
+        sessions: effectiveSessions,
         behaviorRecords: state.behaviorRecords,
         surveys: state.surveys,
         contestEntries: contestRankings,
       }),
-    [roster, examHistory, state.sessions, state.behaviorRecords, state.surveys, contestRankings]
+    [roster, examHistory, effectiveSessions, state.behaviorRecords, state.surveys, contestRankings]
   );
 
   if (!isOpen) return null;
@@ -471,8 +622,53 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     setTimeout(() => setCloudNotice(null), 3200);
   };
 
-  // --- Handlers: Tab 1 (Practice Sessions) ---
+  // --- Handlers: Tab 1 (Practice Sessions & Auto-Calculation) ---
+  const handleToggleAutoSyncHours = (enableAuto: boolean) => {
+    if (!isAdmin) return;
+    if (enableAuto) {
+      setState((prev) => ({
+        ...prev,
+        sessions: autoCalcResult.sessions,
+        autoSyncHours: true,
+      }));
+      soundEffects.play('correct');
+      flashNotice(`คำนวณตาราง 40 ชม. อัตโนมัติจากข้อมูลผู้เรียนจริง (${roster.length} คน) แล้ว`);
+    } else {
+      setState((prev) => ({
+        ...prev,
+        sessions: effectiveSessions,
+        autoSyncHours: false,
+      }));
+      soundEffects.play('click');
+      flashNotice('สลับเป็นโหมดกำหนดตารางฝึกปฏิบัติเองโดยคุณครู');
+    }
+  };
+
+  const handleSaveAutoSessionsToCloud = async () => {
+    if (!isAdmin) return;
+    const computed = autoCalcResult.sessions;
+    setState((prev) => ({ ...prev, sessions: computed, autoSyncHours: true }));
+    soundEffects.play('correct');
+    if (isCloudFirestoreReadyForUser()) {
+      await Promise.all(
+        computed.map((s) =>
+          saveProject2570RecordToFirestore({
+            id: s.id,
+            recordType: 'practice_session',
+            activityNo: s.activityNo,
+            title: s.title,
+            payloadJson: JSON.stringify(s),
+          })
+        )
+      );
+      flashNotice('บันทึกตาราง 40 ชม. จากข้อมูลจริงลงคลาวด์เรียบร้อยแล้ว');
+    } else {
+      flashNotice('อัปเดตตาราง 40 ชม. จากข้อมูลจริงเรียบร้อยแล้ว');
+    }
+  };
+
   const handleToggleSessionStatus = (session: PracticeSessionRecord) => {
+    if (!isAdmin) return;
     const nextStatus: PracticeSessionRecord['status'] =
       session.status === 'completed'
         ? 'in_progress'
@@ -482,10 +678,11 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     const updated: PracticeSessionRecord = { ...session, status: nextStatus };
     setState((prev) => ({
       ...prev,
-      sessions: prev.sessions.map((s) => (s.id === session.id ? updated : s)),
+      autoSyncHours: false,
+      sessions: effectiveSessions.map((s) => (s.id === session.id ? updated : s)),
     }));
     soundEffects.play('click');
-    if (isAdmin && isCloudFirestoreReadyForUser()) {
+    if (isCloudFirestoreReadyForUser()) {
       void saveProject2570RecordToFirestore({
         id: updated.id,
         recordType: 'practice_session',
@@ -501,13 +698,14 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     field: 'hours' | 'participantCount',
     value: number
   ) => {
+    if (!isAdmin) return;
     const safeVal = Math.max(0, Math.min(field === 'hours' ? 40 : 500, Math.round(value || 0)));
     setState((prev) => {
-      const updatedList = prev.sessions.map((s) =>
+      const updatedList = effectiveSessions.map((s) =>
         s.id === sessionId ? { ...s, [field]: safeVal } : s
       );
       const target = updatedList.find((s) => s.id === sessionId);
-      if (target && isAdmin && isCloudFirestoreReadyForUser()) {
+      if (target && isCloudFirestoreReadyForUser()) {
         void saveProject2570RecordToFirestore({
           id: target.id,
           recordType: 'practice_session',
@@ -516,42 +714,46 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
           payloadJson: JSON.stringify(target),
         });
       }
-      return { ...prev, sessions: updatedList };
+      return { ...prev, autoSyncHours: false, sessions: updatedList };
     });
   };
 
   const handleAddSession = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newSession.title.trim()) return;
+    if (!isAdmin || !newSession.title.trim()) return;
     const actMeta = CODER_KIDS_PROJECT_2570_META.activities.find(
       (a) => a.activityNo === newSession.activityNo
     );
     const created: PracticeSessionRecord = {
       id: `ps_${Date.now()}`,
       activityNo: newSession.activityNo,
-      weekLabel: newSession.weekLabel.trim() || `ครั้งที่ ${state.sessions.length + 1}`,
+      weekLabel: newSession.weekLabel.trim() || `ครั้งที่ ${effectiveSessions.length + 1}`,
       dateText: newSession.dateText.trim() || 'ปีงบประมาณ 2570',
       title: newSession.title.trim(),
       gradeTarget: newSession.gradeTarget,
       hours: Math.max(1, Math.min(20, Number(newSession.hours) || 2)),
       participantCount: Math.max(0, Number(newSession.participantCount) || 0),
-      targetParticipants: Math.max(1, Number(newSession.targetParticipants) || 120),
+      targetParticipants: Math.max(1, Number(newSession.targetParticipants) || Math.max(1, roster.length) || 120),
       status: 'completed',
       instructor: newSession.instructor.trim() || 'นายนุสรณ์ อ่อนทอง',
       deliverableRef: actMeta?.deliverableNumbers || 'ผลผลิตข้อ 8',
       notes: newSession.notes.trim(),
     };
-    setState((prev) => ({ ...prev, sessions: [...prev.sessions, created] }));
+    setState((prev) => ({
+      ...prev,
+      autoSyncHours: false,
+      sessions: [...effectiveSessions, created],
+    }));
     setNewSession((prev) => ({
       ...prev,
-      weekLabel: `ครั้งที่ ${state.sessions.length + 2}`,
+      weekLabel: `ครั้งที่ ${effectiveSessions.length + 2}`,
       title: '',
       notes: '',
     }));
     setShowAddSession(false);
     soundEffects.play('correct');
     flashNotice('บันทึกรายการตารางฝึกปฏิบัติเรียบร้อยแล้ว');
-    if (isAdmin && isCloudFirestoreReadyForUser()) {
+    if (isCloudFirestoreReadyForUser()) {
       void saveProject2570RecordToFirestore({
         id: created.id,
         recordType: 'practice_session',
@@ -563,28 +765,48 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
   };
 
   const handleDeleteSession = (id: string) => {
+    if (!isAdmin) return;
     setState((prev) => ({
       ...prev,
-      sessions: prev.sessions.filter((s) => s.id !== id),
+      autoSyncHours: false,
+      sessions: effectiveSessions.filter((s) => s.id !== id),
     }));
     soundEffects.play('click');
+    if (isCloudFirestoreReadyForUser()) {
+      void deleteProject2570RecordFromFirestore(id);
+    }
   };
 
-  // --- Handlers: Tab 2 (Behavior & Discussion) ---
-  const handleAddBehaviorRecord = (e: React.FormEvent) => {
+  // --- Handlers: Tab 2 (Behavior & Discussion — Student Self-Eval & Teacher Eval) ---
+  const handleAddBehaviorRecord = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newBehavior.studentName.trim()) return;
+    const isTeacherEval = isAdmin;
+    const studentNameClean = isTeacherEval
+      ? newBehavior.studentName.trim()
+      : newBehavior.studentName.trim() || currentProfile.name || 'นักเรียนผู้ร่วมโครงการ';
+    if (!studentNameClean) return;
+
     const todayText = new Date().toLocaleDateString('th-TH', {
       day: 'numeric',
       month: 'short',
       year: 'numeric',
     });
+
+    const evalId = isTeacherEval
+      ? `beh_${Date.now()}`
+      : `self_${currentLearnerUid.replace(/[^a-zA-Z0-9_-]/g, '_')}_act${newBehavior.activityNo}`;
+
     const record: BehaviorDiscussionRecord = {
-      id: `beh_${Date.now()}`,
-      studentName: newBehavior.studentName.trim(),
-      gradeRoom: newBehavior.gradeRoom.trim() || 'ป.5/1',
+      id: evalId,
+      studentName: studentNameClean,
+      gradeRoom: newBehavior.gradeRoom.trim() || currentProfile.grade || 'ป.5/1',
       activityNo: newBehavior.activityNo,
       dateText: todayText,
+      evaluatorRole: isTeacherEval ? 'teacher' : 'student',
+      evaluatorName: isTeacherEval
+        ? currentProfile.name || 'คุณครูผู้สอน'
+        : studentNameClean,
+      ...(isTeacherEval ? {} : { ownerId: currentLearnerUid }),
       safeUsage: newBehavior.safeUsage,
       ethicsCopyright: newBehavior.ethicsCopyright,
       mediaLiteracy: newBehavior.mediaLiteracy,
@@ -593,36 +815,93 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
       discussionReasoning: newBehavior.discussionReasoning,
       notes: newBehavior.notes.trim(),
     };
-    setState((prev) => ({
+
+    setState((prev) => {
+      const exists = prev.behaviorRecords.some((b) => b.id === record.id);
+      return {
+        ...prev,
+        behaviorRecords: exists
+          ? prev.behaviorRecords.map((b) => (b.id === record.id ? record : b))
+          : [record, ...prev.behaviorRecords],
+      };
+    });
+
+    setNewBehavior((prev) => ({
       ...prev,
-      behaviorRecords: [record, ...prev.behaviorRecords],
+      studentName: isTeacherEval ? '' : studentNameClean,
+      notes: '',
     }));
-    setNewBehavior((prev) => ({ ...prev, studentName: '', notes: '' }));
     soundEffects.play('correct');
-    flashNotice(`บันทึกพฤติกรรมและการอภิปรายของ ${record.studentName} แล้ว`);
-    if (isAdmin && isCloudFirestoreReadyForUser()) {
-      void saveProject2570RecordToFirestore({
-        id: record.id,
-        recordType: 'behavior_eval',
-        activityNo: record.activityNo,
-        title: `${record.studentName} (${record.gradeRoom})`,
-        payloadJson: JSON.stringify(record),
-      });
+
+    if (isTeacherEval) {
+      flashNotice(`ครูบันทึกผลประเมินพฤติกรรมของ ${record.studentName} แล้ว`);
+      if (isCloudFirestoreReadyForUser()) {
+        void saveProject2570RecordToFirestore({
+          id: record.id,
+          recordType: 'behavior_eval',
+          activityNo: record.activityNo,
+          title: `${record.studentName} (${record.gradeRoom})`,
+          payloadJson: JSON.stringify(record),
+        });
+      }
+    } else {
+      confetti({ particleCount: 36, spread: 50, origin: { y: 0.72 } });
+      if (onRewardPoints) {
+        onRewardPoints(
+          15,
+          `นักเรียนประเมินตนเองด้านพฤติกรรม ICT (กิจกรรมที่ ${record.activityNo})`,
+          { uniqueKey: `coderkids_2570_behavior_self_act_${record.activityNo}` }
+        );
+      }
+      if (isCloudFirestoreReadyForUser()) {
+        const synced = await saveProject2570BehaviorEvalToFirestore({
+          id: record.id,
+          studentName: record.studentName,
+          gradeRoom: record.gradeRoom,
+          activityNo: record.activityNo,
+          dateText: record.dateText,
+          safeUsage: record.safeUsage,
+          ethicsCopyright: record.ethicsCopyright,
+          mediaLiteracy: record.mediaLiteracy,
+          digitalEmpathy: record.digitalEmpathy,
+          discussionParticipation: record.discussionParticipation,
+          discussionReasoning: record.discussionReasoning,
+          notes: record.notes,
+        });
+        flashNotice(
+          synced
+            ? `ส่งแบบประเมินตนเอง (กิจกรรมที่ ${record.activityNo}) ลงคลาวด์เรียบร้อยแล้ว`
+            : `บันทึกแบบประเมินตนเอง (กิจกรรมที่ ${record.activityNo}) เรียบร้อยแล้ว`
+        );
+      } else {
+        flashNotice(`บันทึกแบบประเมินตนเอง (กิจกรรมที่ ${record.activityNo}) เรียบร้อยแล้ว`);
+      }
     }
   };
 
-  const handleDeleteBehaviorRecord = (id: string) => {
+  const handleDeleteBehaviorRecord = (rec: BehaviorDiscussionRecord) => {
+    const canDelete =
+      isAdmin || (rec.evaluatorRole === 'student' && rec.ownerId === currentLearnerUid);
+    if (!canDelete) return;
     setState((prev) => ({
       ...prev,
-      behaviorRecords: prev.behaviorRecords.filter((b) => b.id !== id),
+      behaviorRecords: prev.behaviorRecords.filter((b) => b.id !== rec.id),
     }));
     soundEffects.play('click');
+    if (isCloudFirestoreReadyForUser()) {
+      if (rec.evaluatorRole === 'student') {
+        void deleteProject2570BehaviorEvalFromFirestore(rec.id);
+      } else if (isAdmin) {
+        void deleteProject2570RecordFromFirestore(rec.id);
+      }
+    }
   };
 
-  // --- Handlers: Tab 3 (Satisfaction Survey) ---
+  // --- Handlers: Tab 3 (Satisfaction Survey — Student Evaluator Only) ---
   const handleSubmitSurvey = async (e: React.FormEvent) => {
     e.preventDefault();
-    const uid = firebaseAuth.currentUser?.uid || currentProfile.id || 'local_learner';
+    if (isAdmin) return; // Satisfaction survey is strictly for students to evaluate
+    const uid = currentLearnerUid;
     const surveyId = `sat_${uid.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
     const entry: SatisfactionSurveyRecord = {
       id: surveyId,
@@ -679,6 +958,18 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
       );
     } else {
       flashNotice('บันทึกแบบประเมินความพึงพอใจเรียบร้อยแล้ว');
+    }
+  };
+
+  const handleDeleteSurvey = (surveyId: string) => {
+    if (!isAdmin) return;
+    setState((prev) => ({
+      ...prev,
+      surveys: prev.surveys.filter((s) => s.id !== surveyId),
+    }));
+    soundEffects.play('click');
+    if (isCloudFirestoreReadyForUser()) {
+      void deleteProject2570SurveyFromFirestore(surveyId);
     }
   };
 
@@ -758,8 +1049,8 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
 
   const selectedActivitySessions =
     reportDocId === 'full'
-      ? state.sessions
-      : state.sessions.filter((s) => s.activityNo === reportDocId);
+      ? effectiveSessions
+      : effectiveSessions.filter((s) => s.activityNo === reportDocId);
 
   const reportDateThai = new Date().toLocaleDateString('th-TH', {
     day: 'numeric',
@@ -790,6 +1081,25 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
           </div>
 
           <div className="flex items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-lg border ${
+                isAdmin
+                  ? 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+              }`}
+            >
+              {isAdmin ? (
+                <>
+                  <GraduationCap className="w-3.5 h-3.5" />
+                  <span>โหมดคุณครู</span>
+                </>
+              ) : (
+                <>
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>โหมดนักเรียน</span>
+                </>
+              )}
+            </span>
             {cloudNotice && (
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-3 py-1.5 rounded-lg">
                 <Check className="w-3.5 h-3.5" />
@@ -901,10 +1211,108 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                 </div>
               </div>
 
+              {/* Auto-Calculation Controls & Transparent Formula Explanation */}
+              <div className="p-4 rounded-xl border border-indigo-200/80 dark:border-indigo-900/70 bg-indigo-50/50 dark:bg-indigo-950/30 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-indigo-100 dark:bg-indigo-900/60 flex items-center justify-center text-indigo-700 dark:text-indigo-300 shrink-0 mt-0.5">
+                      <Sparkles className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
+                          {isAutoSyncHours
+                            ? `โหมดคำนวณอัตโนมัติจากข้อมูลผู้เรียนจริง (${roster.length} คน)`
+                            : 'โหมดกำหนดชั่วโมงและผู้เข้าร่วมเองโดยคุณครู'}
+                        </span>
+                        <span
+                          className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
+                            isAutoSyncHours
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                          }`}
+                        >
+                          {isAutoSyncHours ? 'ซิงก์อัตโนมัติเปิดอยู่' : 'กำหนดเอง'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                        ชั่วโมงที่ดำเนินการแล้วนับจากรอบที่มีสถานะ <strong>“เสร็จสิ้น”</strong> · อัตราเข้าร่วมเฉลี่ยคำนวณจาก <strong>(ผู้เข้าร่วมจริง ÷ นักเรียนเป้าหมาย)</strong> เชื่อมโยงข้อมูล ปพ.5 ทั้ง 4 โมดูล, โครงงาน และแบบประเมินอัตโนมัติ
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowHoursFormulaInfo((v) => !v)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 text-xs font-bold hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition-colors cursor-pointer"
+                    >
+                      <Info className="w-3.5 h-3.5" />
+                      <span>{showHoursFormulaInfo ? 'ซ่อนเกณฑ์คำนวณ' : 'ดูที่มาการคำนวณ'}</span>
+                    </button>
+
+                    {isAdmin && (
+                      <>
+                        {isAutoSyncHours ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={handleSaveAutoSessionsToCloud}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                              <span>ซิงก์ &amp; บันทึกลงคลาวด์</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleAutoSyncHours(false)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 text-xs font-bold hover:border-slate-400 transition-colors cursor-pointer"
+                            >
+                              <span>สลับเป็นแก้ไขเอง</span>
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleAutoSyncHours(true)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>คำนวณอัตโนมัติจากข้อมูลจริง</span>
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {showHoursFormulaInfo && (
+                  <div className="pt-3 border-t border-indigo-200/70 dark:border-indigo-800/60 grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs text-slate-700 dark:text-slate-300">
+                    {CODER_KIDS_PROJECT_2570_META.activities.map((act) => {
+                      const info = autoCalcResult.byActivity[act.activityNo];
+                      return (
+                        <div
+                          key={act.activityNo}
+                          className="p-2.5 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-indigo-100 dark:border-indigo-900/50 space-y-0.5"
+                        >
+                          <div className="font-bold text-indigo-700 dark:text-indigo-300">
+                            กิจกรรมที่ {act.activityNo}: {act.shortTitle} ({info.activeStudents}/{info.targetStudents} คน · {info.attendancePercent}%)
+                          </div>
+                          <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                            แหล่งข้อมูล: {info.sourceSummary} · ผ่านเกณฑ์ {info.completedStudents} คน ({info.completedSessionsCount}/{info.totalSessionsCount} รอบเสร็จสิ้น)
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               {/* 4-Activity Breakdown Grid */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
                 {CODER_KIDS_PROJECT_2570_META.activities.map((act) => {
                   const stat = hoursSummary.byActivity[act.activityNo];
+                  const autoAct = autoCalcResult.byActivity[act.activityNo];
                   const selected = activityFilter === act.activityNo;
                   return (
                     <button
@@ -935,8 +1343,11 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                         </span>
                         <span>งบ {act.budgetBaht.toLocaleString('th-TH')} บ.</span>
                       </div>
-                      <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                      <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                         {act.deliverableNumbers} · เข้าร่วม {stat.avgAttendancePercent}%
+                        {isAutoSyncHours && autoAct.targetStudents > 0
+                          ? ` (${autoAct.activeStudents}/${autoAct.targetStudents} คน)`
+                          : ''}
                       </div>
                     </button>
                   );
@@ -954,7 +1365,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                         : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                     }`}
                   >
-                    แสดงทุกกิจกรรม ({state.sessions.length})
+                    แสดงทุกกิจกรรม ({effectiveSessions.length})
                   </button>
                   <div className="relative flex-1 min-w-[200px] max-w-xs">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -978,13 +1389,15 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                   </div>
                 </div>
 
-                <button
-                  onClick={() => setShowAddSession((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>เพิ่มรอบฝึกปฏิบัติ</span>
-                </button>
+                {isAdmin && (
+                  <button
+                    onClick={() => setShowAddSession((v) => !v)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>เพิ่มรอบฝึกปฏิบัติ</span>
+                  </button>
+                )}
               </div>
 
               {/* Filtered Schedule Stats Strip */}
@@ -992,7 +1405,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                 <div className="px-4 py-2.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-indigo-900 dark:text-indigo-200 tabular-nums">
                     <span className="font-bold">
-                      ผลกรอง: {filteredSessions.length} / {state.sessions.length} รอบ
+                      ผลกรอง: {filteredSessions.length} / {effectiveSessions.length} รอบ
                     </span>
                     <span>
                       ปฏิบัติแล้ว <strong>{filteredHoursSummary.totalCompletedHours}</strong> /{' '}
@@ -1235,42 +1648,54 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                             </div>
                           </td>
                           <td className="py-3 px-3 align-top text-center">
-                            <input
-                              type="number"
-                              min={1}
-                              max={20}
-                              value={session.hours}
-                              onChange={(e) =>
-                                handleUpdateSessionHoursOrAttendance(
-                                  session.id,
-                                  'hours',
-                                  Number(e.target.value)
-                                )
-                              }
-                              aria-label={`ชั่วโมง ${session.weekLabel}`}
-                              className="w-16 text-center p-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold text-slate-900 dark:text-white tabular-nums"
-                            />
+                            {isAdmin ? (
+                              <input
+                                type="number"
+                                min={1}
+                                max={20}
+                                value={session.hours}
+                                onChange={(e) =>
+                                  handleUpdateSessionHoursOrAttendance(
+                                    session.id,
+                                    'hours',
+                                    Number(e.target.value)
+                                  )
+                                }
+                                aria-label={`ชั่วโมง ${session.weekLabel}`}
+                                className="w-16 text-center p-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold text-slate-900 dark:text-white tabular-nums"
+                              />
+                            ) : (
+                              <span className="font-bold text-slate-900 dark:text-white tabular-nums">
+                                {session.hours}
+                              </span>
+                            )}
                             <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                               ชม.
                             </div>
                           </td>
                           <td className="py-3 px-3 align-top text-center">
                             <div className="inline-flex items-center gap-1">
-                              <input
-                                type="number"
-                                min={0}
-                                max={500}
-                                value={session.participantCount}
-                                onChange={(e) =>
-                                  handleUpdateSessionHoursOrAttendance(
-                                    session.id,
-                                    'participantCount',
-                                    Number(e.target.value)
-                                  )
-                                }
-                                aria-label={`ผู้เข้าร่วม ${session.weekLabel}`}
-                                className="w-16 text-center p-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold text-slate-900 dark:text-white tabular-nums"
-                              />
+                              {isAdmin ? (
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={500}
+                                  value={session.participantCount}
+                                  onChange={(e) =>
+                                    handleUpdateSessionHoursOrAttendance(
+                                      session.id,
+                                      'participantCount',
+                                      Number(e.target.value)
+                                    )
+                                  }
+                                  aria-label={`ผู้เข้าร่วม ${session.weekLabel}`}
+                                  className="w-16 text-center p-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold text-slate-900 dark:text-white tabular-nums"
+                                />
+                              ) : (
+                                <span className="font-bold text-slate-900 dark:text-white tabular-nums">
+                                  {session.participantCount}
+                                </span>
+                              )}
                               <span className="text-xs text-slate-500 tabular-nums">
                                 /{session.targetParticipants}
                               </span>
@@ -1281,8 +1706,12 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                           </td>
                           <td className="py-3 px-3 align-top text-center">
                             <button
+                              type="button"
+                              disabled={!isAdmin}
                               onClick={() => handleToggleSessionStatus(session)}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                                isAdmin ? 'cursor-pointer' : 'cursor-default opacity-90'
+                              } ${
                                 session.status === 'completed'
                                   ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
                                   : session.status === 'in_progress'
@@ -1305,13 +1734,17 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                             </button>
                           </td>
                           <td className="py-3 px-3 align-top text-right">
-                            <button
-                              onClick={() => handleDeleteSession(session.id)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition-colors cursor-pointer"
-                              title="ลบรายการนี้"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            {isAdmin ? (
+                              <button
+                                onClick={() => handleDeleteSession(session.id)}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition-colors cursor-pointer"
+                                title="ลบรายการนี้"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">—</span>
+                            )}
                           </td>
                         </tr>
                       );
@@ -1324,6 +1757,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
 
           {/* =================================================================
               TAB 2: TECHNOLOGY BEHAVIOR & CLASSROOM DISCUSSION EVALUATION
+              (DUAL ROLE: STUDENT SELF-EVALUATION + TEACHER EVALUATION)
           ================================================================== */}
           {activeTab === 'behavior' && (
             <div className="space-y-6">
@@ -1331,18 +1765,22 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
                   <div className="text-xs text-slate-500 dark:text-slate-400">
-                    {isBehaviorFilterActive ? 'รายการที่ตรงเงื่อนไข' : 'จำนวนนักเรียนที่บันทึกประเมิน'}
+                    {isBehaviorFilterActive
+                      ? 'รายการที่ตรงเงื่อนไข'
+                      : isAdmin
+                      ? 'รายการประเมินทั้งหมด (ครู + นักเรียน)'
+                      : 'รายการประเมินของฉัน'}
                   </div>
                   <div className="mt-1 text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
                     {filteredBehaviorSummary.count} รายการ
                     {isBehaviorFilterActive && (
                       <span className="text-xs font-medium text-slate-400 ml-1.5">
-                        / {state.behaviorRecords.length}
+                        / {visibleBehaviorRecords.length}
                       </span>
                     )}
                   </div>
-                  <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    เครื่องมือวัดผลข้อ 3 (หน้า 5)
+                  <div className="mt-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    ครูประเมิน {filteredBehaviorSummary.teacherCount} · นักเรียนประเมินตนเอง {filteredBehaviorSummary.studentSelfCount}
                   </div>
                 </div>
                 <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
@@ -1375,23 +1813,43 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                     {filteredBehaviorSummary.passGoodPercent}%
                   </div>
                   <div className="mt-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                    {filteredBehaviorSummary.passGoodCount} จาก {filteredBehaviorSummary.count} รายการ (เฉลี่ย {filteredBehaviorSummary.avgPercent}%)
+                    ครูเฉลี่ย {filteredBehaviorSummary.teacherAvgPercent}% · ตนเองเฉลี่ย {filteredBehaviorSummary.studentSelfAvgPercent}%
                   </div>
                 </div>
               </div>
 
-              {/* Recording Form */}
+              {/* Dual-Role Recording Form */}
               <form
                 onSubmit={handleAddBehaviorRecord}
-                className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 space-y-4"
+                className={`p-5 rounded-xl border space-y-4 ${
+                  isAdmin
+                    ? 'border-indigo-200 dark:border-indigo-900 bg-indigo-50/40 dark:bg-indigo-950/20'
+                    : 'border-emerald-200 dark:border-emerald-900 bg-emerald-50/40 dark:bg-emerald-950/20'
+                }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
+                    <div className="inline-flex items-center gap-1.5 text-xs font-bold mb-1">
+                      {isAdmin ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 dark:bg-indigo-900/60 dark:text-indigo-200">
+                          <GraduationCap className="w-3.5 h-3.5" />
+                          แบบประเมินโดยคุณครู (ประเมินนักเรียน)
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">
+                          <UserCheck className="w-3.5 h-3.5" />
+                          แบบประเมินตนเอง (สำหรับนักเรียน)
+                        </span>
+                      )}
+                    </div>
                     <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                      บันทึกผลการสังเกตพฤติกรรม ICT และการอภิปรายในชั้นเรียน
+                      {isAdmin
+                        ? 'บันทึกผลการสังเกตพฤติกรรม ICT และการอภิปรายของนักเรียน'
+                        : 'ประเมินตนเองด้านพฤติกรรมการใช้เทคโนโลยีและการอภิปรายในชั้นเรียน'}
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       เกณฑ์คะแนน 4 ระดับ: 4 = ดีเยี่ยม · 3 = ดี · 2 = พอใช้ · 1 = ควรปรับปรุง
+                      {!isAdmin && ' · ส่งประเมินตนเองรับ +15 แต้ม/กิจกรรม และครูจะเห็นผลการประเมินเพื่อเทียบเคียง'}
                     </p>
                   </div>
                 </div>
@@ -1399,24 +1857,42 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                   <div>
                     <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      ชื่อ-สกุลนักเรียน
+                      {isAdmin ? 'ชื่อ-สกุลนักเรียนที่ประเมิน' : 'ชื่อ-สกุลนักเรียน (ผู้ประเมินตนเอง)'}
                     </label>
                     <input
                       type="text"
                       required
-                      list="project2570-roster-names"
+                      list={isAdmin ? 'project2570-roster-names' : undefined}
                       value={newBehavior.studentName}
-                      onChange={(e) =>
-                        setNewBehavior((p) => ({ ...p, studentName: e.target.value }))
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const matchedStudent = isAdmin
+                          ? roster.find((stu) => stu.name === val)
+                          : undefined;
+                        setNewBehavior((p) => ({
+                          ...p,
+                          studentName: val,
+                          ...(matchedStudent?.fullGradeText
+                            ? { gradeRoom: matchedStudent.fullGradeText }
+                            : {}),
+                        }));
+                      }}
+                      placeholder={
+                        isAdmin
+                          ? 'พิมพ์หรือเลือกชื่อนักเรียนจาก ปพ.5...'
+                          : 'ชื่อ-สกุลของนักเรียน...'
                       }
-                      placeholder="พิมพ์หรือเลือกชื่อนักเรียน..."
                       className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
                     />
-                    <datalist id="project2570-roster-names">
-                      {roster.slice(0, 40).map((stu) => (
-                        <option key={stu.id} value={stu.name} />
-                      ))}
-                    </datalist>
+                    {isAdmin && (
+                      <datalist id="project2570-roster-names">
+                        {roster.slice(0, 60).map((stu) => (
+                          <option key={stu.id} value={stu.name}>
+                            {stu.fullGradeText}
+                          </option>
+                        ))}
+                      </datalist>
+                    )}
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -1482,7 +1958,9 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                             }
                             className={`py-1.5 rounded-md font-bold tabular-nums border cursor-pointer transition-colors ${
                               newBehavior[item.key] === score
-                                ? 'bg-indigo-600 text-white border-indigo-600'
+                                ? isAdmin
+                                  ? 'bg-indigo-600 text-white border-indigo-600'
+                                  : 'bg-emerald-600 text-white border-emerald-600'
                                 : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                             }`}
                           >
@@ -1497,72 +1975,114 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                 <div className="flex flex-col sm:flex-row gap-3">
                   <input
                     type="text"
+                    maxLength={400}
                     value={newBehavior.notes}
                     onChange={(e) => setNewBehavior((p) => ({ ...p, notes: e.target.value }))}
-                    placeholder="บันทึกพฤติกรรมเด่นหรือข้อสังเกตระหว่างการอภิปรายในชั้นเรียน..."
+                    placeholder={
+                      isAdmin
+                        ? 'บันทึกพฤติกรรมเด่นหรือข้อสังเกตของครูระหว่างการอภิปรายในชั้นเรียน...'
+                        : 'สะท้อนคิดของตนเอง: สิ่งที่ฉันทำได้ดีและสิ่งที่อยากพัฒนาเพิ่มเติม...'
+                    }
                     className="flex-1 p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm text-slate-900 dark:text-white"
                   />
                   <button
                     type="submit"
-                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-sm cursor-pointer"
+                    className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-white text-xs sm:text-sm font-bold shadow-sm cursor-pointer transition-colors ${
+                      isAdmin
+                        ? 'bg-indigo-600 hover:bg-indigo-700'
+                        : 'bg-emerald-600 hover:bg-emerald-700'
+                    }`}
                   >
                     <Plus className="w-4 h-4" />
-                    <span>บันทึกผลประเมิน</span>
+                    <span>{isAdmin ? 'บันทึกผลประเมิน (ครู)' : 'ส่งแบบประเมินตนเอง (+15 แต้ม)'}</span>
                   </button>
                 </div>
               </form>
 
-              {/* Behavior Search & Activity Filter Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="relative flex-1 min-w-[220px] max-w-sm">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={behaviorSearchQuery}
-                    onChange={(e) => setBehaviorSearchQuery(e.target.value)}
-                    placeholder="ค้นหาชื่อนักเรียน, ห้อง เช่น 4/2, ป.5/5, บันทึกสังเกต..."
-                    className="w-full pl-8 pr-7 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-400"
-                  />
-                  {behaviorSearchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setBehaviorSearchQuery('')}
-                      aria-label="ล้างคำค้นหาพฤติกรรม"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+              {/* Behavior Search, Role Filter & Activity Filter Bar */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    {(
+                      [
+                        { id: 'all', label: `ทั้งหมด (${visibleBehaviorRoleCounts.total})` },
+                        { id: 'teacher', label: `ครูประเมิน (${visibleBehaviorRoleCounts.teacher})` },
+                        {
+                          id: 'student',
+                          label: `นักเรียนประเมินตนเอง (${visibleBehaviorRoleCounts.student})`,
+                        },
+                      ] as const
+                    ).map((roleTab) => (
+                      <button
+                        key={roleTab.id}
+                        type="button"
+                        onClick={() => setBehaviorRoleFilter(roleTab.id)}
+                        className={`px-3 py-1.5 rounded-lg font-bold border transition-colors cursor-pointer ${
+                          behaviorRoleFilter === roleTab.id
+                            ? roleTab.id === 'student'
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {roleTab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    {(['all', 1, 2, 3, 4] as const).map((actNo) => (
+                      <button
+                        key={String(actNo)}
+                        type="button"
+                        onClick={() => setBehaviorActivityFilter(actNo)}
+                        className={`px-2.5 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer ${
+                          behaviorActivityFilter === actNo
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {actNo === 'all' ? 'ทุกกิจกรรม' : `กิจกรรม ${actNo}`}
+                      </button>
+                    ))}
+                    {isBehaviorFilterActive && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBehaviorSearchQuery('');
+                          setBehaviorActivityFilter('all');
+                          setBehaviorRoleFilter('all');
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg font-bold text-indigo-700 dark:text-indigo-300 hover:underline cursor-pointer"
+                      >
+                        ล้างตัวกรอง
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  {(['all', 1, 2, 3, 4] as const).map((actNo) => (
-                    <button
-                      key={String(actNo)}
-                      type="button"
-                      onClick={() => setBehaviorActivityFilter(actNo)}
-                      className={`px-2.5 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer ${
-                        behaviorActivityFilter === actNo
-                          ? 'bg-indigo-600 text-white border-indigo-600'
-                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      {actNo === 'all' ? 'ทุกกิจกรรม' : `กิจกรรม ${actNo}`}
-                    </button>
-                  ))}
-                  {isBehaviorFilterActive && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBehaviorSearchQuery('');
-                        setBehaviorActivityFilter('all');
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg font-bold text-indigo-700 dark:text-indigo-300 hover:underline cursor-pointer"
-                    >
-                      ล้างตัวกรอง
-                    </button>
-                  )}
-                </div>
+                {isAdmin && (
+                  <div className="relative max-w-sm">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={behaviorSearchQuery}
+                      onChange={(e) => setBehaviorSearchQuery(e.target.value)}
+                      placeholder="ค้นหาชื่อนักเรียน, ห้อง เช่น 4/2, ป.5/5, บันทึกสังเกต..."
+                      className="w-full pl-8 pr-7 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                    />
+                    {behaviorSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setBehaviorSearchQuery('')}
+                        aria-label="ล้างคำค้นหาพฤติกรรม"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Records Table */}
@@ -1571,11 +2091,12 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                   <thead>
                     <tr className="bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
                       <th className="py-3 px-3 font-bold">นักเรียน / ห้อง</th>
+                      <th className="py-3 px-3 font-bold text-center">ผู้ประเมิน</th>
                       <th className="py-3 px-3 font-bold text-center">พฤติกรรม ICT (16)</th>
                       <th className="py-3 px-3 font-bold text-center">การอภิปราย (8)</th>
                       <th className="py-3 px-3 font-bold text-center">รวม (24)</th>
                       <th className="py-3 px-3 font-bold text-center">ระดับคุณภาพ</th>
-                      <th className="py-3 px-3 font-bold">บันทึกสังเกต</th>
+                      <th className="py-3 px-3 font-bold">บันทึกสังเกต / สะท้อนคิด</th>
                       <th className="py-3 px-3 font-bold text-right">ลบ</th>
                     </tr>
                   </thead>
@@ -1583,64 +2104,88 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                     {filteredBehaviorRecords.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={7}
+                          colSpan={8}
                           className="py-10 px-4 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400"
                         >
-                          {state.behaviorRecords.length === 0
-                            ? 'ยังไม่มีบันทึกการประเมินพฤติกรรม ICT ในระบบ'
-                            : 'ไม่พบบันทึกพฤติกรรมที่ตรงกับคำค้นหาหรือกิจกรรมที่เลือก'}
+                          {visibleBehaviorRecords.length === 0
+                            ? isAdmin
+                              ? 'ยังไม่มีบันทึกการประเมินพฤติกรรม ICT ในระบบ (ทั้งครูและนักเรียนสามารถเริ่มประเมินได้จากแบบฟอร์มด้านบน)'
+                              : 'ยังไม่มีประวัติการประเมินของคุณ — ลองส่งแบบประเมินตนเองด้านบนเพื่อรับ +15 แต้ม'
+                            : 'ไม่พบบันทึกพฤติกรรมที่ตรงกับเงื่อนไขที่เลือก'}
                         </td>
                       </tr>
                     ) : (
-                    filteredBehaviorRecords.map((rec) => {
-                      const ev = evaluateBehaviorRecord(rec);
-                      return (
-                        <tr key={rec.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                          <td className="py-3 px-3">
-                            <div className="font-bold text-slate-900 dark:text-white">
-                              {rec.studentName}
-                            </div>
-                            <div className="text-xs text-slate-500 dark:text-slate-400">
-                              {rec.gradeRoom} · กิจกรรมที่ {rec.activityNo} · {rec.dateText}
-                            </div>
-                          </td>
-                          <td className="py-3 px-3 text-center font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
-                            {ev.behaviorSum16}/16
-                          </td>
-                          <td className="py-3 px-3 text-center font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
-                            {ev.discussionSum8}/8
-                          </td>
-                          <td className="py-3 px-3 text-center font-extrabold text-indigo-700 dark:text-indigo-300 tabular-nums">
-                            {ev.totalScore24}/24 ({ev.percent}%)
-                          </td>
-                          <td className="py-3 px-3 text-center">
-                            <span
-                              className={`text-xs font-bold ${
-                                ev.qualityLevel === 'ดีเยี่ยม'
-                                  ? 'text-emerald-700 dark:text-emerald-400'
-                                  : ev.qualityLevel === 'ดี'
-                                  ? 'text-indigo-700 dark:text-indigo-400'
-                                  : 'text-amber-700 dark:text-amber-400'
-                              }`}
-                            >
-                              {ev.qualityLevel}
-                            </span>
-                          </td>
-                          <td className="py-3 px-3 text-xs text-slate-600 dark:text-slate-300 max-w-xs">
-                            {rec.notes || '—'}
-                          </td>
-                          <td className="py-3 px-3 text-right">
-                            <button
-                              onClick={() => handleDeleteBehaviorRecord(rec.id)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer"
-                              title="ลบรายการ"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    }))}
+                      filteredBehaviorRecords.map((rec) => {
+                        const ev = evaluateBehaviorRecord(rec);
+                        const isStudentSelf = rec.evaluatorRole === 'student';
+                        const canDelete =
+                          isAdmin || (isStudentSelf && rec.ownerId === currentLearnerUid);
+                        return (
+                          <tr
+                            key={rec.id}
+                            className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                          >
+                            <td className="py-3 px-3">
+                              <div className="font-bold text-slate-900 dark:text-white">
+                                {rec.studentName}
+                              </div>
+                              <div className="text-xs text-slate-500 dark:text-slate-400">
+                                {rec.gradeRoom} · กิจกรรมที่ {rec.activityNo} · {rec.dateText}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 text-center whitespace-nowrap">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+                                  isStudentSelf
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
+                                    : 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800'
+                                }`}
+                              >
+                                {isStudentSelf ? 'นักเรียนประเมินตนเอง' : 'ครูประเมิน'}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 text-center font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                              {ev.behaviorSum16}/16
+                            </td>
+                            <td className="py-3 px-3 text-center font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                              {ev.discussionSum8}/8
+                            </td>
+                            <td className="py-3 px-3 text-center font-extrabold text-indigo-700 dark:text-indigo-300 tabular-nums">
+                              {ev.totalScore24}/24 ({ev.percent}%)
+                            </td>
+                            <td className="py-3 px-3 text-center">
+                              <span
+                                className={`text-xs font-bold ${
+                                  ev.qualityLevel === 'ดีเยี่ยม'
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : ev.qualityLevel === 'ดี'
+                                    ? 'text-indigo-700 dark:text-indigo-400'
+                                    : 'text-amber-700 dark:text-amber-400'
+                                }`}
+                              >
+                                {ev.qualityLevel}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 text-xs text-slate-600 dark:text-slate-300 max-w-xs">
+                              {rec.notes || '—'}
+                            </td>
+                            <td className="py-3 px-3 text-right">
+                              {canDelete ? (
+                                <button
+                                  onClick={() => handleDeleteBehaviorRecord(rec)}
+                                  className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer"
+                                  title="ลบรายการ"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              ) : (
+                                <span className="text-[11px] text-slate-400">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -1648,266 +2193,433 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
           )}
 
           {/* =================================================================
-              TAB 3: STUDENT SATISFACTION SURVEY (5-LEVEL LIKERT SCALE — KPI #4)
+              TAB 3: STUDENT SATISFACTION SURVEY (STUDENT EVALUATOR ONLY — KPI #4)
           ================================================================== */}
           {activeTab === 'satisfaction' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Left: Interactive Student Survey Form */}
-              <form
-                onSubmit={handleSubmitSurvey}
-                className="lg:col-span-7 p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4"
-              >
-                <div>
-                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
-                    แบบประเมินความพึงพอใจของผู้เรียนต่อโครงการ Coder Kids 2570
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    ระดับ 5 = มากที่สุด · 4 = มาก · 3 = ปานกลาง · 2 = น้อย · 1 = ควรปรับปรุง
-                  </p>
-                </div>
-
-                {surveySubmittedBanner && (
-                  <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>
-                      ขอบคุณที่ร่วมประเมินความพึงพอใจ! ข้อมูลถูกนำเข้าสู่สถิติรายงานผลโครงการเรียบร้อยแล้ว
-                    </span>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      ชื่อผู้ประเมิน (นักเรียน)
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={surveyForm.respondentName}
-                      onChange={(e) =>
-                        setSurveyForm((p) => ({ ...p, respondentName: e.target.value }))
-                      }
-                      className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      ระดับชั้น / ห้อง
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={surveyForm.gradeRoom}
-                      onChange={(e) => setSurveyForm((p) => ({ ...p, gradeRoom: e.target.value }))}
-                      className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  {SATISFACTION_ITEMS.map((item) => (
-                    <div
-                      key={item.key}
-                      className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40"
-                    >
-                      <div className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 mb-2">
-                        {item.label}
-                      </div>
-                      <div className="grid grid-cols-5 gap-1.5">
-                        {[1, 2, 3, 4, 5].map((score) => {
-                          const selected = surveyForm[item.key] === score;
-                          return (
-                            <button
-                              key={score}
-                              type="button"
-                              onClick={() =>
-                                setSurveyForm((prev) => ({ ...prev, [item.key]: score }))
-                              }
-                              className={`py-2 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1 tabular-nums ${
-                                selected
-                                  ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
-                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-amber-300'
-                              }`}
-                            >
-                              <Star className={`w-3.5 h-3.5 ${selected ? 'fill-current' : ''}`} />
-                              <span>{score}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
+            <div className="space-y-5">
+              {isAdmin ? (
+                /* ---------------- TEACHER VIEW: ANALYTICS & STUDENT RESPONSES ONLY ---------------- */
+                <div className="space-y-5">
+                  <div className="p-4 rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/60 dark:bg-amber-950/25 flex flex-wrap items-start gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-900/60 flex items-center justify-center text-amber-700 dark:text-amber-300 shrink-0">
+                      <Lock className="w-4 h-4" />
                     </div>
-                  ))}
-                </div>
-
-                <div className="text-xs">
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    กิจกรรมที่ชื่นชอบมากที่สุดในโครงการ
-                  </label>
-                  <select
-                    value={surveyForm.favoriteActivity}
-                    onChange={(e) =>
-                      setSurveyForm((p) => ({
-                        ...p,
-                        favoriteActivity: Number(e.target.value) as ProjectActivityNo,
-                      }))
-                    }
-                    className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
-                  >
-                    {CODER_KIDS_PROJECT_2570_META.activities.map((a) => (
-                      <option key={a.activityNo} value={a.activityNo}>
-                        กิจกรรมที่ {a.activityNo}: {a.shortTitle}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="text-xs">
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    สิ่งที่ประทับใจหรือข้อเสนอแนะเพิ่มเติม (ไม่บังคับ)
-                  </label>
-                  <textarea
-                    rows={2}
-                    maxLength={400}
-                    value={surveyForm.suggestion}
-                    onChange={(e) => setSurveyForm((p) => ({ ...p, suggestion: e.target.value }))}
-                    placeholder="เช่น อยากให้เพิ่มโจทย์สร้างเกม Scratch และบอร์ด Micro:bit มากขึ้น..."
-                    className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-sm transition-colors cursor-pointer"
-                >
-                  ส่งแบบประเมินความพึงพอใจ
-                </button>
-              </form>
-
-              {/* Right: Live Satisfaction Analytics */}
-              <div className="lg:col-span-5 space-y-4">
-                <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                      {isSurveyFilterActive
-                        ? 'ผลความพึงพอใจ (ตามคำค้นหา)'
-                        : 'สรุปผลตัวชี้วัดข้อ 4 (ความพึงพอใจระดับดีขึ้นไป)'}
-                    </div>
-                    <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
-                      ผู้ตอบ {filteredSatisfactionSummary.count}
-                      {isSurveyFilterActive ? ` / ${state.surveys.length}` : ''} คน
-                    </span>
-                  </div>
-
-                  {/* Search Filter for Survey Responses & Live Filtered Stats */}
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={surveySearchQuery}
-                      onChange={(e) => setSurveySearchQuery(e.target.value)}
-                      placeholder="กรองตามชื่อผู้ประเมิน, ห้อง (เช่น 4/2, ป.5/5) หรือข้อเสนอแนะ..."
-                      className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-400"
-                    />
-                    {surveySearchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setSurveySearchQuery('')}
-                        aria-label="ล้างคำค้นหาแบบประเมิน"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">ค่าเฉลี่ยรวม</div>
-                      <div className="text-2xl font-extrabold text-amber-600 dark:text-amber-400 tabular-nums mt-0.5">
-                        {filteredSatisfactionSummary.overallAvg5.toFixed(2)} / 5.00
+                    <div className="flex-1 min-w-[240px]">
+                      <div className="text-sm font-extrabold text-slate-900 dark:text-white">
+                        แบบประเมินความพึงพอใจสำหรับ “นักเรียนเป็นผู้ประเมินเท่านั้น”
                       </div>
-                      <div className="text-xs font-semibold text-slate-700 dark:text-slate-300 mt-1">
-                        ระดับ: {filteredSatisfactionSummary.qualityLabel}
-                      </div>
-                    </div>
-                    <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">
-                        พึงพอใจระดับดีขึ้นไป
-                      </div>
-                      <div className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5">
-                        {filteredSatisfactionSummary.goodOrHigherPercent}%
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                        {filteredSatisfactionSummary.goodOrHigherCount}/{filteredSatisfactionSummary.count} คน (เป้า &ge; 85%)
-                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
+                        ในโหมดคุณครู ระบบจะแสดงสรุปผลสถิติความพึงพอใจ ค่าเฉลี่ยรายข้อ กิจกรรมที่นักเรียนชื่นชอบ และข้อเสนอแนะทั้งหมดจากนักเรียนเพื่อนำเข้าสู่รายงานผล A4 (หากคุณครูต้องการทดลองทำแบบประเมิน สามารถสลับเป็น <strong>“มุมมองนักเรียน”</strong> ที่แถบด้านบนได้)
+                      </p>
                     </div>
                   </div>
 
-                  {/* Per-item averages */}
-                  <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-700">
-                    {SATISFACTION_ITEMS.map((item) => {
-                      const avg = filteredSatisfactionSummary.itemAverages[item.key];
-                      const pct = Math.min(100, Math.round((avg / 5) * 100));
-                      return (
-                        <div key={item.key} className="space-y-1">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="text-slate-700 dark:text-slate-300 truncate pr-2">
-                              {item.label}
-                            </span>
-                            <span className="font-bold text-slate-900 dark:text-white tabular-nums shrink-0">
-                              {avg.toFixed(2)}
-                            </span>
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    {/* Left: Aggregated Satisfaction Analytics */}
+                    <div className="lg:col-span-5 space-y-4">
+                      <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                            {isSurveyFilterActive
+                              ? 'ผลความพึงพอใจ (ตามคำค้นหา)'
+                              : 'สรุปผลตัวชี้วัดข้อ 4 (ความพึงพอใจระดับดีขึ้นไป)'}
                           </div>
-                          <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-amber-500"
-                              style={{ width: `${pct}%` }}
-                            />
+                          <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
+                            นักเรียนตอบ {filteredSatisfactionSummary.count}
+                            {isSurveyFilterActive ? ` / ${state.surveys.length}` : ''} คน
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                            <div className="text-xs text-slate-500 dark:text-slate-400">ค่าเฉลี่ยรวม</div>
+                            <div className="text-2xl font-extrabold text-amber-600 dark:text-amber-400 tabular-nums mt-0.5">
+                              {filteredSatisfactionSummary.overallAvg5.toFixed(2)} / 5.00
+                            </div>
+                            <div className="text-xs font-semibold text-slate-700 dark:text-slate-300 mt-1">
+                              ระดับ: {filteredSatisfactionSummary.qualityLabel}
+                            </div>
+                          </div>
+                          <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                            <div className="text-xs text-slate-500 dark:text-slate-400">
+                              พึงพอใจระดับดีขึ้นไป
+                            </div>
+                            <div className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums mt-0.5">
+                              {filteredSatisfactionSummary.goodOrHigherPercent}%
+                            </div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                              {filteredSatisfactionSummary.goodOrHigherCount}/{filteredSatisfactionSummary.count} คน (เป้า &ge; 85%)
+                            </div>
                           </div>
                         </div>
-                      );
-                    })}
+
+                        {/* Per-item averages */}
+                        <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-700">
+                          {SATISFACTION_ITEMS.map((item) => {
+                            const avg = filteredSatisfactionSummary.itemAverages[item.key];
+                            const pct = Math.min(100, Math.round((avg / 5) * 100));
+                            return (
+                              <div key={item.key} className="space-y-1">
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="text-slate-700 dark:text-slate-300 truncate pr-2">
+                                    {item.label}
+                                  </span>
+                                  <span className="font-bold text-slate-900 dark:text-white tabular-nums shrink-0">
+                                    {avg.toFixed(2)}
+                                  </span>
+                                </div>
+                                <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-amber-500"
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Favorite Activity Breakdown */}
+                        <div className="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2">
+                          <div className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                            กิจกรรมที่นักเรียนชื่นชอบมากที่สุด
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 text-xs">
+                            {CODER_KIDS_PROJECT_2570_META.activities.map((a) => {
+                              const votes = favoriteActivityBreakdown[a.activityNo];
+                              const pct =
+                                filteredSurveys.length > 0
+                                  ? Math.round((votes / filteredSurveys.length) * 100)
+                                  : 0;
+                              return (
+                                <div
+                                  key={a.activityNo}
+                                  className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                                >
+                                  <div className="font-bold text-slate-800 dark:text-slate-200 truncate">
+                                    กิจกรรมที่ {a.activityNo}: {a.shortTitle}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                                    {votes} คน ({pct}%)
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right: Searchable Student Responses List */}
+                    <div className="lg:col-span-7 p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                          รายการคำตอบและข้อเสนอแนะจากนักเรียน ({filteredSurveys.length} คน)
+                        </h4>
+                      </div>
+
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={surveySearchQuery}
+                          onChange={(e) => setSurveySearchQuery(e.target.value)}
+                          placeholder="ค้นหาชื่อนักเรียน, ห้อง (เช่น 4/2, ป.5/5) หรือข้อเสนอแนะ..."
+                          className="w-full pl-8 pr-7 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                        />
+                        {surveySearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setSurveySearchQuery('')}
+                            aria-label="ล้างคำค้นหาแบบประเมิน"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
+                        {filteredSurveys.length === 0 ? (
+                          <div className="py-12 text-center text-xs sm:text-sm text-slate-400">
+                            {state.surveys.length === 0
+                              ? 'ยังไม่มีนักเรียนส่งแบบประเมินความพึงพอใจ — ให้นักเรียนเข้าสู่ระบบแล้วประเมินในแท็บนี้หรือปุ่ม "ประเมินความพึงพอใจ" ในโมดูล 4'
+                              : 'ไม่พบข้อมูลแบบประเมินที่ตรงกับคำค้นหา'}
+                          </div>
+                        ) : (
+                          filteredSurveys.map((s) => {
+                            const avgRow =
+                              (s.q1Content +
+                                s.q2CodingFun +
+                                s.q3SafetyAware +
+                                s.q4ToolsMedia +
+                                s.q5Overall) /
+                              5;
+                            const favMeta = CODER_KIDS_PROJECT_2570_META.activities.find(
+                              (a) => a.activityNo === s.favoriteActivity
+                            );
+                            return (
+                              <div
+                                key={s.id}
+                                className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70 text-xs space-y-1.5"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div>
+                                    <span className="font-bold text-slate-900 dark:text-white">
+                                      {s.respondentName}
+                                    </span>{' '}
+                                    <span className="text-slate-500 dark:text-slate-400">
+                                      ({s.gradeRoom})
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <span className="font-extrabold text-amber-600 dark:text-amber-400 tabular-nums">
+                                      {avgRow.toFixed(1)} / 5.0
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteSurvey(s.id)}
+                                      className="p-1 text-slate-400 hover:text-rose-600 rounded cursor-pointer"
+                                      title="ลบรายการแบบประเมินนี้"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                                <div className="text-[11px] text-indigo-700 dark:text-indigo-300 font-semibold">
+                                  กิจกรรมที่ชอบมากที่สุด: กิจกรรมที่ {s.favoriteActivity}{' '}
+                                  {favMeta ? `“${favMeta.shortTitle}”` : ''}
+                                </div>
+                                {s.suggestion && (
+                                  <p className="text-slate-700 dark:text-slate-300">
+                                    “{s.suggestion}”
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </div>
-
-                {/* Recent Suggestions */}
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                      เสียงสะท้อนและข้อเสนอแนะจากผู้เรียนล่าสุด
-                    </h4>
-                    <span className="text-[11px] text-slate-400 tabular-nums">
-                      แสดง {Math.min(8, filteredSurveys.length)} จาก {filteredSurveys.length} รายการ
-                    </span>
-                  </div>
-                  <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                    {filteredSurveys.length === 0 ? (
-                      <div className="py-6 text-center text-xs text-slate-400">
-                        ไม่พบข้อมูลแบบประเมินที่ตรงกับคำค้นหา
+              ) : (
+                /* ---------------- STUDENT VIEW: INTERACTIVE SATISFACTION SURVEY FORM ---------------- */
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  {/* Left: Interactive Student Survey Form */}
+                  <form
+                    onSubmit={handleSubmitSurvey}
+                    className="lg:col-span-7 p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4"
+                  >
+                    <div>
+                      <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200 text-xs font-bold mb-1.5">
+                        <UserCheck className="w-3.5 h-3.5" />
+                        <span>สำหรับนักเรียนประเมินความพึงพอใจ</span>
                       </div>
-                    ) : (
-                      filteredSurveys.slice(0, 8).map((s) => (
+                      <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                        แบบประเมินความพึงพอใจของผู้เรียนต่อโครงการ Coder Kids 2570
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        ระดับ 5 = มากที่สุด · 4 = มาก · 3 = ปานกลาง · 2 = น้อย · 1 = ควรปรับปรุง · ส่งแบบประเมินรับ +20 แต้ม
+                      </p>
+                    </div>
+
+                    {(surveySubmittedBanner || myOwnSurvey) && (
+                      <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>
+                          {surveySubmittedBanner
+                            ? 'ขอบคุณที่ร่วมประเมินความพึงพอใจ! ข้อมูลถูกส่งให้คุณครูและนำเข้าสู่สถิติรายงานผลโครงการเรียบร้อยแล้ว'
+                            : 'คุณเคยส่งแบบประเมินความพึงพอใจไว้แล้ว — สามารถปรับคะแนนหรือข้อเสนอแนะแล้วกดบันทึกอัปเดตได้'}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          ชื่อผู้ประเมิน (นักเรียน)
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={surveyForm.respondentName}
+                          onChange={(e) =>
+                            setSurveyForm((p) => ({ ...p, respondentName: e.target.value }))
+                          }
+                          className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          ระดับชั้น / ห้อง
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={surveyForm.gradeRoom}
+                          onChange={(e) =>
+                            setSurveyForm((p) => ({ ...p, gradeRoom: e.target.value }))
+                          }
+                          className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      {SATISFACTION_ITEMS.map((item) => (
                         <div
-                          key={s.id}
-                          className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 text-xs space-y-1"
+                          key={item.key}
+                          className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40"
                         >
-                          <div className="flex items-center justify-between">
-                            <span className="font-bold text-slate-900 dark:text-white">
-                              {s.respondentName} ({s.gradeRoom})
-                            </span>
-                            <span className="font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                              {((s.q1Content + s.q2CodingFun + s.q3SafetyAware + s.q4ToolsMedia + s.q5Overall) / 5).toFixed(1)} / 5
-                            </span>
+                          <div className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 mb-2">
+                            {item.label}
                           </div>
-                          {s.suggestion && (
-                            <p className="text-slate-600 dark:text-slate-300">“{s.suggestion}”</p>
+                          <div className="grid grid-cols-5 gap-1.5">
+                            {[1, 2, 3, 4, 5].map((score) => {
+                              const selected = surveyForm[item.key] === score;
+                              return (
+                                <button
+                                  key={score}
+                                  type="button"
+                                  onClick={() =>
+                                    setSurveyForm((prev) => ({ ...prev, [item.key]: score }))
+                                  }
+                                  className={`py-2 rounded-lg text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1 tabular-nums ${
+                                    selected
+                                      ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
+                                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-amber-300'
+                                  }`}
+                                >
+                                  <Star
+                                    className={`w-3.5 h-3.5 ${selected ? 'fill-current' : ''}`}
+                                  />
+                                  <span>{score}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="text-xs">
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        กิจกรรมที่ชื่นชอบมากที่สุดในโครงการ
+                      </label>
+                      <select
+                        value={surveyForm.favoriteActivity}
+                        onChange={(e) =>
+                          setSurveyForm((p) => ({
+                            ...p,
+                            favoriteActivity: Number(e.target.value) as ProjectActivityNo,
+                          }))
+                        }
+                        className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                      >
+                        {CODER_KIDS_PROJECT_2570_META.activities.map((a) => (
+                          <option key={a.activityNo} value={a.activityNo}>
+                            กิจกรรมที่ {a.activityNo}: {a.shortTitle}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="text-xs">
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        สิ่งที่ประทับใจหรือข้อเสนอแนะเพิ่มเติม (ไม่บังคับ)
+                      </label>
+                      <textarea
+                        rows={2}
+                        maxLength={400}
+                        value={surveyForm.suggestion}
+                        onChange={(e) =>
+                          setSurveyForm((p) => ({ ...p, suggestion: e.target.value }))
+                        }
+                        placeholder="เช่น อยากให้เพิ่มโจทย์สร้างเกม Scratch และบอร์ด Micro:bit มากขึ้น..."
+                        className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-sm transition-colors cursor-pointer"
+                    >
+                      {myOwnSurvey
+                        ? 'อัปเดตแบบประเมินความพึงพอใจของฉัน'
+                        : 'ส่งแบบประเมินความพึงพอใจ (+20 แต้ม)'}
+                    </button>
+                  </form>
+
+                  {/* Right: Student's Own Submission Summary */}
+                  <div className="lg:col-span-5 space-y-4">
+                    <div className="p-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-4">
+                      <div className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                        สถานะการประเมินความพึงพอใจของฉัน
+                      </div>
+
+                      {myOwnSurvey ? (
+                        <div className="space-y-3">
+                          <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 space-y-1">
+                            <div className="text-xs text-slate-500 dark:text-slate-400">
+                              คะแนนเฉลี่ยความพึงพอใจที่คุณให้
+                            </div>
+                            <div className="text-2xl font-extrabold text-amber-600 dark:text-amber-400 tabular-nums">
+                              {(
+                                (myOwnSurvey.q1Content +
+                                  myOwnSurvey.q2CodingFun +
+                                  myOwnSurvey.q3SafetyAware +
+                                  myOwnSurvey.q4ToolsMedia +
+                                  myOwnSurvey.q5Overall) /
+                                5
+                              ).toFixed(2)}{' '}
+                              / 5.00
+                            </div>
+                            <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                              ส่งเรียบร้อยแล้ว · {myOwnSurvey.respondentName} ({myOwnSurvey.gradeRoom})
+                            </div>
+                          </div>
+
+                          <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-700 text-xs">
+                            {SATISFACTION_ITEMS.map((item) => {
+                              const val = myOwnSurvey[item.key];
+                              return (
+                                <div key={item.key} className="flex items-center justify-between gap-2">
+                                  <span className="text-slate-600 dark:text-slate-300 truncate">
+                                    {item.label}
+                                  </span>
+                                  <span className="font-bold text-amber-600 dark:text-amber-400 tabular-nums shrink-0">
+                                    {val} / 5
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {myOwnSurvey.suggestion && (
+                            <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300">
+                              <div className="font-bold text-slate-700 dark:text-slate-200 mb-0.5">
+                                ข้อเสนอแนะของคุณ:
+                              </div>
+                              “{myOwnSurvey.suggestion}”
+                            </div>
                           )}
                         </div>
-                      ))
-                    )}
+                      ) : (
+                        <div className="p-6 rounded-xl bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-2">
+                          <HeartHandshake className="w-8 h-8 text-indigo-500 mx-auto" />
+                          <div className="text-sm font-bold text-slate-800 dark:text-white">
+                            ยังไม่ได้ส่งแบบประเมินความพึงพอใจ
+                          </div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            กรอกคะแนนความพึงพอใจ 5 ข้อทางด้านซ้ายและเลือกกิจกรรมที่ชอบที่สุด เพื่อช่วยคุณครูพัฒนาโครงการ Coder Kids ให้ดียิ่งขึ้น
+                          </p>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -2349,6 +3061,12 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                         <tr>
                           <td className="border border-slate-300 py-2 px-2.5">
                             4. พฤติกรรมการใช้เทคโนโลยีอย่างปลอดภัย มีจริยธรรม และการอภิปรายในชั้นเรียน
+                            {(projectSummary.behaviorSummary.teacherCount > 0 ||
+                              projectSummary.behaviorSummary.studentSelfCount > 0) && (
+                              <div className="text-[10px] text-slate-600">
+                                ครูประเมิน {projectSummary.behaviorSummary.teacherCount} รายการ · นักเรียนประเมินตนเอง {projectSummary.behaviorSummary.studentSelfCount} รายการ
+                              </div>
+                            )}
                           </td>
                           <td className="border border-slate-300 py-2 px-2.5 text-center">
                             ระดับดีขึ้นไป (&ge; 85%)

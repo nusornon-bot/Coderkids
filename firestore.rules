@@ -1303,6 +1303,57 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidProject2570BehaviorEval(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'evaluatorRole',
+          'studentName',
+          'gradeRoom',
+          'activityNo',
+          'dateText',
+          'safeUsage',
+          'ethicsCopyright',
+          'mediaLiteracy',
+          'digitalEmpathy',
+          'discussionParticipation',
+          'discussionReasoning',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'evaluatorRole',
+          'studentName',
+          'gradeRoom',
+          'activityNo',
+          'dateText',
+          'safeUsage',
+          'ethicsCopyright',
+          'mediaLiteracy',
+          'digitalEmpathy',
+          'discussionParticipation',
+          'discussionReasoning',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.evaluatorRole is string && data.evaluatorRole == 'student' &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.gradeRoom is string && data.gradeRoom.size() >= 1 && data.gradeRoom.size() <= 40 &&
+        data.activityNo is int && data.activityNo >= 1 && data.activityNo <= 4 &&
+        data.dateText is string && data.dateText.size() >= 1 && data.dateText.size() <= 40 &&
+        data.safeUsage is int && data.safeUsage >= 1 && data.safeUsage <= 4 &&
+        data.ethicsCopyright is int && data.ethicsCopyright >= 1 && data.ethicsCopyright <= 4 &&
+        data.mediaLiteracy is int && data.mediaLiteracy >= 1 && data.mediaLiteracy <= 4 &&
+        data.digitalEmpathy is int && data.digitalEmpathy >= 1 && data.digitalEmpathy <= 4 &&
+        data.discussionParticipation is int && data.discussionParticipation >= 1 && data.discussionParticipation <= 4 &&
+        data.discussionReasoning is int && data.discussionReasoning >= 1 && data.discussionReasoning <= 4 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Admins Collection (Trusted RBAC Registry)
     // -------------------------------------------------------------------------
@@ -2466,6 +2517,53 @@ service cloud.firestore {
           'updatedAt'
         ]);
       allow delete: if isValidId(surveyId) && (
+        (isEmailVerified() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Coder Kids 2570 Student Self-Evaluations (ICT Behavior & Discussion)
+    // -------------------------------------------------------------------------
+    match /project2570BehaviorEvals/{evalId} {
+      allow get: if isValidId(evalId) && isEmailVerified() && (
+        existing().ownerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isEmailVerified() && (
+        resource.data.ownerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidId(evalId) &&
+        isEmailVerified() &&
+        isValidProject2570BehaviorEval(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().evaluatorRole == 'student' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(evalId) &&
+        isEmailVerified() &&
+        isValidProject2570BehaviorEval(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().evaluatorRole == existing().evaluatorRole &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'studentName',
+          'gradeRoom',
+          'activityNo',
+          'dateText',
+          'safeUsage',
+          'ethicsCopyright',
+          'mediaLiteracy',
+          'digitalEmpathy',
+          'discussionParticipation',
+          'discussionReasoning',
+          'notes',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(evalId) && (
         (isEmailVerified() && existing().ownerId == request.auth.uid) ||
         isAdmin()
       );

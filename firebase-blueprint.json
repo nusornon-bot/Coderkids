@@ -1686,6 +1686,52 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Project2570BehaviorEval": {
+      "title": "Project2570BehaviorEval",
+      "description": "Student self-evaluation record for ICT technology behavior and classroom discussion in Coder Kids Project 2570.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "evaluatorRole": {
+          "type": "string",
+          "enum": ["student"]
+        },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "gradeRoom": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "activityNo": { "type": "integer" },
+        "dateText": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "safeUsage": { "type": "integer" },
+        "ethicsCopyright": { "type": "integer" },
+        "mediaLiteracy": { "type": "integer" },
+        "digitalEmpathy": { "type": "integer" },
+        "discussionParticipation": { "type": "integer" },
+        "discussionReasoning": { "type": "integer" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "evaluatorRole",
+        "studentName",
+        "gradeRoom",
+        "activityNo",
+        "dateText",
+        "safeUsage",
+        "ethicsCopyright",
+        "mediaLiteracy",
+        "digitalEmpathy",
+        "discussionParticipation",
+        "discussionReasoning",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1804,6 +1850,10 @@
     "/project2570Surveys/{surveyId}": {
       "schema": { "$ref": "#/entities/Project2570Survey" },
       "description": "Student satisfaction survey responses for Coder Kids Project 2570."
+    },
+    "/project2570BehaviorEvals/{evalId}": {
+      "schema": { "$ref": "#/entities/Project2570BehaviorEval" },
+      "description": "Student self-evaluation records for ICT behavior and classroom discussion in Coder Kids Project 2570."
     }
   }
 }

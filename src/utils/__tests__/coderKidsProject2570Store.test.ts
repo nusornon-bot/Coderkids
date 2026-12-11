@@ -5,11 +5,13 @@ import {
   INITIAL_CONTEST_RUBRICS_2570,
   INITIAL_PRACTICE_SESSIONS_2570,
   INITIAL_SATISFACTION_SURVEYS_2570,
+  autoComputePracticeSessionsFromData,
   computeBehaviorSummary,
   computePracticeHoursSummary,
   computeProject2570Summary,
   computeSatisfactionSummary,
   evaluateBehaviorRecord,
+  getDefaultProject2570State,
   rankContestProjects,
 } from '../coderKidsProject2570Store.ts';
 import type { ShowcaseProject } from '../../types/index.ts';
@@ -221,5 +223,84 @@ describe('Coder Kids Project 2570 Store & Analytics Engine', () => {
     expect(summary.hoursSummary.meets40HourCompleted).toBe(true);
     expect(summary.satisfactionSummary.meetsGoodTarget).toBe(true);
     expect(summary.overallPassedKpiCount).toBe(5);
+  });
+
+  it('auto-computes 40-hour practice sessions from real PorPor5 roster, projects, behavior, and surveys', () => {
+    const defaultSessions = getDefaultProject2570State().sessions;
+    const mockRoster: PorPor5StudentRecord[] = Array.from({ length: 10 }, (_, idx) => ({
+      id: `real_${idx}`,
+      studentId: `ST-${idx + 1}`,
+      name: `นักเรียนจริง ${idx + 1}`,
+      nickname: `น้อง${idx + 1}`,
+      gradeLevelTag: 'ป.5',
+      room: '5/1',
+      fullGradeText: 'ป.5/1',
+      school: 'โรงเรียนอนุบาลนราธิวาส',
+      avatarEmoji: '🐱',
+      email: '',
+      points: 300,
+      indicator1: idx < 6 ? 3 : 1, // 6/10 >= 50% -> Activity 2 completed
+      indicator2: idx < 3 ? 3 : 1, // 3/10 -> Activity 3 partial completed + in_progress
+      indicator3: 1,
+      indicator4: idx < 8 ? 4 : 1, // 8/10 -> Activity 1 completed
+      pdpaScore: idx < 8 ? 20 : 0,
+      logicScore: idx < 6 ? 18 : 0,
+      codingScore: idx < 3 ? 22 : 0,
+      showcaseScore: 0,
+      totalScore: 60,
+      rubricAvg: 3,
+      gradeLevel: 'ดี (3)',
+      status: 'ผ่านเกณฑ์',
+      attendancePercent: 90,
+      notes: '',
+      isRealStudent: true,
+      isCurrentActiveUser: false,
+      sourceLabel: 'Cloud',
+      lastUpdated: '2027-01-10',
+    }));
+
+    const result = autoComputePracticeSessionsFromData({
+      sessions: defaultSessions,
+      roster: mockRoster,
+      projects: [],
+      behaviorRecords: [],
+      surveys: [],
+      examHistory: [],
+    });
+
+    expect(result.totalRealStudents).toBe(10);
+    expect(result.byActivity[1].activeStudents).toBe(8);
+    expect(result.byActivity[1].targetStudents).toBe(10);
+    expect(result.byActivity[1].completedSessionsCount).toBe(2); // Both Act 1 sessions completed
+    expect(result.byActivity[2].completedSessionsCount).toBe(2); // Both Act 2 sessions completed
+    expect(result.byActivity[3].completedSessionsCount).toBe(1); // Partial progress on Act 3
+    expect(result.byActivity[4].activeStudents).toBe(0);
+
+    const hours = computePracticeHoursSummary(result.sessions);
+    // Act 1 (8h) + Act 2 (10h) + Act 3 first session (4h) = 22h completed
+    expect(hours.totalCompletedHours).toBe(22);
+    expect(hours.inProgressHours).toBe(6); // Act 3 second session in_progress
+    expect(result.sessions.every((s) => s.targetParticipants === 10)).toBe(true);
+  });
+
+  it('tracks teacher evaluation vs student self-evaluation breakdown in computeBehaviorSummary', () => {
+    const records = [
+      {
+        ...INITIAL_BEHAVIOR_RECORDS_2570[0],
+        id: 'teacher_1',
+        evaluatorRole: 'teacher' as const,
+      },
+      {
+        ...INITIAL_BEHAVIOR_RECORDS_2570[2],
+        id: 'student_self_1',
+        evaluatorRole: 'student' as const,
+        ownerId: 'uid_stu_1',
+      },
+    ];
+    const summary = computeBehaviorSummary(records);
+    expect(summary.count).toBe(2);
+    expect(summary.teacherCount).toBe(1);
+    expect(summary.studentSelfCount).toBe(1);
+    expect(summary.teacherAvgPercent).toBeGreaterThan(summary.studentSelfAvgPercent);
   });
 });

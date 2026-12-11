@@ -3113,6 +3113,12 @@ export default function App() {
                 🏆 ประกวดโครงงาน 2570
               </button>
               <button
+                onClick={() => setProject2570Hub({ open: true, tab: 'behavior' })}
+                className="flex-1 min-w-[165px] py-2 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm cursor-pointer"
+              >
+                🛡️ ประเมินพฤติกรรมตนเอง
+              </button>
+              <button
                 onClick={() => setProject2570Hub({ open: true, tab: 'satisfaction' })}
                 className="flex-1 min-w-[155px] py-2 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm cursor-pointer"
               >
@@ -3867,7 +3873,7 @@ export default function App() {
             currentPoints={points}
             moduleProgress={moduleProgress}
             projects={projects}
-            isAdmin={isAdmin}
+            isAdmin={isAdmin && viewRoleMode === 'teacher'}
             onIssueContestCertificate={(payload) => {
               setProject2570Hub((prev) => ({ ...prev, open: false }));
               setCertificatePrefill({
