@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   GraduationCap,
   FileSpreadsheet,
@@ -38,6 +38,11 @@ import {
   formatThaiPrintDateTime,
   printHtmlDocument,
 } from '../utils/printDocument.ts';
+import {
+  computePorPor5AggregateStats,
+  matchesFlexibleSearch,
+  sortThaiRoomLabels,
+} from '../utils/studentSearchUtils.ts';
 
 interface TeacherMasteryPortalProps {
   isOpen: boolean;
@@ -125,6 +130,7 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'porpor5' | 'lesson5e' | 'rubricGuide'>('porpor5');
   const [selectedGrade, setSelectedGrade] = useState<'all' | 'ป.4' | 'ป.5' | 'ป.6'>('all');
+  const [selectedRoom, setSelectedRoom] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [students, setStudents] = useState<PorPor5StudentRecord[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -134,7 +140,7 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
   const [newStudentCode, setNewStudentCode] = useState('');
   const [newStudentName, setNewStudentName] = useState('');
   const [newStudentNickname, setNewStudentNickname] = useState('');
-  const [newStudentGrade, setNewStudentGrade] = useState<'ป.4/1' | 'ป.5/1' | 'ป.6/1'>('ป.5/1');
+  const [newStudentGrade, setNewStudentGrade] = useState<string>('ป.5/1');
 
   const handleCloudSync = useCallback(
     async (writeBackToGoogleSheets: boolean = false) => {
@@ -194,19 +200,43 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
     return () => window.removeEventListener(PORPOR5_SYNC_EVENT, onExternalSync);
   }, []);
 
+  const availableRooms = useMemo(() => {
+    const scoped =
+      selectedGrade === 'all'
+        ? students
+        : students.filter((s) => s.gradeLevelTag === selectedGrade);
+    return sortThaiRoomLabels(Array.from(new Set(scoped.map((s) => s.fullGradeText))));
+  }, [students, selectedGrade]);
+
+  useEffect(() => {
+    if (selectedRoom !== 'all' && !availableRooms.includes(selectedRoom)) {
+      setSelectedRoom('all');
+    }
+  }, [availableRooms, selectedRoom]);
+
   if (!isOpen) return null;
+
+  const gradeCounts = {
+    all: students.length,
+    'ป.4': students.filter((s) => s.gradeLevelTag === 'ป.4').length,
+    'ป.5': students.filter((s) => s.gradeLevelTag === 'ป.5').length,
+    'ป.6': students.filter((s) => s.gradeLevelTag === 'ป.6').length,
+  };
 
   const filteredStudents = students.filter((s) => {
     const matchGrade = selectedGrade === 'all' || s.gradeLevelTag === selectedGrade;
-    const q = searchQuery.trim().toLowerCase();
-    const matchQuery =
-      !q ||
-      s.name.toLowerCase().includes(q) ||
-      s.nickname.toLowerCase().includes(q) ||
-      s.studentId.toLowerCase().includes(q) ||
-      s.fullGradeText.toLowerCase().includes(q);
-    return matchGrade && matchQuery;
+    const matchRoom = selectedRoom === 'all' || s.fullGradeText === selectedRoom;
+    const matchQuery = matchesFlexibleSearch(
+      searchQuery,
+      [s.name, s.nickname, s.studentId, s.school, s.sourceLabel, s.notes],
+      [s.fullGradeText, s.room]
+    );
+    return matchGrade && matchRoom && matchQuery;
   });
+
+  const isFilterActive =
+    selectedGrade !== 'all' || selectedRoom !== 'all' || searchQuery.trim().length > 0;
+  const filteredStats = computePorPor5AggregateStats(filteredStudents);
 
   // Update a single student's indicator score & automatically sync 100-point score with TeacherAssessmentReportModal
   const updateIndicatorScore = (
@@ -499,7 +529,12 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
         ? (list.reduce((sum, s) => sum + s.rubricAvg, 0) / totalCount).toFixed(2)
         : '0.00';
 
-    const gradeScopeLabel = selectedGrade === 'all' ? 'ทุกระดับชั้น (ป.4–ป.6)' : `ระดับชั้น ${selectedGrade}`;
+    const gradeScopeLabel =
+      selectedRoom !== 'all'
+        ? `ห้อง ${selectedRoom}`
+        : selectedGrade === 'all'
+        ? 'ทุกระดับชั้น (ป.4–ป.6)'
+        : `ระดับชั้น ${selectedGrade}`;
     const searchScopeLabel = searchQuery.trim() ? ` · ตัวกรอง "${searchQuery.trim()}"` : '';
 
     const rowsHtml =
@@ -693,7 +728,10 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
               }`}
             >
               <FileSpreadsheet className="w-4 h-4" />
-              <span>แบบบันทึกคะแนน ปพ.5 ({students.length} คน)</span>
+              <span>
+                แบบบันทึกคะแนน ปพ.5 (
+                {isFilterActive ? `${filteredStudents.length}/${students.length}` : students.length} คน)
+              </span>
             </button>
             <button
               onClick={() => setActiveTab('lesson5e')}
@@ -732,9 +770,24 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
                       : 'bg-slate-800 text-slate-400 hover:text-white'
                   }`}
                 >
-                  {gr === 'all' ? `ทุกชั้น (${students.length})` : gr}
+                  {gr === 'all' ? `ทุกชั้น (${gradeCounts.all})` : `${gr} (${gradeCounts[gr]})`}
                 </button>
               ))}
+              {availableRooms.length > 0 && (
+                <select
+                  value={selectedRoom}
+                  onChange={(e) => setSelectedRoom(e.target.value)}
+                  aria-label="กรองตามห้องเรียน"
+                  className="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 focus:border-cyan-400 outline-none cursor-pointer"
+                >
+                  <option value="all">ทุกห้อง ({availableRooms.length})</option>
+                  {availableRooms.map((room) => (
+                    <option key={room} value={room}>
+                      ห้อง {room}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           )}
         </div>
@@ -821,15 +874,30 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
                       placeholder="ชื่อเล่น"
                       className="w-1/2 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
                     />
-                    <select
+                    <input
+                      type="text"
+                      list="mastery-grade-room-options"
                       value={newStudentGrade}
-                      onChange={(e) => setNewStudentGrade(e.target.value as any)}
-                      className="w-1/2 px-2 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
-                    >
-                      <option value="ป.4/1">ป.4/1</option>
-                      <option value="ป.5/1">ป.5/1</option>
-                      <option value="ป.6/1">ป.6/1</option>
-                    </select>
+                      onChange={(e) => setNewStudentGrade(e.target.value)}
+                      placeholder="เช่น ป.4/2"
+                      className="w-1/2 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                    />
+                    <datalist id="mastery-grade-room-options">
+                      {Array.from(
+                        new Set([
+                          'ป.4/1',
+                          'ป.4/2',
+                          'ป.5/1',
+                          'ป.5/2',
+                          'ป.5/5',
+                          'ป.6/1',
+                          'ป.6/2',
+                          ...availableRooms,
+                        ])
+                      ).map((roomOpt) => (
+                        <option key={roomOpt} value={roomOpt} />
+                      ))}
+                    </datalist>
                   </div>
                 </div>
                 <div className="flex gap-2">
@@ -850,24 +918,88 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
               </form>
             )}
 
+            {/* Live Filtered Statistics Strip (strictly synchronized with grade/room/search filters) */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="p-3 rounded-2xl bg-slate-950/90 border border-slate-800">
+                <div className="text-[11px] text-slate-400">
+                  {isFilterActive ? 'นักเรียนที่ตรงเงื่อนไข' : 'จำนวนนักเรียนทั้งหมด'}
+                </div>
+                <div className="text-lg font-black text-white tabular-nums mt-0.5">
+                  {filteredStats.count} คน
+                  {isFilterActive && (
+                    <span className="text-xs font-medium text-slate-400 ml-1">
+                      / {students.length}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="p-3 rounded-2xl bg-slate-950/90 border border-slate-800">
+                <div className="text-[11px] text-slate-400">คะแนนรวมเฉลี่ย (เต็ม 100)</div>
+                <div className="text-lg font-black text-cyan-300 tabular-nums mt-0.5">
+                  {filteredStats.averageScore} / 100
+                </div>
+              </div>
+              <div className="p-3 rounded-2xl bg-slate-950/90 border border-slate-800">
+                <div className="text-[11px] text-slate-400">อัตราการผ่านเกณฑ์</div>
+                <div className="text-lg font-black text-emerald-300 tabular-nums mt-0.5">
+                  {filteredStats.passRate}%{' '}
+                  <span className="text-xs font-medium text-slate-400">
+                    ({filteredStats.passedCount}/{filteredStats.count})
+                  </span>
+                </div>
+              </div>
+              <div className="p-3 rounded-2xl bg-slate-950/90 border border-slate-800">
+                <div className="text-[11px] text-slate-400">เฉลี่ยรูบริก ว 4.2 (เต็ม 4.00)</div>
+                <div className="text-lg font-black text-amber-300 tabular-nums mt-0.5">
+                  {filteredStats.avgRubricScore} / 4.00
+                </div>
+              </div>
+            </div>
+
             {/* Toolbar */}
             <div className="flex items-center justify-between flex-wrap gap-3">
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2.5 flex-wrap">
                 <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="ค้นหาชื่อ, ชื่อเล่น หรือรหัสนักเรียน..."
-                    className="pl-9 pr-4 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 w-64"
+                    placeholder="ค้นหาชื่อ, รหัส หรือห้อง เช่น 4/2, ป.5/5..."
+                    className="pl-9 pr-8 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 w-64 sm:w-72"
                   />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="ล้างคำค้นหา"
+                      className="absolute right-2.5 top-2 text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
+                {isFilterActive && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSelectedGrade('all');
+                      setSelectedRoom('all');
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-300 font-semibold cursor-pointer"
+                  >
+                    ล้างตัวกรอง
+                  </button>
+                )}
                 <div className="text-xs text-slate-400 flex items-center gap-1.5">
                   <Users className="w-4 h-4 text-cyan-400" />
                   <span>
                     แสดงนักเรียนจริง:{' '}
-                    <strong className="text-white">{filteredStudents.length} คน</strong>
+                    <strong className="text-white">
+                      {filteredStudents.length} คน
+                      {isFilterActive ? ` (จาก ${students.length} คน)` : ''}
+                    </strong>
                   </span>
                 </div>
               </div>
@@ -948,7 +1080,34 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
-                  {filteredStudents.map((s) => {
+                  {filteredStudents.length === 0 ? (
+                    <tr>
+                      <td colSpan={11} className="p-8 text-center">
+                        <div className="text-sm font-bold text-slate-200">
+                          ไม่พบรายชื่อนักเรียนที่ตรงกับเงื่อนไขการค้นหา
+                        </div>
+                        <div className="text-xs text-slate-400 mt-1">
+                          {searchQuery.trim()
+                            ? `คำค้น "${searchQuery.trim()}" ไม่ตรงกับชื่อ รหัสนักเรียน หรือห้องเรียนที่มีในระบบ`
+                            : 'ยังไม่มีข้อมูลนักเรียนในระดับชั้น/ห้องที่เลือก'}
+                        </div>
+                        {isFilterActive && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchQuery('');
+                              setSelectedGrade('all');
+                              setSelectedRoom('all');
+                            }}
+                            className="mt-3 px-3.5 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold cursor-pointer"
+                          >
+                            แสดงนักเรียนทั้งหมด ({students.length} คน)
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredStudents.map((s) => {
                     const badge = getRubricBadge(s.rubricAvg);
 
                     return (
@@ -1064,7 +1223,8 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
                         </td>
                       </tr>
                     );
-                  })}
+                  })
+                  )}
                 </tbody>
               </table>
             </div>

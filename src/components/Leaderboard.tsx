@@ -36,10 +36,13 @@ import {
   formatThaiPrintDate,
   printHtmlDocument,
 } from '../utils/printDocument.ts';
+import { onAuthStateChanged } from 'firebase/auth';
 import {
+  firebaseAuth,
   getVirtualClassroomFromFirestore,
   isCloudFirestoreReadyForUser,
   listPublicLeaderboardFromFirestore,
+  subscribePublicLeaderboardInFirestore,
 } from '../services/firestoreService.ts';
 import { mergeVirtualClassrooms, normalizeVirtualRoomCode } from '../utils/virtualClassroomSync.ts';
 import {
@@ -47,6 +50,7 @@ import {
   computePointsGapToTop3,
   filterAndRankLeaderboardEntries,
   getStudentInitial,
+  normalizeGradeBucket,
   type LeaderboardGradeFilter,
   type LeaderboardPeriodFilter,
   type LeaderboardSortBy,
@@ -97,6 +101,8 @@ export interface LeaderboardProps {
   onOpenCertificate: () => void;
   isAdmin?: boolean;
   isTeacherAuthorized?: boolean;
+  isVerifiedAuth?: boolean;
+  verifiedAuthUid?: string | null;
   profile: UserProfile;
   profiles?: UserProfile[];
   classrooms?: VirtualClassroomRoom[];
@@ -114,6 +120,8 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
   onOpenCertificate,
   isAdmin = false,
   isTeacherAuthorized = false,
+  isVerifiedAuth = false,
+  verifiedAuthUid = null,
   profile,
   profiles = [],
   classrooms = INITIAL_VIRTUAL_CLASSROOMS,
@@ -123,6 +131,24 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
   onEnrollClassroom,
   fromClassroom = false,
 }) => {
+  // Reactively track Firebase Auth session restoration & verification state so direct loads of ?tab=leaderboard sync immediately
+  const [authUid, setAuthUid] = useState<string | null>(() => {
+    const user = firebaseAuth.currentUser;
+    return user && user.emailVerified ? user.uid : null;
+  });
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(firebaseAuth, (user) => {
+      setAuthUid(user && user.emailVerified ? user.uid : null);
+    });
+    return () => unsub();
+  }, []);
+
+  const effectiveVerifiedUid = authUid || verifiedAuthUid || null;
+  const isVerifiedCloudUser = Boolean(
+    effectiveVerifiedUid || (isVerifiedAuth && isCloudFirestoreReadyForUser())
+  );
+
   // Merge prop classrooms with locally cached / teacher-created classrooms
   const [discoveredCloudRooms, setDiscoveredCloudRooms] = useState<VirtualClassroomRoom[]>([]);
   const availableClassrooms = useMemo(() => {
@@ -149,12 +175,13 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
   // ------------------ ACCESS CONTROL CHECK ------------------
   // Accessible to:
   // 1. Verified Admins / Authorized Teachers
-  // 2. Members with a valid enrolled classroom code or navigating from classroom view
+  // 2. Verified students signed in with Google Auth (emailVerified === true)
+  // 3. Members with a valid enrolled classroom code or navigating from classroom view
   const isUserAdmin = isAdmin || profile.role === 'admin';
   const isEnrolledInClassroom = Boolean(
     effectiveClassroomCode || fromClassroom || profile.role === 'teacher'
   );
-  const hasAccess = isUserAdmin || isEnrolledInClassroom;
+  const hasAccess = isUserAdmin || isEnrolledInClassroom || isVerifiedCloudUser;
 
   // Unlock gate form state
   const [unlockCode, setUnlockCode] = useState('');
@@ -221,30 +248,53 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
     }
   };
 
-  // Cloud Firestore cross-device leaderboard state
+  // Cloud Firestore cross-device leaderboard state (live real-time subscription for verified users)
   const [cloudEntries, setCloudEntries] = useState<LeaderboardEntry[]>([]);
   const [isLoadingCloud, setIsLoadingCloud] = useState(false);
+  const [cloudLoadError, setCloudLoadError] = useState<string | null>(null);
 
   const refreshCloudLeaderboard = useCallback(async () => {
     if (!isCloudFirestoreReadyForUser()) return;
     setIsLoadingCloud(true);
+    setCloudLoadError(null);
     try {
       const entries = await listPublicLeaderboardFromFirestore();
       if (Array.isArray(entries)) {
         setCloudEntries(entries);
       }
     } catch {
-      // Fall back gracefully to local + Sheets profiles if cloud fetch fails
+      setCloudLoadError('ไม่สามารถดึงอันดับนักเรียนจาก Cloud Firestore ได้ในขณะนี้');
     } finally {
       setIsLoadingCloud(false);
     }
   }, []);
 
   useEffect(() => {
-    if (hasAccess && isCloudFirestoreReadyForUser()) {
-      refreshCloudLeaderboard();
+    if (!hasAccess || !effectiveVerifiedUid) {
+      setCloudEntries([]);
+      setIsLoadingCloud(false);
+      setCloudLoadError(null);
+      return;
     }
-  }, [hasAccess, refreshCloudLeaderboard]);
+
+    setIsLoadingCloud(true);
+    setCloudLoadError(null);
+    const unsubscribe = subscribePublicLeaderboardInFirestore(
+      (entries) => {
+        setCloudEntries(entries);
+        setIsLoadingCloud(false);
+        setCloudLoadError(null);
+      },
+      () => {
+        setIsLoadingCloud(false);
+        setCloudLoadError('ไม่สามารถเชื่อมต่อข้อมูลอันดับนักเรียนจากคลาวด์ได้ กรุณาลองรีเฟรชอีกครั้ง');
+      }
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [hasAccess, effectiveVerifiedUid]);
 
   // ------------------ DYNAMIC DATA MERGING ------------------
   const allEntries: LeaderboardEntry[] = useMemo(
@@ -261,13 +311,22 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
     [initialEntries, cloudEntries, profile, profiles, currentUserPoints, completedModulesCount, sortBy]
   );
 
-  // Grade student counts for filter badges
+  // Grade student counts for filter badges (mutually exclusive via normalizeGradeBucket — never double-counts ป.4/5 or ป.5/4)
   const gradeCounts = useMemo(() => {
+    let p4 = 0;
+    let p5 = 0;
+    let p6 = 0;
+    for (const e of allEntries) {
+      const bucket = normalizeGradeBucket(e.grade);
+      if (bucket === 'p4') p4 += 1;
+      else if (bucket === 'p5') p5 += 1;
+      else if (bucket === 'p6') p6 += 1;
+    }
     return {
       all: allEntries.length,
-      p4: allEntries.filter((e) => e.grade.includes('4') || e.grade.includes('ป.4')).length,
-      p5: allEntries.filter((e) => e.grade.includes('5') || e.grade.includes('ป.5')).length,
-      p6: allEntries.filter((e) => e.grade.includes('6') || e.grade.includes('ป.6')).length,
+      p4,
+      p5,
+      p6,
     };
   }, [allEntries]);
 
@@ -296,7 +355,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
   // Grade average stats computation for Radar Chart benchmark
   const gradeAverage = useMemo(() => {
     if (filteredList.length === 0) {
-      return { safety: 82, thinking: 85, codingLab: 81, showcase: 83 };
+      return { safety: 0, thinking: 0, codingLab: 0, showcase: 0 };
     }
     let sumSafety = 0;
     let sumThinking = 0;
@@ -438,7 +497,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
 
           <p className="text-sm text-slate-600 dark:text-slate-300 max-w-xl mx-auto leading-relaxed">
             ตารางจัดอันดับคะแนนและผลงานสะสม สงวนสิทธิ์การเข้าถึงเฉพาะ{' '}
-            <strong className="text-slate-900 dark:text-white font-bold">คุณครูผู้สอนที่ยืนยันตัวตนแล้ว</strong> หรือ{' '}
+            <strong className="text-slate-900 dark:text-white font-bold">นักเรียนและคุณครูที่ยืนยันตัวตนด้วยบัญชี Google แล้ว</strong> หรือ{' '}
             <strong className="text-indigo-600 dark:text-indigo-400 font-bold">
               สมาชิกที่เข้าร่วมห้องเรียนเสมือนจริง (Virtual Classroom)
             </strong>{' '}
@@ -543,10 +602,10 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
               <button
                 type="button"
                 onClick={onOpenLogin}
-                className="inline-flex items-center gap-2 px-5 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-semibold rounded-2xl text-xs sm:text-sm border border-slate-200 dark:border-slate-700 transition-all active:scale-95 cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-2xl text-xs sm:text-sm shadow-sm transition-all active:scale-95 cursor-pointer"
               >
-                <LogIn className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                <span>สำหรับคุณครู: ลงชื่อเข้าใช้บัญชี Google</span>
+                <LogIn className="w-4 h-4 text-white" />
+                <span>ยืนยันตัวตนด้วยบัญชี Google (นักเรียน / คุณครู)</span>
               </button>
             )
           )}
@@ -569,7 +628,11 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
               </span>
               <span aria-hidden="true">·</span>
               <span className="text-emerald-300 font-medium">
-                {isUserAdmin ? 'สิทธิ์คุณครูผู้ดูแลระบบ' : 'สมาชิกห้องเรียนเสมือนจริง'}
+                {isUserAdmin
+                  ? 'สิทธิ์คุณครูผู้ดูแลระบบ'
+                  : isVerifiedCloudUser
+                  ? 'ยืนยันตัวตนแล้ว · ทำเนียบนักเรียนคลาวด์'
+                  : 'สมาชิกห้องเรียนเสมือนจริง'}
               </span>
             </div>
 
@@ -611,7 +674,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
 
           {/* Quick Header Actions */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
-            {isCloudFirestoreReadyForUser() && (
+            {isVerifiedCloudUser && (
               <button
                 type="button"
                 onClick={() => {
@@ -648,6 +711,66 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Cloud Verification Prompt / Sync Status */}
+      {!isVerifiedCloudUser && (
+        <div className="p-4 sm:p-5 rounded-2xl bg-indigo-50/90 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-900/60 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div className="space-y-0.5">
+              <div className="text-xs sm:text-sm font-extrabold text-indigo-950 dark:text-indigo-100">
+                ยืนยันตัวตนด้วยบัญชี Google เพื่อดูอันดับของเพื่อนนักเรียนทุกคนแบบเรียลไทม์
+              </div>
+              <p className="text-xs text-indigo-800/85 dark:text-indigo-200/80 leading-relaxed">
+                ขณะนี้คุณเข้าใช้งานแบบเฉพาะเครื่อง ระบบจึงแสดงเฉพาะคะแนนของคุณ เพื่อความปลอดภัยตามมาตรฐาน PDPA กรุณายืนยันตัวตนด้วยบัญชี Google เพื่อดึงข้อมูลเพื่อนร่วมชั้นจากคลาวด์
+              </p>
+            </div>
+          </div>
+          {onOpenLogin && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEffects.play('click');
+                onOpenLogin();
+              }}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs sm:text-sm shadow-sm transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>ยืนยันตัวตนด้วยบัญชี Google</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {isVerifiedCloudUser && isLoadingCloud && cloudEntries.length === 0 && (
+        <div className="px-4 py-3 rounded-2xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/70 text-sky-800 dark:text-sky-200 text-xs sm:text-sm flex items-center gap-2.5">
+          <RefreshCw className="w-4 h-4 animate-spin shrink-0 text-sky-600 dark:text-sky-400" />
+          <span>กำลังดึงข้อมูลอันดับนักเรียนจากคลาวด์...</span>
+        </div>
+      )}
+
+      {isVerifiedCloudUser && cloudLoadError && (
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>{cloudLoadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              soundEffects.play('click');
+              refreshCloudLeaderboard();
+            }}
+            disabled={isLoadingCloud}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-bold rounded-xl text-xs transition-all cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingCloud ? 'animate-spin' : ''}`} />
+            <span>ลองดึงข้อมูลอีกครั้ง</span>
+          </button>
+        </div>
+      )}
 
       {/* 2. Four Quick Stat Highlights */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -789,9 +912,19 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ค้นหาชื่อ, ชื่อเล่น, รหัสนักเรียน (เช่น CK-2569)..."
-              className="w-full pl-10 pr-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-indigo-500 transition-all"
+              placeholder="ค้นหาชื่อ, รหัส หรือห้องเรียน เช่น 4/2, ป.5/5..."
+              className="w-full pl-10 pr-9 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-indigo-500 transition-all"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="ล้างคำค้นหา"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-xs font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            )}
           </div>
 
           {/* Classroom Selector */}

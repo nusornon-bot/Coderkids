@@ -13,6 +13,7 @@ import {
   savePorPor5RecordsToFirestore,
 } from '../services/firestoreService.ts';
 import type { LocalExamAttemptRecord } from './examHistoryStore.ts';
+import { parseThaiGradeAndRoom } from './studentSearchUtils.ts';
 
 export interface PorPor5StudentRecord {
   id: string;
@@ -85,20 +86,12 @@ export function parseGradeAndRoom(rawGrade?: string): {
   room: string;
   fullGradeText: string;
 } {
-  const g = (rawGrade || '').trim();
-  if (g.includes('6')) {
-    const roomMatch = g.match(/6\s*\/\s*(\d+)/);
-    const room = roomMatch ? `6/${roomMatch[1]}` : '6/1';
-    return { gradeLevelTag: 'ป.6', room, fullGradeText: `ป.${room}` };
-  }
-  if (g.includes('5')) {
-    const roomMatch = g.match(/5\s*\/\s*(\d+)/);
-    const room = roomMatch ? `5/${roomMatch[1]}` : '5/1';
-    return { gradeLevelTag: 'ป.5', room, fullGradeText: `ป.${room}` };
-  }
-  const roomMatch = g.match(/4\s*\/\s*(\d+)/);
-  const room = roomMatch ? `4/${roomMatch[1]}` : '4/1';
-  return { gradeLevelTag: 'ป.4', room, fullGradeText: `ป.${room}` };
+  const parsed = parseThaiGradeAndRoom(rawGrade);
+  return {
+    gradeLevelTag: parsed.gradeLevelTag,
+    room: parsed.room,
+    fullGradeText: parsed.fullGradeText,
+  };
 }
 
 export function computeGradeLevelFromTotal(

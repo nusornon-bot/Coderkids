@@ -36,6 +36,7 @@ import {
   listAllStudentsTelemetryFromFirestore,
 } from '../services/firestoreService.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
+import { matchesFlexibleSearch } from '../utils/studentSearchUtils.ts';
 
 export interface TeacherNotificationItem {
   id: string;
@@ -733,12 +734,11 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
     if (filterType === 'mission_complete' && item.eventType !== 'mission_complete') return false;
 
     if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      const matchName = item.studentName.toLowerCase().includes(q);
-      const matchTitle = item.title.toLowerCase().includes(q);
-      const matchMod = item.moduleName.toLowerCase().includes(q);
-      const matchEmail = (item.email || '').toLowerCase().includes(q);
-      return matchName || matchTitle || matchMod || matchEmail;
+      return matchesFlexibleSearch(
+        searchQuery,
+        [item.studentName, item.studentId, item.school, item.title, item.moduleName, item.email, item.detail],
+        [item.grade]
+      );
     }
     return true;
   });

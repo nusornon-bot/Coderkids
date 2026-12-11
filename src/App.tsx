@@ -1190,6 +1190,8 @@ export default function App() {
     );
     if (isVerifiedFirebaseLogin) {
       setFirebaseUserEmail(userEmail);
+      const nextUid = googleUser?.uid || auth.currentUser?.uid || '';
+      if (nextUid) setFirebaseUserUid(nextUid);
     }
 
     const finalProfile: UserProfile = {
@@ -1240,6 +1242,7 @@ export default function App() {
       localStorage.removeItem('coderkids_verified_google_email');
     } catch {}
     setFirebaseUserEmail('');
+    setFirebaseUserUid('');
     setIsLoggedIn(false);
     setProfile(DEFAULT_PROFILES_LIST[0] || DEFAULT_PROFILE);
     setActiveTab('dashboard');
@@ -1738,6 +1741,11 @@ export default function App() {
       ? auth.currentUser.email.trim().toLowerCase()
       : '';
   });
+  const [firebaseUserUid, setFirebaseUserUid] = useState<string>(() => {
+    return auth.currentUser?.emailVerified && auth.currentUser?.uid
+      ? auth.currentUser.uid
+      : '';
+  });
 
   // Refresh teachers list from Google Sheet Tab "Teachers"
   const refreshTeachersList = async () => {
@@ -1822,6 +1830,7 @@ export default function App() {
 
         if (userEmail && user?.emailVerified) {
           setFirebaseUserEmail(userEmail);
+          setFirebaseUserUid(user.uid || '');
           setIsLoggedIn(true);
           try {
             localStorage.setItem('coderkids_is_logged_in', 'true');
@@ -1878,6 +1887,7 @@ export default function App() {
       () => {
         // When Firebase Auth has no signed-in user, strictly clear verified email so no localStorage spoofing works
         setFirebaseUserEmail('');
+        setFirebaseUserUid('');
       }
     );
     return () => unsub();
@@ -2475,6 +2485,12 @@ export default function App() {
             onOpenCertificate={() => setIsCertificateModalOpen(true)}
             isAdmin={isAdmin}
             isTeacherAuthorized={isTeacherAuthorized}
+            isVerifiedAuth={Boolean(verifiedUserEmail)}
+            verifiedAuthUid={
+              auth.currentUser?.emailVerified && auth.currentUser?.uid
+                ? auth.currentUser.uid
+                : firebaseUserUid || null
+            }
             profile={profile}
             profiles={profiles}
             onNavigate={handleNavigate}

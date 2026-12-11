@@ -1,4 +1,9 @@
 import type { LeaderboardEntry, UserProfile } from '../types/index.ts';
+import {
+  matchesFlexibleSearch,
+  normalizeThaiSearchText,
+  parseThaiGradeAndRoom,
+} from './studentSearchUtils.ts';
 
 export type LeaderboardSortBy = 'points' | 'streak' | 'modules';
 export type LeaderboardGradeFilter = 'all' | 'p4' | 'p5' | 'p6';
@@ -46,25 +51,15 @@ function normalizeIdentityKey(entry: {
 }
 
 export function normalizeGradeBucket(grade: string | undefined | null): 'p4' | 'p5' | 'p6' | 'other' {
-  const g = (grade || '').toLowerCase();
-  if (g.includes('ป.4') || g.includes('ประถมศึกษาปีที่ 4') || /\b4\b/.test(g) || g.includes('4/')) {
-    return 'p4';
-  }
-  if (g.includes('ป.5') || g.includes('ประถมศึกษาปีที่ 5') || /\b5\b/.test(g) || g.includes('5/')) {
-    return 'p5';
-  }
-  if (g.includes('ป.6') || g.includes('ประถมศึกษาปีที่ 6') || /\b6\b/.test(g) || g.includes('6/')) {
-    return 'p6';
-  }
-  return 'other';
+  return parseThaiGradeAndRoom(grade).gradeBucket;
 }
 
 function normalizeGradeToken(grade: string | undefined | null): string {
-  return (grade || '')
-    .trim()
-    .toLowerCase()
-    .replace('ประถมศึกษาปีที่', 'ป.')
-    .replace(/\s+/g, '');
+  const parsed = parseThaiGradeAndRoom(grade);
+  if (parsed.gradeBucket !== 'other') {
+    return parsed.fullGradeText.toLowerCase();
+  }
+  return normalizeThaiSearchText(grade).replace(/\s+/g, '');
 }
 
 function normalizeNameToken(name: string | undefined | null): string {
@@ -371,12 +366,12 @@ export function filterAndRankLeaderboardEntries(
       }
 
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchName = item.studentName.toLowerCase().includes(q);
-        const matchNick = item.nickname?.toLowerCase().includes(q) || false;
-        const matchId = item.studentId?.toLowerCase().includes(q) || false;
-        const matchSchool = item.school?.toLowerCase().includes(q) || false;
-        if (!matchName && !matchNick && !matchId && !matchSchool) {
+        const matched = matchesFlexibleSearch(
+          searchQuery,
+          [item.studentName, item.nickname, item.studentId, item.school, item.classroomCode],
+          [item.grade]
+        );
+        if (!matched) {
           return false;
         }
       }

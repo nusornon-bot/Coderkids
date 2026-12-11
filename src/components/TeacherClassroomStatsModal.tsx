@@ -35,6 +35,8 @@ import {
   isCloudFirestoreReadyForUser,
   listHomeworkFromFirestore,
 } from '../services/firestoreService.ts';
+import { loadExamHistory } from '../utils/examHistoryStore.ts';
+import { matchesFlexibleSearch, sortThaiRoomLabels } from '../utils/studentSearchUtils.ts';
 
 interface TeacherClassroomStatsModalProps {
   isOpen: boolean;
@@ -81,11 +83,13 @@ export const TeacherClassroomStatsModal: React.FC<TeacherClassroomStatsModalProp
 
   const loadRoster = useCallback(
     async (forceCloudSync = false) => {
+      const examHistory = loadExamHistory();
       const immediate = getImmediatePorPor5Roster({
         profiles,
         currentProfile,
         currentPoints,
         moduleProgress,
+        examHistory,
       });
       setStudents(immediate);
 
@@ -96,6 +100,7 @@ export const TeacherClassroomStatsModal: React.FC<TeacherClassroomStatsModalProp
           currentProfile,
           currentPoints,
           moduleProgress,
+          examHistory,
           writeBackToGoogleSheets: forceCloudSync,
         });
         setStudents(synced.records);
@@ -125,12 +130,18 @@ export const TeacherClassroomStatsModal: React.FC<TeacherClassroomStatsModalProp
 
   useEffect(() => {
     if (!isOpen) return;
-    const onExternalUpdate = () => {
+    const onExternalUpdate = (e: Event) => {
+      const custom = e as CustomEvent<PorPor5StudentRecord[]>;
+      if (Array.isArray(custom.detail)) {
+        setStudents(custom.detail);
+        return;
+      }
       const updated = getImmediatePorPor5Roster({
         profiles,
         currentProfile,
         currentPoints,
         moduleProgress,
+        examHistory: loadExamHistory(),
       });
       setStudents(updated);
     };
@@ -138,15 +149,23 @@ export const TeacherClassroomStatsModal: React.FC<TeacherClassroomStatsModalProp
     return () => window.removeEventListener(PORPOR5_SYNC_EVENT, onExternalUpdate);
   }, [isOpen, profiles, currentProfile, currentPoints, moduleProgress]);
 
-  // Dynamically available rooms within chosen grade
+  const gradeCounts = useMemo(
+    () => ({
+      all: students.length,
+      'ป.4': students.filter((s) => s.gradeLevelTag === 'ป.4').length,
+      'ป.5': students.filter((s) => s.gradeLevelTag === 'ป.5').length,
+      'ป.6': students.filter((s) => s.gradeLevelTag === 'ป.6').length,
+    }),
+    [students]
+  );
+
+  // Dynamically available rooms within chosen grade (natural numeric sort)
   const availableRooms = useMemo(() => {
     const scoped =
       selectedGrade === 'all'
         ? students
         : students.filter((s) => s.gradeLevelTag === selectedGrade);
-    return Array.from(new Set(scoped.map((s) => s.fullGradeText))).sort((a, b) =>
-      a.localeCompare(b, 'th')
-    );
+    return sortThaiRoomLabels(Array.from(new Set(scoped.map((s) => s.fullGradeText))));
   }, [students, selectedGrade]);
 
   // Reset room filter if current selection is no longer in availableRooms
@@ -157,15 +176,14 @@ export const TeacherClassroomStatsModal: React.FC<TeacherClassroomStatsModalProp
   }, [availableRooms, selectedRoom]);
 
   const filteredStudents = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     return students.filter((s) => {
       if (selectedGrade !== 'all' && s.gradeLevelTag !== selectedGrade) return false;
       if (selectedRoom !== 'all' && s.fullGradeText !== selectedRoom) return false;
-      if (q) {
-        const hay = `${s.name} ${s.nickname} ${s.studentId} ${s.fullGradeText}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
+      return matchesFlexibleSearch(
+        searchQuery,
+        [s.name, s.nickname, s.studentId, s.school, s.sourceLabel, s.notes],
+        [s.fullGradeText, s.room]
+      );
     });
   }, [students, selectedGrade, selectedRoom, searchQuery]);
 
@@ -320,12 +338,12 @@ export const TeacherClassroomStatsModal: React.FC<TeacherClassroomStatsModalProp
                       : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
                   }`}
                 >
-                  {g === 'all' ? 'ทุกระดับชั้น' : g}
+                  {g === 'all' ? `ทุกระดับชั้น (${gradeCounts.all})` : `${g} (${gradeCounts[g]})`}
                 </button>
               ))}
             </div>
 
-            {availableRooms.length > 1 && (
+            {availableRooms.length > 0 && (
               <select
                 value={selectedRoom}
                 onChange={(e) => setSelectedRoom(e.target.value)}
@@ -346,9 +364,19 @@ export const TeacherClassroomStatsModal: React.FC<TeacherClassroomStatsModalProp
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="ค้นหาชื่อ / รหัสนักเรียน..."
-                className="pl-8 pr-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-indigo-500 w-44 sm:w-52"
+                placeholder="ค้นหาชื่อ, รหัส หรือห้อง เช่น 4/2..."
+                className="pl-8 pr-7 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-indigo-500 w-48 sm:w-56"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="ล้างคำค้นหา"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
 

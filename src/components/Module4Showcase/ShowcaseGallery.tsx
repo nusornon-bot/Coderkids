@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { matchesFlexibleSearch } from '../../utils/studentSearchUtils.ts';
 import { ShowcaseProject, ProjectStage } from '../../types/index.ts';
 import { PROJECT_STAGES_CONFIG } from '../../data/learningData.ts';
 import {
@@ -86,14 +87,14 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
       if (filterStage !== 'all' && pStage !== filterStage) {
         return false;
       }
-      // Search query
+      // Search query (supports title, student name, grade/room like 4/2, tool, description, tags)
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchesTitle = p.title.toLowerCase().includes(q);
-        const matchesStudent = p.studentName.toLowerCase().includes(q);
-        const matchesDesc = p.description.toLowerCase().includes(q);
-        const matchesTags = p.tags.some((t) => t.toLowerCase().includes(q));
-        if (!matchesTitle && !matchesStudent && !matchesDesc && !matchesTags) {
+        const matched = matchesFlexibleSearch(
+          searchQuery,
+          [p.title, p.studentName, p.description, p.tool, ...p.tags],
+          [p.grade]
+        );
+        if (!matched) {
           return false;
         }
       }

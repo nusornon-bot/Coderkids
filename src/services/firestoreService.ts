@@ -2783,6 +2783,37 @@ export async function upsertPublicLeaderboardInFirestore(
   }
 }
 
+function mapPublicLeaderboardDoc(
+  id: string,
+  data: Record<string, unknown>,
+  currentUid: string
+): LeaderboardEntry {
+  return {
+    id,
+    studentName: String(data.displayName || 'ผู้เรียน Coder Kids'),
+    nickname: typeof data.nickname === 'string' ? data.nickname : '',
+    avatarColor: typeof data.avatarColor === 'string' ? data.avatarColor : 'bg-indigo-500',
+    avatarEmoji: typeof data.avatarEmoji === 'string' ? data.avatarEmoji : '🐱',
+    grade: String(data.grade || 'ประถมศึกษาปีที่ 4/1'),
+    school: String(data.school || 'โรงเรียนอนุบาลนราธิวาส'),
+    classroomCode: typeof data.classroomCode === 'string' ? data.classroomCode : 'COD-2026',
+    badgeTitle: typeof data.badgeTitle === 'string' ? data.badgeTitle : 'นักคิดรุ่นเยาว์',
+    points:
+      typeof data.points === 'number' && Number.isFinite(data.points)
+        ? Math.max(0, Math.round(data.points))
+        : 0,
+    completedModules:
+      typeof data.completedModulesCount === 'number' && Number.isFinite(data.completedModulesCount)
+        ? Math.max(0, Math.min(4, Math.round(data.completedModulesCount)))
+        : 0,
+    streakDays:
+      typeof data.streakDays === 'number' && Number.isFinite(data.streakDays)
+        ? Math.max(1, Math.round(data.streakDays))
+        : 1,
+    isCurrentUser: id === currentUid,
+  };
+}
+
 export async function listPublicLeaderboardFromFirestore(): Promise<LeaderboardEntry[]> {
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified) {
@@ -2794,36 +2825,47 @@ export async function listPublicLeaderboardFromFirestore(): Promise<LeaderboardE
     const q = query(
       collection(db, 'publicLeaderboard'),
       where('status', '==', 'active'),
-      limit(100)
+      limit(200)
     );
     const snap = await getDocs(q);
-    return snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        studentName: String(data.displayName || 'ผู้เรียน Coder Kids'),
-        nickname: typeof data.nickname === 'string' ? data.nickname : '',
-        avatarColor: typeof data.avatarColor === 'string' ? data.avatarColor : 'bg-indigo-500',
-        avatarEmoji: typeof data.avatarEmoji === 'string' ? data.avatarEmoji : '🐱',
-        grade: String(data.grade || 'ประถมศึกษาปีที่ 4/1'),
-        school: String(data.school || 'โรงเรียนอนุบาลนราธิวาส'),
-        classroomCode: typeof data.classroomCode === 'string' ? data.classroomCode : 'COD-2026',
-        badgeTitle: typeof data.badgeTitle === 'string' ? data.badgeTitle : 'นักคิดรุ่นเยาว์',
-        points: typeof data.points === 'number' && Number.isFinite(data.points) ? Math.max(0, Math.round(data.points)) : 0,
-        completedModules:
-          typeof data.completedModulesCount === 'number' && Number.isFinite(data.completedModulesCount)
-            ? Math.max(0, Math.min(4, Math.round(data.completedModulesCount)))
-            : 0,
-        streakDays:
-          typeof data.streakDays === 'number' && Number.isFinite(data.streakDays)
-            ? Math.max(1, Math.round(data.streakDays))
-            : 1,
-        isCurrentUser: d.id === user.uid,
-      };
-    });
+    return snap.docs.map((d) => mapPublicLeaderboardDoc(d.id, d.data(), user.uid));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
+}
+
+export function subscribePublicLeaderboardInFirestore(
+  onUpdate: (entries: LeaderboardEntry[]) => void,
+  onError?: (error: unknown) => void
+): () => void {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified) {
+    onUpdate([]);
+    return () => {};
+  }
+
+  const path = 'publicLeaderboard';
+  const currentUid = user.uid;
+  const q = query(
+    collection(db, 'publicLeaderboard'),
+    where('status', '==', 'active'),
+    limit(200)
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const entries = snap.docs.map((d) => mapPublicLeaderboardDoc(d.id, d.data(), currentUid));
+      onUpdate(entries);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped);
+      }
+    }
+  );
 }
 
 export interface CloudStudentTelemetryRecord {

@@ -192,6 +192,101 @@ describe('leaderboardUtils', () => {
     expect(merged[2].points).toBe(195);
   });
 
+  it('displays and ranks all zero-PII Cloud Firestore classmates when profiles list is empty', () => {
+    const verifiedStudent = makeProfile({
+      id: 'student_10894',
+      studentId: '10894',
+      name: 'พณสร ไทยจินดา',
+      grade: 'ป.5/5',
+      points: 65,
+      completedModulesCount: 0,
+      streakDays: 1,
+    });
+
+    const cloudClassmates: LeaderboardEntry[] = [
+      {
+        id: 'uid_self',
+        studentName: 'พณสร ไทยจินดา',
+        nickname: 'พณสร',
+        avatarColor: 'bg-indigo-500',
+        avatarEmoji: '🐱',
+        grade: 'ป.5/5',
+        school: 'อนุบาลนราธิวาส',
+        classroomCode: 'COD-2026',
+        badgeTitle: 'นักประดิษฐ์รุ่นเยาว์',
+        points: 65,
+        completedModules: 0,
+        streakDays: 1,
+        isCurrentUser: true,
+      },
+      {
+        id: 'uid_peer_1',
+        studentName: 'ด.ญ. นารีรัตน์ วงศ์ดี',
+        nickname: 'นารี',
+        avatarColor: 'bg-emerald-500',
+        avatarEmoji: '🦊',
+        grade: 'ป.5/5',
+        school: 'อนุบาลนราธิวาส',
+        classroomCode: 'COD-2026',
+        badgeTitle: 'นักคิดรุ่นเยาว์',
+        points: 240,
+        completedModules: 3,
+        streakDays: 4,
+        isCurrentUser: false,
+      },
+      {
+        id: 'uid_peer_2',
+        studentName: 'ด.ช. กิตติพงศ์ ใจกล้า',
+        nickname: 'กิตติ',
+        avatarColor: 'bg-amber-500',
+        avatarEmoji: '🤖',
+        grade: 'ป.4/2',
+        school: 'อนุบาลนราธิวาส',
+        classroomCode: 'COD-2026',
+        badgeTitle: 'นักคิดรุ่นเยาว์',
+        points: 180,
+        completedModules: 2,
+        streakDays: 2,
+        isCurrentUser: false,
+      },
+      {
+        id: 'uid_peer_3',
+        studentName: 'ด.ญ. พิมพ์ชนก แสงใส',
+        nickname: 'พิมพ์',
+        avatarColor: 'bg-indigo-500',
+        avatarEmoji: '🌟',
+        grade: 'ป.6/1',
+        school: 'อนุบาลนราธิวาส',
+        classroomCode: 'COD-2026',
+        badgeTitle: 'นักคิดรุ่นเยาว์',
+        points: 30,
+        completedModules: 0,
+        streakDays: 1,
+        isCurrentUser: false,
+      },
+    ];
+
+    const merged = buildMergedLeaderboardEntries({
+      initialEntries: [],
+      cloudEntries: cloudClassmates,
+      profile: verifiedStudent,
+      profiles: [],
+      currentUserPoints: 65,
+      completedModulesCount: 0,
+      sortBy: 'points',
+    });
+
+    expect(merged).toHaveLength(4);
+    expect(merged.map((m) => m.studentName)).toEqual([
+      'ด.ญ. นารีรัตน์ วงศ์ดี',
+      'ด.ช. กิตติพงศ์ ใจกล้า',
+      'พณสร ไทยจินดา',
+      'ด.ญ. พิมพ์ชนก แสงใส',
+    ]);
+    expect(merged.filter((m) => m.isCurrentUser)).toHaveLength(1);
+    expect(merged[2].isCurrentUser).toBe(true);
+  });
+
   it('filters by period (weekly streak & school/grade room), grade level, classroom, and search query', () => {
     const entries: LeaderboardEntry[] = [
       {

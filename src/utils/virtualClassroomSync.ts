@@ -1,4 +1,5 @@
 import type { ClassroomAssignment, VirtualClassroomRoom } from '../types/index.ts';
+import { matchesFlexibleSearch } from './studentSearchUtils.ts';
 
 export const BUILT_IN_VIRTUAL_ROOM_CODES = ['COD-2026', 'CK-P4-02', 'CYBER-401'] as const;
 
@@ -255,7 +256,7 @@ export function filterStudentHomeworkDirectory(
     statusFilter?: StudentHomeworkFilterStatus;
   }
 ): StudentHomeworkSummaryEntry[] {
-  const q = (options.searchQuery || '').trim().toLowerCase();
+  const q = (options.searchQuery || '').trim();
   const statusFilter = options.statusFilter || 'all';
 
   return entries.filter((entry) => {
@@ -265,16 +266,11 @@ export function filterStudentHomeworkDirectory(
     }
 
     if (!q) return true;
-    const matchesIdentity =
-      entry.displayName.toLowerCase().includes(q) ||
-      entry.memberId.toLowerCase().includes(q);
-    if (matchesIdentity) return true;
-
-    return entry.submissions.some(
-      (s) =>
-        (s.submissionText || '').toLowerCase().includes(q) ||
-        (s.submissionFileName || '').toLowerCase().includes(q)
-    );
+    return matchesFlexibleSearch(q, [
+      entry.displayName,
+      entry.memberId,
+      ...entry.submissions.flatMap((s) => [s.submissionText, s.submissionFileName]),
+    ]);
   });
 }
 
@@ -288,7 +284,7 @@ export function filterAssignmentSubmissionsForTeacher(
     statusFilter?: 'all' | 'submitted' | 'graded';
   }
 ): VirtualClassroomSubmissionRecord[] {
-  const q = (options.searchQuery || '').trim().toLowerCase();
+  const q = (options.searchQuery || '').trim();
   const statusFilter = options.statusFilter || 'all';
 
   return submissions.filter((sub) => {
@@ -296,11 +292,11 @@ export function filterAssignmentSubmissionsForTeacher(
       return false;
     }
     if (!q) return true;
-    return (
-      (sub.studentName || '').toLowerCase().includes(q) ||
-      (sub.studentMemberId || '').toLowerCase().includes(q) ||
-      (sub.submissionText || '').toLowerCase().includes(q) ||
-      (sub.submissionFileName || '').toLowerCase().includes(q)
-    );
+    return matchesFlexibleSearch(q, [
+      sub.studentName,
+      sub.studentMemberId,
+      sub.submissionText,
+      sub.submissionFileName,
+    ]);
   });
 }

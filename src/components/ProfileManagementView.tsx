@@ -31,6 +31,7 @@ import {
 } from '../services/googleSheetsService.ts';
 import { CategorizedAvatarSelector, AvatarSelectionPayload } from './CategorizedAvatarSelector.tsx';
 import { printElementInIframe } from '../utils/printDocument.ts';
+import { matchesFlexibleSearch, parseThaiGradeAndRoom } from '../utils/studentSearchUtils.ts';
 import {
   FileSpreadsheet,
   CheckCircle2,
@@ -232,6 +233,7 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
 
   // Search & Filter in Directory
   const [searchQuery, setSearchQuery] = useState('');
+  const [gradeFilter, setGradeFilter] = useState<'ALL' | 'ป.4' | 'ป.5' | 'ป.6'>('ALL');
   const [levelFilter, setLevelFilter] = useState<'ALL' | 'Beginner' | 'Intermediate' | 'Advanced'>('ALL');
 
   // Google Auth & Sync states
@@ -1321,21 +1323,37 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
     ? profiles.filter((p) => p.role !== 'admin' && !p.id.startsWith('admin_'))
     : [profile];
 
+  const profileGradeCounts = {
+    ALL: baseProfilesList.length,
+    'ป.4': baseProfilesList.filter((p) => parseThaiGradeAndRoom(p.grade).gradeBucket === 'p4').length,
+    'ป.5': baseProfilesList.filter((p) => parseThaiGradeAndRoom(p.grade).gradeBucket === 'p5').length,
+    'ป.6': baseProfilesList.filter((p) => parseThaiGradeAndRoom(p.grade).gradeBucket === 'p6').length,
+  };
+
   const filteredProfiles = baseProfilesList.filter((p) => {
-    const matchesSearch =
-      searchQuery.trim() === '' ||
-      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (p.nickname && p.nickname.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (p.studentId && p.studentId.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (p.school && p.school.toLowerCase().includes(searchQuery.toLowerCase()));
+    const matchesSearch = matchesFlexibleSearch(
+      searchQuery,
+      [p.name, p.nickname, p.studentId, p.school, p.contactEmail, p.selectedTitle],
+      [p.grade]
+    );
+
+    const parsedGrade = parseThaiGradeAndRoom(p.grade);
+    const matchesGrade =
+      gradeFilter === 'ALL' ||
+      (gradeFilter === 'ป.4' && parsedGrade.gradeBucket === 'p4') ||
+      (gradeFilter === 'ป.5' && parsedGrade.gradeBucket === 'p5') ||
+      (gradeFilter === 'ป.6' && parsedGrade.gradeBucket === 'p6');
 
     const matchesLevel =
       levelFilter === 'ALL' ||
       p.codingLevel === levelFilter ||
       (!p.codingLevel && levelFilter === 'Intermediate');
 
-    return matchesSearch && matchesLevel;
+    return matchesSearch && matchesGrade && matchesLevel;
   });
+
+  const isProfileFilterActive =
+    searchQuery.trim().length > 0 || gradeFilter !== 'ALL' || levelFilter !== 'ALL';
 
   const spreadsheetUrl = `https://docs.google.com/spreadsheets/d/${TARGET_SPREADSHEET_ID}/edit`;
 
@@ -1745,41 +1763,119 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
 
             {/* Search and Filters (Shown for Admins to search across students) */}
             {isEffectiveAdmin && (
-              <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="relative flex-1 max-w-md">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="ค้นหาชื่อ, ชื่อเล่น หรือเลขประจำตัวนักเรียน..."
-                    className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-indigo-500 transition-all"
-                  />
+              <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="relative flex-1 max-w-md">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="ค้นหาชื่อ, รหัสนักเรียน, อีเมล หรือห้อง เช่น 4/2, ป.5/5..."
+                      className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-indigo-500 transition-all"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label="ล้างคำค้นหา"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs font-bold cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+                    <span className="text-xs text-slate-500 font-medium whitespace-nowrap mr-1 flex items-center gap-1">
+                      <Filter className="w-3.5 h-3.5 text-slate-400" /> ระดับ:
+                    </span>
+                    {(['ALL', 'Beginner', 'Intermediate', 'Advanced'] as const).map((lvl) => (
+                      <button
+                        key={lvl}
+                        onClick={() => setLevelFilter(lvl)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                          levelFilter === lvl
+                            ? 'bg-indigo-600 text-white font-bold'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {lvl === 'ALL' ? 'ทั้งหมด' : lvl}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-                  <span className="text-xs text-slate-500 font-medium whitespace-nowrap mr-1 flex items-center gap-1">
-                    <Filter className="w-3.5 h-3.5 text-slate-400" /> ระดับ:
-                  </span>
-                  {(['ALL', 'Beginner', 'Intermediate', 'Advanced'] as const).map((lvl) => (
-                    <button
-                      key={lvl}
-                      onClick={() => setLevelFilter(lvl)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                        levelFilter === lvl
-                          ? 'bg-indigo-600 text-white font-bold'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      {lvl === 'ALL' ? 'ทั้งหมด' : lvl}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-slate-500 font-medium mr-1">ชั้นเรียน:</span>
+                    {(['ALL', 'ป.4', 'ป.5', 'ป.6'] as const).map((gr) => (
+                      <button
+                        key={gr}
+                        type="button"
+                        onClick={() => setGradeFilter(gr)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          gradeFilter === gr
+                            ? 'bg-teal-600 text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {gr === 'ALL'
+                          ? `ทุกชั้น (${profileGradeCounts.ALL})`
+                          : `${gr} (${profileGradeCounts[gr]})`}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2 text-slate-500">
+                    <span>
+                      แสดง <strong className="text-slate-800">{filteredProfiles.length}</strong> จาก{' '}
+                      <strong className="text-slate-800">{baseProfilesList.length}</strong> คน
+                    </span>
+                    {isProfileFilterActive && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setGradeFilter('ALL');
+                          setLevelFilter('ALL');
+                        }}
+                        className="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
+                      >
+                        ล้างตัวกรอง
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
           </div>
 
           {/* Student Profile Cards Grid */}
+          {filteredProfiles.length === 0 ? (
+            <div className="bg-white rounded-3xl border border-dashed border-slate-300 p-10 text-center space-y-2">
+              <p className="text-sm font-bold text-slate-800">
+                ไม่พบรายชื่อผู้เรียนที่ตรงกับเงื่อนไขการค้นหา
+              </p>
+              <p className="text-xs text-slate-500">
+                {searchQuery.trim()
+                  ? `ไม่พบข้อมูลที่ตรงกับ "${searchQuery.trim()}"`
+                  : 'ยังไม่มีข้อมูลผู้เรียนในชั้นเรียนหรือระดับที่เลือก'}
+              </p>
+              {isProfileFilterActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setGradeFilter('ALL');
+                    setLevelFilter('ALL');
+                  }}
+                  className="mt-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  แสดงผู้เรียนทั้งหมด ({baseProfilesList.length} คน)
+                </button>
+              )}
+            </div>
+          ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredProfiles.map((p) => {
               const isActive = p.id === profile.id;
@@ -1905,6 +2001,7 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
               );
             })}
           </div>
+          )}
         </div>
       )}
 

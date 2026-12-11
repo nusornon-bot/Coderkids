@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   X,
   Printer,
   Award,
   CheckCircle2,
+  AlertCircle,
   FileSpreadsheet,
   Search,
   School,
@@ -32,6 +33,12 @@ import {
   formatThaiPrintDateTime,
   printHtmlDocument,
 } from '../utils/printDocument.ts';
+import {
+  computePorPor5AggregateStats,
+  getCompetencyQualityMeta,
+  matchesFlexibleSearch,
+  sortThaiRoomLabels,
+} from '../utils/studentSearchUtils.ts';
 
 interface TeacherAssessmentReportModalProps {
   isOpen: boolean;
@@ -59,6 +66,7 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedGradeFilter, setSelectedGradeFilter] = useState<'all' | 'ป.4' | 'ป.5' | 'ป.6'>('all');
+  const [selectedRoomFilter, setSelectedRoomFilter] = useState<string>('all');
   const [selectedTab, setSelectedTab] = useState<'table' | 'rubric' | 'summary'>('table');
   const [students, setStudents] = useState<PorPor5StudentRecord[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -121,63 +129,76 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
     return () => window.removeEventListener(PORPOR5_SYNC_EVENT, onExternalSync);
   }, []);
 
+  const availableRooms = useMemo(() => {
+    const scoped =
+      selectedGradeFilter === 'all'
+        ? students
+        : students.filter((s) => s.gradeLevelTag === selectedGradeFilter);
+    return sortThaiRoomLabels(Array.from(new Set(scoped.map((s) => s.fullGradeText))));
+  }, [students, selectedGradeFilter]);
+
+  useEffect(() => {
+    if (selectedRoomFilter !== 'all' && !availableRooms.includes(selectedRoomFilter)) {
+      setSelectedRoomFilter('all');
+    }
+  }, [availableRooms, selectedRoomFilter]);
+
   if (!isOpen) return null;
 
-  // Filter student rows
+  const gradeCounts = {
+    all: students.length,
+    'ป.4': students.filter((s) => s.gradeLevelTag === 'ป.4').length,
+    'ป.5': students.filter((s) => s.gradeLevelTag === 'ป.5').length,
+    'ป.6': students.filter((s) => s.gradeLevelTag === 'ป.6').length,
+  };
+
+  // Filter student rows with Thai-aware grade/room & multi-token search
   const filteredStudents = students.filter((s) => {
     const matchGrade =
       selectedGradeFilter === 'all' || s.gradeLevelTag === selectedGradeFilter;
-    const q = searchTerm.trim().toLowerCase();
-    const matchQuery =
-      !q ||
-      s.name.toLowerCase().includes(q) ||
-      s.nickname.toLowerCase().includes(q) ||
-      s.studentId.toLowerCase().includes(q) ||
-      s.fullGradeText.toLowerCase().includes(q);
-    return matchGrade && matchQuery;
+    const matchRoom =
+      selectedRoomFilter === 'all' || s.fullGradeText === selectedRoomFilter;
+    const matchQuery = matchesFlexibleSearch(
+      searchTerm,
+      [s.name, s.nickname, s.studentId, s.school, s.sourceLabel, s.notes],
+      [s.fullGradeText, s.room]
+    );
+    return matchGrade && matchRoom && matchQuery;
   });
 
-  const activeList = filteredStudents.length > 0 ? filteredStudents : students;
+  const isFilterActive =
+    selectedGradeFilter !== 'all' ||
+    selectedRoomFilter !== 'all' ||
+    searchTerm.trim().length > 0;
 
-  const averageScore =
-    activeList.length > 0
-      ? Math.round(activeList.reduce((acc, cur) => acc + cur.totalScore, 0) / activeList.length)
-      : 0;
+  // Statistics strictly match the currently filtered student list (never silently fall back to all students)
+  const stats = computePorPor5AggregateStats(filteredStudents);
+  const {
+    averageScore,
+    passedCount,
+    passRate,
+    avgRubricScore,
+    countGrade4,
+    countGrade35,
+    countGrade2to3,
+    countGrade1,
+    pctGrade4,
+    pctGrade35,
+    pctGrade2to3,
+    pctGrade1,
+    avgPdpaPct,
+    avgLogicPct,
+    avgCodingPct,
+    avgShowcasePct,
+  } = stats;
 
-  const passRate =
-    activeList.length > 0
-      ? Math.round(
-          (activeList.filter((s) => s.status === 'ผ่านเกณฑ์').length / activeList.length) * 100
-        )
-      : 0;
-
-  const avgRubricScore =
-    activeList.length > 0
-      ? (activeList.reduce((acc, cur) => acc + cur.rubricAvg, 0) / activeList.length).toFixed(2)
-      : '0.00';
-
-  // Dynamic grade distribution for Tab 3
-  const countGrade4 = activeList.filter((s) => s.totalScore >= 80).length;
-  const countGrade35 = activeList.filter((s) => s.totalScore >= 75 && s.totalScore < 80).length;
-  const countGrade2to3 = activeList.filter((s) => s.totalScore < 75).length;
-  const totalCount = Math.max(1, activeList.length);
-  const pctGrade4 = Math.round((countGrade4 / totalCount) * 100);
-  const pctGrade35 = Math.round((countGrade35 / totalCount) * 100);
-  const pctGrade2to3 = Math.round((countGrade2to3 / totalCount) * 100);
-
-  // Dynamic competency averages
-  const avgPdpaPct = Math.round(
-    (activeList.reduce((a, c) => a + c.pdpaScore, 0) / (totalCount * 25)) * 100
-  );
-  const avgLogicPct = Math.round(
-    (activeList.reduce((a, c) => a + c.logicScore, 0) / (totalCount * 25)) * 100
-  );
-  const avgCodingPct = Math.round(
-    (activeList.reduce((a, c) => a + c.codingScore, 0) / (totalCount * 30)) * 100
-  );
-  const avgShowcasePct = Math.round(
-    (activeList.reduce((a, c) => a + c.showcaseScore, 0) / (totalCount * 20)) * 100
-  );
+  const competencyList = [
+    { label: '1. ความสามารถในการสื่อสารและนำเสนอโครงงาน', pct: avgShowcasePct },
+    { label: '2. ความสามารถในการคิดเชิงคำนวณและแก้ปัญหา', pct: avgLogicPct },
+    { label: '3. ความสามารถในการแก้ปัญหาเชิงตรรกะและคะแนนรวม', pct: averageScore },
+    { label: '4. ความสามารถในการใช้ทักษะชีวิตและมารยาทไซเบอร์ (PDPA)', pct: avgPdpaPct },
+    { label: '5. ความสามารถในการใช้เทคโนโลยี Scratch & Micro:bit', pct: avgCodingPct },
+  ];
 
   // Update a student's module score & sync bidirectionally with TeacherMasteryPortal
   const handleUpdateModuleScore = (
@@ -302,7 +323,11 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
         : '0.00';
 
     const gradeScopeLabel =
-      selectedGradeFilter === 'all' ? 'ทุกระดับชั้น (ป.4–ป.6)' : `ระดับชั้น ${selectedGradeFilter}`;
+      selectedRoomFilter !== 'all'
+        ? `ห้อง ${selectedRoomFilter}`
+        : selectedGradeFilter === 'all'
+        ? 'ทุกระดับชั้น (ป.4–ป.6)'
+        : `ระดับชั้น ${selectedGradeFilter}`;
     const searchScopeLabel = searchTerm.trim() ? ` · ตัวกรอง "${searchTerm.trim()}"` : '';
 
     const rowsHtml =
@@ -394,10 +419,10 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
         </table>
 
         <div class="legend-box">
-          <strong>สรุปค่าเฉลี่ยสมรรถนะรายด้าน (จากนักเรียนที่แสดงผล):</strong>
+          <strong>สรุปค่าเฉลี่ยสมรรถนะรายด้าน (จากนักเรียนที่แสดงผล ${listCount} คน):</strong>
           PDPA ${avgPdpaPct}% · การคิดเชิงคำนวณ ${avgLogicPct}% · Coding Lab ${avgCodingPct}% · Showcase ${avgShowcasePct}%
           &nbsp;|&nbsp;
-          <strong>การกระจายระดับผลการเรียน:</strong> ดีเยี่ยม (4): ${countGrade4} คน (${pctGrade4}%) · ดีมาก (3.5): ${countGrade35} คน (${pctGrade35}%) · ต่ำกว่า 75 คะแนน: ${countGrade2to3} คน (${pctGrade2to3}%)
+          <strong>การกระจายระดับผลการเรียน:</strong> ดีเยี่ยม (4): ${countGrade4} คน (${pctGrade4}%) · ดีมาก (3.5): ${countGrade35} คน (${pctGrade35}%) · ดี/ผ่านเกณฑ์ (2–3): ${countGrade2to3} คน (${pctGrade2to3}%) · ควรปรับปรุง (1): ${countGrade1} คน (${pctGrade1}%)
         </div>
 
         ${buildOfficialSignatureHtml({ teacherName, schoolName })}
@@ -469,7 +494,8 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
                     : 'text-slate-600 dark:text-slate-300 hover:text-indigo-600'
                 }`}
               >
-                ตารางคะแนนรายบุคคล ({students.length} คน)
+                ตารางคะแนนรายบุคคล (
+                {isFilterActive ? `${filteredStudents.length}/${students.length}` : students.length} คน)
               </button>
               <button
                 onClick={() => setSelectedTab('rubric')}
@@ -493,22 +519,39 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
               </button>
             </div>
 
-            {/* Grade Filter Pills */}
-            <div className="flex items-center gap-1 bg-white dark:bg-slate-800 p-1 rounded-2xl border border-slate-200 dark:border-slate-700">
-              {(['all', 'ป.4', 'ป.5', 'ป.6'] as const).map((gr) => (
-                <button
-                  key={gr}
-                  type="button"
-                  onClick={() => setSelectedGradeFilter(gr)}
-                  className={`px-2.5 py-1 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    selectedGradeFilter === gr
-                      ? 'bg-teal-600 text-white'
-                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
-                  }`}
+            {/* Grade & Room Filter Controls */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center gap-1 bg-white dark:bg-slate-800 p-1 rounded-2xl border border-slate-200 dark:border-slate-700">
+                {(['all', 'ป.4', 'ป.5', 'ป.6'] as const).map((gr) => (
+                  <button
+                    key={gr}
+                    type="button"
+                    onClick={() => setSelectedGradeFilter(gr)}
+                    className={`px-2.5 py-1 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      selectedGradeFilter === gr
+                        ? 'bg-teal-600 text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {gr === 'all' ? `ทุกชั้น (${gradeCounts.all})` : `${gr} (${gradeCounts[gr]})`}
+                  </button>
+                ))}
+              </div>
+              {availableRooms.length > 0 && (
+                <select
+                  value={selectedRoomFilter}
+                  onChange={(e) => setSelectedRoomFilter(e.target.value)}
+                  aria-label="กรองตามห้องเรียน"
+                  className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer"
                 >
-                  {gr === 'all' ? 'ทุกชั้น' : gr}
-                </button>
-              ))}
+                  <option value="all">ทุกห้อง ({availableRooms.length} ห้อง)</option>
+                  {availableRooms.map((room) => (
+                    <option key={room} value={room}>
+                      ห้อง {room}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
 
@@ -581,21 +624,26 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
               )}
             </div>
 
-            {/* Quick KPI Cards */}
+            {/* Quick KPI Cards (strictly aligned with active filters & search) */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900/60">
                 <span className="text-xs text-indigo-700 dark:text-indigo-300 font-medium">
-                  จำนวนนักเรียนจริงที่ประเมิน
+                  {isFilterActive ? 'นักเรียนที่ตรงเงื่อนไข' : 'จำนวนนักเรียนจริงที่ประเมิน'}
                 </span>
-                <p className="text-xl font-bold text-slate-800 dark:text-slate-100">
-                  {activeList.length} คน
+                <p className="text-xl font-bold text-slate-800 dark:text-slate-100 tabular-nums">
+                  {stats.count} คน
+                  {isFilterActive && (
+                    <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 ml-1">
+                      / {students.length}
+                    </span>
+                  )}
                 </p>
               </div>
               <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-100 dark:border-emerald-900/60">
                 <span className="text-xs text-emerald-700 dark:text-emerald-300 font-medium">
                   คะแนนเฉลี่ยรวม
                 </span>
-                <p className="text-xl font-bold text-emerald-600 dark:text-emerald-400">
+                <p className="text-xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
                   {averageScore} / 100
                 </p>
               </div>
@@ -603,13 +651,18 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
                 <span className="text-xs text-purple-700 dark:text-purple-300 font-medium">
                   อัตราการผ่านเกณฑ์
                 </span>
-                <p className="text-xl font-bold text-purple-600 dark:text-purple-400">{passRate}%</p>
+                <p className="text-xl font-bold text-purple-600 dark:text-purple-400 tabular-nums">
+                  {passRate}%{' '}
+                  <span className="text-xs font-semibold text-purple-500/80 dark:text-purple-300/80">
+                    ({passedCount}/{stats.count})
+                  </span>
+                </p>
               </div>
               <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-100 dark:border-amber-900/60">
                 <span className="text-xs text-amber-700 dark:text-amber-300 font-medium">
                   ค่าเฉลี่ยตัวชี้วัด ว 4.2 (เต็ม 4.00)
                 </span>
-                <p className="text-xl font-bold text-amber-600 dark:text-amber-400">
+                <p className="text-xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">
                   {avgRubricScore} / 4.00
                 </p>
               </div>
@@ -619,15 +672,40 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
             {selectedTab === 'table' && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
-                  <div className="relative flex-1 max-w-sm">
-                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      placeholder="ค้นหาชื่อ, ชื่อเล่น หรือรหัสนักเรียน..."
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
+                  <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+                    <div className="relative flex-1 max-w-sm">
+                      <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        placeholder="ค้นหาชื่อ, รหัส หรือห้อง เช่น 4/2, ป.5/5..."
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                      {searchTerm && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchTerm('')}
+                          aria-label="ล้างคำค้นหา"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    {isFilterActive && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchTerm('');
+                          setSelectedGradeFilter('all');
+                          setSelectedRoomFilter('all');
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-semibold cursor-pointer"
+                      >
+                        ล้างตัวกรอง
+                      </button>
+                    )}
                   </div>
                   <span className="text-xs text-slate-500">
                     💡 แก้ไขคะแนนในช่องได้โดยตรง ระบบจะคำนวณตัวชี้วัด 1–4 และซิงก์กับ &ldquo;ศูนย์คุณครู ว 4.2&rdquo; อัตโนมัติ
@@ -654,7 +732,34 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
-                      {filteredStudents.map((student) => (
+                      {filteredStudents.length === 0 ? (
+                        <tr>
+                          <td colSpan={11} className="p-8 text-center">
+                            <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                              ไม่พบรายชื่อนักเรียนที่ตรงกับเงื่อนไขการค้นหา
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                              {searchTerm.trim()
+                                ? `คำค้น "${searchTerm.trim()}" ไม่ตรงกับรายชื่อ รหัสนักเรียน หรือห้องเรียนที่มีในระบบ`
+                                : 'ยังไม่มีข้อมูลนักเรียนในระดับชั้น/ห้องที่เลือก'}
+                            </p>
+                            {isFilterActive && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSearchTerm('');
+                                  setSelectedGradeFilter('all');
+                                  setSelectedRoomFilter('all');
+                                }}
+                                className="mt-3 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                              >
+                                แสดงนักเรียนทั้งหมด ({students.length} คน)
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredStudents.map((student) => (
                         <tr
                           key={student.id}
                           className={`hover:bg-slate-50 dark:hover:bg-slate-800/40 ${
@@ -774,13 +879,21 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
                             </span>
                           </td>
                           <td className="p-3 text-center">
-                            <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold whitespace-nowrap">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>{student.status}</span>
-                            </span>
+                            {student.status === 'ผ่านเกณฑ์' ? (
+                              <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold whitespace-nowrap">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>{student.status}</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 font-semibold whitespace-nowrap">
+                                <AlertCircle className="w-3.5 h-3.5" />
+                                <span>{student.status}</span>
+                              </span>
+                            )}
                           </td>
                         </tr>
-                      ))}
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -851,19 +964,19 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
               </div>
             )}
 
-            {/* TAB 3: Summary Analytics (Calculated from Real Active Students) */}
+            {/* TAB 3: Summary Analytics (Calculated strictly from Filtered Students) */}
             {selectedTab === 'summary' && (
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-3">
                     <h4 className="font-bold text-sm text-slate-800 dark:text-slate-100">
-                      การกระจายผลการเรียนจริง (จากนักเรียน {activeList.length} คน)
+                      การกระจายผลการเรียนจริง (จากนักเรียน {stats.count} คน)
                     </h4>
-                    <div className="space-y-2 text-xs">
+                    <div className="space-y-2.5 text-xs">
                       <div>
                         <div className="flex justify-between font-medium mb-1">
-                          <span>ดีเยี่ยม (เกรด 4, 80-100 คะแนน)</span>
-                          <span className="text-emerald-600 font-bold">
+                          <span>ดีเยี่ยม (เกรด 4, 80–100 คะแนน)</span>
+                          <span className="text-emerald-600 font-bold tabular-nums">
                             {countGrade4} คน ({pctGrade4}%)
                           </span>
                         </div>
@@ -876,8 +989,8 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
                       </div>
                       <div>
                         <div className="flex justify-between font-medium mb-1">
-                          <span>ดีมาก (เกรด 3.5, 75-79 คะแนน)</span>
-                          <span className="text-indigo-600 font-bold">
+                          <span>ดีมาก (เกรด 3.5, 75–79 คะแนน)</span>
+                          <span className="text-indigo-600 font-bold tabular-nums">
                             {countGrade35} คน ({pctGrade35}%)
                           </span>
                         </div>
@@ -890,8 +1003,8 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
                       </div>
                       <div>
                         <div className="flex justify-between font-medium mb-1">
-                          <span>ดี / ผ่านเกณฑ์ (เกรด 2-3, 50-74 คะแนน)</span>
-                          <span className="text-amber-600 font-bold">
+                          <span>ดี / ผ่านเกณฑ์ (เกรด 2–3, 50–74 คะแนน)</span>
+                          <span className="text-amber-600 font-bold tabular-nums">
                             {countGrade2to3} คน ({pctGrade2to3}%)
                           </span>
                         </div>
@@ -902,6 +1015,20 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
                           />
                         </div>
                       </div>
+                      <div>
+                        <div className="flex justify-between font-medium mb-1">
+                          <span>ควรปรับปรุง (เกรด 1, ต่ำกว่า 50 คะแนน)</span>
+                          <span className="text-rose-600 font-bold tabular-nums">
+                            {countGrade1} คน ({pctGrade1}%)
+                          </span>
+                        </div>
+                        <div className="w-full bg-slate-200 dark:bg-slate-700 h-2 rounded-full overflow-hidden">
+                          <div
+                            className="bg-rose-500 h-full rounded-full"
+                            style={{ width: `${pctGrade1}%` }}
+                          />
+                        </div>
+                      </div>
                     </div>
                   </div>
 
@@ -909,37 +1036,18 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
                     <h4 className="font-bold text-sm text-slate-800 dark:text-slate-100">
                       สมรรถนะสำคัญของผู้เรียนจริง (5 Core Competencies)
                     </h4>
-                    <ul className="text-xs space-y-2 text-slate-600 dark:text-slate-400">
-                      <li className="flex items-center justify-between">
-                        <span>1. ความสามารถในการสื่อสารและนำเสนอโครงงาน</span>
-                        <span className="text-emerald-600 font-bold">
-                          ดีเยี่ยม ({avgShowcasePct}%)
-                        </span>
-                      </li>
-                      <li className="flex items-center justify-between">
-                        <span>2. ความสามารถในการคิดเชิงคำนวณและแก้ปัญหา</span>
-                        <span className="text-indigo-600 font-bold">
-                          ดีเยี่ยม ({avgLogicPct}%)
-                        </span>
-                      </li>
-                      <li className="flex items-center justify-between">
-                        <span>3. ความสามารถในการแก้ปัญหาเชิงตรรกะ</span>
-                        <span className="text-indigo-600 font-bold">
-                          ดีเยี่ยม ({averageScore}%)
-                        </span>
-                      </li>
-                      <li className="flex items-center justify-between">
-                        <span>4. ความสามารถในการใช้ทักษะชีวิตและมารยาทไซเบอร์ (PDPA)</span>
-                        <span className="text-emerald-600 font-bold">
-                          ยอดเยี่ยม ({avgPdpaPct}%)
-                        </span>
-                      </li>
-                      <li className="flex items-center justify-between">
-                        <span>5. ความสามารถในการใช้เทคโนโลยี Scratch &amp; Micro:bit</span>
-                        <span className="text-indigo-600 font-bold">
-                          ดีเยี่ยม ({avgCodingPct}%)
-                        </span>
-                      </li>
+                    <ul className="text-xs space-y-2.5 text-slate-600 dark:text-slate-400">
+                      {competencyList.map((item) => {
+                        const meta = getCompetencyQualityMeta(item.pct, stats.count);
+                        return (
+                          <li key={item.label} className="flex items-center justify-between gap-2">
+                            <span>{item.label}</span>
+                            <span className={`${meta.colorClass} font-bold tabular-nums whitespace-nowrap`}>
+                              {meta.label} ({item.pct}%)
+                            </span>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 </div>
