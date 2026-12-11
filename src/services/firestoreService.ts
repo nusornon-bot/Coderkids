@@ -2869,7 +2869,13 @@ export async function saveUserProgressToFirestore(params: {
 export async function upsertPublicLeaderboardInFirestore(
   profile: UserProfile,
   points: number,
-  completedModulesCount: number
+  completedModulesCount: number,
+  skillScores?: {
+    safety: number;
+    thinking: number;
+    codingLab: number;
+    showcase: number;
+  }
 ): Promise<boolean> {
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
@@ -2892,6 +2898,18 @@ export async function upsertPublicLeaderboardInFirestore(
     const prevStreak = existingSnap.exists() ? Number(existingSnap.data()?.streakDays || 1) : 1;
     const rawStreak = Math.max(1, Math.min(3650, Math.round(profile.streakDays || 1)));
     const boundedStreak = existingSnap.exists() ? Math.min(rawStreak, prevStreak + 2) : rawStreak;
+
+    const clampSkill = (val: unknown): number =>
+      typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.min(100, Math.round(val))) : 0;
+
+    const sanitizedSkillScores = skillScores
+      ? {
+          safety: clampSkill(skillScores.safety),
+          thinking: clampSkill(skillScores.thinking),
+          codingLab: clampSkill(skillScores.codingLab),
+          showcase: clampSkill(skillScores.showcase),
+        }
+      : undefined;
 
     const avatarColor =
       profile.themeColor === 'amber'
@@ -2917,6 +2935,7 @@ export async function upsertPublicLeaderboardInFirestore(
       points: boundedPoints,
       completedModulesCount: safeCompleted,
       streakDays: boundedStreak,
+      ...(sanitizedSkillScores ? { skillScores: sanitizedSkillScores } : {}),
       status: 'active',
       createdAt: existingSnap.exists()
         ? existingSnap.data()?.createdAt || serverTimestamp()
@@ -2931,11 +2950,29 @@ export async function upsertPublicLeaderboardInFirestore(
   }
 }
 
+function parseSkillScoresMap(
+  raw: unknown
+): { safety: number; thinking: number; codingLab: number; showcase: number } | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const clamp = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : null;
+  const safety = clamp(obj.safety);
+  const thinking = clamp(obj.thinking);
+  const codingLab = clamp(obj.codingLab);
+  const showcase = clamp(obj.showcase);
+  if (safety === null || thinking === null || codingLab === null || showcase === null) {
+    return undefined;
+  }
+  return { safety, thinking, codingLab, showcase };
+}
+
 function mapPublicLeaderboardDoc(
   id: string,
   data: Record<string, unknown>,
   currentUid: string
 ): LeaderboardEntry {
+  const skillScores = parseSkillScoresMap(data.skillScores);
   return {
     id,
     studentName: String(data.displayName || 'ผู้เรียน Coder Kids'),
@@ -2958,6 +2995,7 @@ function mapPublicLeaderboardDoc(
       typeof data.streakDays === 'number' && Number.isFinite(data.streakDays)
         ? Math.max(1, Math.round(data.streakDays))
         : 1,
+    ...(skillScores ? { skillScores } : {}),
     isCurrentUser: id === currentUid,
   };
 }

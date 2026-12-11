@@ -220,6 +220,16 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidSkillScoresMap(scoresMap) {
+      return scoresMap is map &&
+        scoresMap.keys().hasAll(['safety', 'thinking', 'codingLab', 'showcase']) &&
+        scoresMap.keys().hasOnly(['safety', 'thinking', 'codingLab', 'showcase']) &&
+        scoresMap.safety is int && scoresMap.safety >= 0 && scoresMap.safety <= 100 &&
+        scoresMap.thinking is int && scoresMap.thinking >= 0 && scoresMap.thinking <= 100 &&
+        scoresMap.codingLab is int && scoresMap.codingLab >= 0 && scoresMap.codingLab <= 100 &&
+        scoresMap.showcase is int && scoresMap.showcase >= 0 && scoresMap.showcase <= 100;
+    }
+
     function isValidPublicLeaderboardEntry(data, userId) {
       return data.keys().hasAll([
           'uid',
@@ -247,6 +257,7 @@ service cloud.firestore {
           'points',
           'completedModulesCount',
           'streakDays',
+          'skillScores',
           'status',
           'createdAt',
           'updatedAt'
@@ -263,6 +274,7 @@ service cloud.firestore {
         data.points is int && data.points >= 0 && data.points <= 1000000 &&
         data.completedModulesCount is int && data.completedModulesCount >= 0 && data.completedModulesCount <= 4 &&
         data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 3650 &&
+        (!('skillScores' in data) || isValidSkillScoresMap(data.skillScores)) &&
         data.status is string && data.status in ['active', 'hidden'] &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -1605,6 +1617,7 @@ service cloud.firestore {
               'points',
               'completedModulesCount',
               'streakDays',
+              'skillScores',
               'status',
               'updatedAt'
             ])

@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { LeaderboardEntry, UserProfile, VirtualClassroomRoom } from '../types/index.ts';
+import { LeaderboardEntry, ShowcaseProject, UserProfile, VirtualClassroomRoom } from '../types/index.ts';
 import { INITIAL_LEADERBOARD, INITIAL_VIRTUAL_CLASSROOMS } from '../data/learningData.ts';
 import {
   Trophy,
@@ -55,6 +55,16 @@ import {
   type LeaderboardPeriodFilter,
   type LeaderboardSortBy,
 } from '../utils/leaderboardUtils.ts';
+import {
+  findMatchingPorPor5Record,
+  type ModuleProgressFlags,
+} from '../utils/competencyAssessment.ts';
+import { loadExamHistory, type LocalExamAttemptRecord } from '../utils/examHistoryStore.ts';
+import {
+  getImmediatePorPor5Roster,
+  PORPOR5_SYNC_EVENT,
+  type PorPor5StudentRecord,
+} from '../utils/porPor5SyncStore.ts';
 
 // Inline Mini Radar Chart for table rows (ขนาด 36x36 แสดงรูปทรงสมรรถนะ)
 const MiniRadarChart: React.FC<{
@@ -66,10 +76,11 @@ const MiniRadarChart: React.FC<{
   const size = 36;
   const c = size / 2;
   const r = 14;
-  const pTop = `${c},${c - r * (thinking / 100)}`;
-  const pRight = `${c + r * (codingLab / 100)},${c}`;
-  const pBottom = `${c},${c + r * (showcase / 100)}`;
-  const pLeft = `${c - r * (safety / 100)},${c}`;
+  const ratio = (v: number) => (v <= 0 ? 0.04 : Math.max(0.06, Math.min(1, v / 100)));
+  const pTop = `${c},${c - r * ratio(thinking)}`;
+  const pRight = `${c + r * ratio(codingLab)},${c}`;
+  const pBottom = `${c},${c + r * ratio(showcase)}`;
+  const pLeft = `${c - r * ratio(safety)},${c}`;
   const points = `${pTop} ${pRight} ${pBottom} ${pLeft}`;
 
   return (
@@ -98,6 +109,9 @@ export interface LeaderboardProps {
   initialEntries?: LeaderboardEntry[];
   currentUserPoints: number;
   completedModulesCount: number;
+  moduleProgress?: ModuleProgressFlags;
+  showcaseProjects?: readonly ShowcaseProject[];
+  examHistory?: readonly LocalExamAttemptRecord[];
   onOpenCertificate: () => void;
   isAdmin?: boolean;
   isTeacherAuthorized?: boolean;
@@ -117,6 +131,9 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
   initialEntries = INITIAL_LEADERBOARD,
   currentUserPoints,
   completedModulesCount,
+  moduleProgress,
+  showcaseProjects,
+  examHistory,
   onOpenCertificate,
   isAdmin = false,
   isTeacherAuthorized = false,
@@ -352,6 +369,70 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
     ]
   );
 
+  const resolvedExamHistory = useMemo(
+    () => examHistory ?? loadExamHistory(),
+    [examHistory]
+  );
+
+  const [porPor5Roster, setPorPor5Roster] = useState<PorPor5StudentRecord[]>(() =>
+    getImmediatePorPor5Roster({
+      currentProfile: profile,
+      profiles,
+      currentPoints: currentUserPoints,
+      moduleProgress,
+      examHistory: [...resolvedExamHistory],
+    })
+  );
+
+  useEffect(() => {
+    setPorPor5Roster(
+      getImmediatePorPor5Roster({
+        currentProfile: profile,
+        profiles,
+        currentPoints: currentUserPoints,
+        moduleProgress,
+        examHistory: [...resolvedExamHistory],
+      })
+    );
+  }, [profile, profiles, currentUserPoints, moduleProgress, resolvedExamHistory]);
+
+  useEffect(() => {
+    const handleSync = (evt: Event) => {
+      const detail = (evt as CustomEvent<PorPor5StudentRecord[]>).detail;
+      if (Array.isArray(detail)) {
+        setPorPor5Roster(detail);
+      }
+    };
+    window.addEventListener(PORPOR5_SYNC_EVENT, handleSync);
+    return () => window.removeEventListener(PORPOR5_SYNC_EVENT, handleSync);
+  }, []);
+
+  const getSkillsForEntry = useCallback(
+    (targetEntry: LeaderboardEntry) => {
+      const matchedPorPor5 = findMatchingPorPor5Record(porPor5Roster, targetEntry);
+      return computeStudentSkills(
+        targetEntry,
+        Boolean(targetEntry.isCurrentUser),
+        completedModulesCount,
+        currentUserPoints,
+        {
+          moduleProgress,
+          examHistory: resolvedExamHistory,
+          showcaseProjects,
+          porPor5Record: matchedPorPor5,
+        }
+      );
+    },
+    [
+      porPor5Roster,
+      completedModulesCount,
+      currentUserPoints,
+      moduleProgress,
+      resolvedExamHistory,
+      showcaseProjects,
+    ]
+  );
+
   // Grade average stats computation for Radar Chart benchmark
   const gradeAverage = useMemo(() => {
     if (filteredList.length === 0) {
@@ -363,7 +444,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
     let sumShowcase = 0;
 
     filteredList.forEach((e) => {
-      const s = computeStudentSkills(e, Boolean(e.isCurrentUser), completedModulesCount, currentUserPoints);
+      const s = getSkillsForEntry(e);
       sumSafety += s.safety;
       sumThinking += s.thinking;
       sumCoding += s.codingLab;
@@ -376,7 +457,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
       codingLab: Math.round(sumCoding / filteredList.length),
       showcase: Math.round(sumShowcase / filteredList.length),
     };
-  }, [filteredList, completedModulesCount, currentUserPoints]);
+  }, [filteredList, getSkillsForEntry]);
 
   // Current user rank within the filtered view
   const userRankIndex = filteredList.findIndex((item) => item.isCurrentUser);
@@ -1059,7 +1140,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
             <div className="grid grid-cols-3 gap-2 sm:gap-6 max-w-2xl mx-auto items-end">
               {/* Rank 2 (Silver - Left) */}
               {top2 ? (() => {
-                const top2Skills = computeStudentSkills(top2, Boolean(top2.isCurrentUser), completedModulesCount, currentUserPoints);
+                const top2Skills = getSkillsForEntry(top2);
                 return (
                   <div className="flex flex-col items-center text-center">
                     <div className="relative mb-2">
@@ -1109,7 +1190,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
 
               {/* Rank 1 (Gold - Center Highest) */}
               {top1 && (() => {
-                const top1Skills = computeStudentSkills(top1, Boolean(top1.isCurrentUser), completedModulesCount, currentUserPoints);
+                const top1Skills = getSkillsForEntry(top1);
                 return (
                   <div className="flex flex-col items-center text-center relative -top-3 sm:-top-5">
                     <Crown className="w-8 h-8 text-amber-500 mb-1" />
@@ -1160,7 +1241,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
 
               {/* Rank 3 (Bronze - Right) */}
               {top3 ? (() => {
-                const top3Skills = computeStudentSkills(top3, Boolean(top3.isCurrentUser), completedModulesCount, currentUserPoints);
+                const top3Skills = getSkillsForEntry(top3);
                 return (
                   <div className="flex flex-col items-center text-center">
                     <div className="relative mb-2">
@@ -1250,7 +1331,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                   completedModules: completedModulesCount,
                   avatarColor: 'bg-indigo-600',
                 };
-                const mySkills = computeStudentSkills(myEntry, true, completedModulesCount, currentUserPoints);
+                const mySkills = getSkillsForEntry({ ...myEntry, isCurrentUser: true });
                 return (
                   <div className="flex flex-wrap items-center gap-2 mt-2">
                     <span className="text-xs font-bold text-indigo-900 dark:text-indigo-200">
@@ -1372,12 +1453,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                   const isTop1 = entry.rank === 1;
                   const isTop2 = entry.rank === 2;
                   const isTop3 = entry.rank === 3;
-                  const entrySkills = computeStudentSkills(
-                    entry,
-                    isMe,
-                    completedModulesCount,
-                    currentUserPoints
-                  );
+                  const entrySkills = getSkillsForEntry(entry);
 
                   return (
                     <tr
@@ -1531,6 +1607,14 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
         onClose={() => setSelectedStudentForRadar(null)}
         completedModulesCount={completedModulesCount}
         currentUserPoints={currentUserPoints}
+        moduleProgress={moduleProgress}
+        examHistory={resolvedExamHistory}
+        showcaseProjects={showcaseProjects}
+        porPor5Record={
+          selectedStudentForRadar
+            ? findMatchingPorPor5Record(porPor5Roster, selectedStudentForRadar)
+            : undefined
+        }
         gradeAverage={gradeAverage}
         onNavigate={onNavigate}
       />

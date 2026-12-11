@@ -15,11 +15,12 @@ import {
   Share2,
   HeartHandshake,
 } from 'lucide-react';
-import { UserProfile } from '../types/index.ts';
+import { ShowcaseProject, UserProfile } from '../types/index.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
 import { getImmediatePorPor5Roster } from '../utils/porPor5SyncStore.ts';
 import { loadExamHistory } from '../utils/examHistoryStore.ts';
 import { printElementInIframe } from '../utils/printDocument.ts';
+import { computeAuthenticCompetenciesFromTelemetry } from '../utils/competencyAssessment.ts';
 
 interface StudentReportCardModalProps {
   isOpen: boolean;
@@ -32,7 +33,21 @@ interface StudentReportCardModalProps {
     codingLab?: boolean;
     showcase?: boolean;
   };
+  showcaseProjects?: readonly ShowcaseProject[];
   onOpenParentSummary?: () => void;
+}
+
+function coreCompetencyRatingFromPercent(pct: number): { label: string; colorClass: string } {
+  if (pct >= 80) {
+    return { label: '✓ ดีเยี่ยม (3)', colorClass: 'text-emerald-600 dark:text-emerald-400' };
+  }
+  if (pct >= 65) {
+    return { label: '✓ ดี (2)', colorClass: 'text-sky-600 dark:text-sky-400' };
+  }
+  if (pct >= 50) {
+    return { label: '✓ ผ่าน (1)', colorClass: 'text-amber-600 dark:text-amber-400' };
+  }
+  return { label: '• กำลังพัฒนา (0)', colorClass: 'text-slate-500 dark:text-slate-400' };
 }
 
 export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
@@ -41,6 +56,7 @@ export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
   profile,
   points,
   moduleProgress,
+  showcaseProjects,
   onOpenParentSummary,
 }) => {
   const [teacherRemarks, setTeacherRemarks] = useState<string>(
@@ -54,20 +70,68 @@ export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
 
   if (!isOpen) return null;
 
+  const examHistory = loadExamHistory();
   const roster = getImmediatePorPor5Roster({
     currentProfile: profile,
     currentPoints: points,
     moduleProgress,
-    examHistory: loadExamHistory(),
+    examHistory,
   });
   const activeRecord = roster.find((r) => r.isCurrentActiveUser) || roster[0];
+  const liveCompetencies = computeAuthenticCompetenciesFromTelemetry({
+    moduleProgress,
+    points,
+    examHistory,
+    showcaseProjects,
+    studentName: profile.name,
+  });
 
-  const pdpaScore = activeRecord?.pdpaScore ?? 0;
-  const logicScore = activeRecord?.logicScore ?? 0;
-  const codingScore = activeRecord?.codingScore ?? 0;
-  const showcaseScore = activeRecord?.showcaseScore ?? 0;
-  const totalScore = activeRecord?.totalScore ?? pdpaScore + logicScore + codingScore + showcaseScore;
+  const pdpaScore =
+    activeRecord && activeRecord.isManualOverride
+      ? activeRecord.pdpaScore
+      : Math.round((liveCompetencies.safety / 100) * 25);
+  const logicScore =
+    activeRecord && activeRecord.isManualOverride
+      ? activeRecord.logicScore
+      : Math.round((liveCompetencies.thinking / 100) * 25);
+  const codingScore =
+    activeRecord && activeRecord.isManualOverride
+      ? activeRecord.codingScore
+      : Math.round((liveCompetencies.codingLab / 100) * 30);
+  const showcaseScore =
+    activeRecord && activeRecord.isManualOverride
+      ? activeRecord.showcaseScore
+      : Math.round((liveCompetencies.showcase / 100) * 20);
+  const totalScore = pdpaScore + logicScore + codingScore + showcaseScore;
   const gradeTag = activeRecord?.gradeLevelTag ?? 'ป.5';
+
+  const safetyPct = Math.round((pdpaScore / 25) * 100);
+  const logicPct = Math.round((logicScore / 25) * 100);
+  const codingPct = Math.round((codingScore / 30) * 100);
+  const showcasePct = Math.round((showcaseScore / 20) * 100);
+
+  const coreCompetencies = [
+    {
+      name: '1. ความสามารถในการสื่อสาร',
+      ...coreCompetencyRatingFromPercent(Math.round((showcasePct + totalScore) / 2)),
+    },
+    {
+      name: '2. ความสามารถในการคิด',
+      ...coreCompetencyRatingFromPercent(logicPct),
+    },
+    {
+      name: '3. ความสามารถในการแก้ปัญหา',
+      ...coreCompetencyRatingFromPercent(Math.round(((logicScore + codingScore) / 55) * 100)),
+    },
+    {
+      name: '4. ความสามารถในการใช้ทักษะชีวิต',
+      ...coreCompetencyRatingFromPercent(safetyPct),
+    },
+    {
+      name: '5. ความสามารถในการใช้เทคโนโลยี',
+      ...coreCompetencyRatingFromPercent(Math.round((codingPct + safetyPct) / 2)),
+    },
+  ];
 
   const handlePrint = () => {
     soundEffects.play('click');
@@ -212,7 +276,7 @@ export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
                     <td className="p-3 text-center font-mono font-bold text-emerald-600">{pdpaScore}</td>
                     <td className="p-3 text-center">
                       <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-bold text-[11px]">
-                        ระดับ {activeRecord?.indicator4 ?? 4} / 4
+                        ระดับ {activeRecord?.indicator4 ?? 1} / 4
                       </span>
                     </td>
                   </tr>
@@ -228,7 +292,7 @@ export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
                     <td className="p-3 text-center font-mono font-bold text-emerald-600">{logicScore}</td>
                     <td className="p-3 text-center">
                       <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-bold text-[11px]">
-                        ระดับ {activeRecord?.indicator1 ?? 4} / 4
+                        ระดับ {activeRecord?.indicator1 ?? 1} / 4
                       </span>
                     </td>
                   </tr>
@@ -244,7 +308,7 @@ export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
                     <td className="p-3 text-center font-mono font-bold text-emerald-600">{codingScore}</td>
                     <td className="p-3 text-center">
                       <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-bold text-[11px]">
-                        ระดับ {activeRecord?.indicator2 ?? 4} / 4
+                        ระดับ {activeRecord?.indicator2 ?? 1} / 4
                       </span>
                     </td>
                   </tr>
@@ -260,7 +324,7 @@ export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
                     <td className="p-3 text-center font-mono font-bold text-emerald-600">{showcaseScore}</td>
                     <td className="p-3 text-center">
                       <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-bold text-[11px]">
-                        ระดับ {activeRecord?.indicator3 ?? 4} / 4
+                        ระดับ {activeRecord?.indicator3 ?? 1} / 4
                       </span>
                     </td>
                   </tr>
@@ -285,19 +349,13 @@ export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
             </h3>
 
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-              {[
-                { name: '1. ความสามารถในการสื่อสาร', level: 'ดีเยี่ยม (3)' },
-                { name: '2. ความสามารถในการคิด', level: 'ดีเยี่ยม (3)' },
-                { name: '3. ความสามารถในการแก้ปัญหา', level: 'ดีเยี่ยม (3)' },
-                { name: '4. ความสามารถในการใช้ทักษะชีวิต', level: 'ดีเยี่ยม (3)' },
-                { name: '5. ความสามารถในการใช้เทคโนโลยี', level: 'ดีเยี่ยม (3)' },
-              ].map((comp, idx) => (
+              {coreCompetencies.map((comp, idx) => (
                 <div key={idx} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-1">
                   <div className="font-semibold text-slate-700 dark:text-slate-300 text-[11px] leading-tight">
                     {comp.name}
                   </div>
-                  <div className="text-emerald-600 dark:text-emerald-400 font-bold text-[11px]">
-                    ✓ {comp.level}
+                  <div className={`${comp.colorClass} font-bold text-[11px]`}>
+                    {comp.label}
                   </div>
                 </div>
               ))}

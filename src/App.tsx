@@ -44,7 +44,8 @@ import {
   hydrateBattlePointsFromCloud,
   loadBattlePointsState,
 } from './utils/battlePointsStore.ts';
-import { hydrateExamHistoryFromCloud } from './utils/examHistoryStore.ts';
+import { hydrateExamHistoryFromCloud, loadExamHistory } from './utils/examHistoryStore.ts';
+import { computeAuthenticCompetenciesFromTelemetry } from './utils/competencyAssessment.ts';
 
 function lazyNamed<
   TModule extends Record<string, any>,
@@ -2187,7 +2188,19 @@ export default function App() {
         console.warn('Firestore progress sync skipped:', err);
       });
       if (!isAdmin && profile.role !== 'admin') {
-        upsertPublicLeaderboardInFirestore(profile, points, completedCount).catch((err) => {
+        const liveSkills = computeAuthenticCompetenciesFromTelemetry({
+          moduleProgress,
+          points,
+          examHistory: loadExamHistory(),
+          showcaseProjects: projects,
+          studentName: profile.name,
+        });
+        upsertPublicLeaderboardInFirestore(profile, points, completedCount, {
+          safety: liveSkills.safety,
+          thinking: liveSkills.thinking,
+          codingLab: liveSkills.codingLab,
+          showcase: liveSkills.showcase,
+        }).catch((err) => {
           console.warn('Firestore publicLeaderboard sync skipped:', err);
         });
       }
@@ -2217,6 +2230,7 @@ export default function App() {
     claimedActivities,
     badges,
     todayGoal,
+    projects,
   ]);
 
   const handleToggleAdmin = (newAdminState: boolean) => {
@@ -2452,6 +2466,7 @@ export default function App() {
             onOpenOnboarding={() => setIsOnboardingOpen(true)}
             onOpenParentSummary={() => setIsParentSummaryOpen(true)}
             onOpenFullMockOnet={() => setIsFullMockOnetOpen(true)}
+            showcaseProjects={projects}
           />
         )}
 
@@ -2533,6 +2548,8 @@ export default function App() {
           <Leaderboard
             currentUserPoints={points}
             completedModulesCount={completedCount}
+            moduleProgress={moduleProgress}
+            showcaseProjects={projects}
             onOpenCertificate={() => setIsCertificateModalOpen(true)}
             isAdmin={isAdmin}
             isTeacherAuthorized={isTeacherAuthorized}
@@ -3813,6 +3830,7 @@ export default function App() {
             profile={profile}
             points={points}
             moduleProgress={moduleProgress}
+            showcaseProjects={projects}
             onOpenParentSummary={() => {
               setIsStudentReportCardOpen(false);
               setIsParentSummaryOpen(true);

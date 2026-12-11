@@ -66,6 +66,7 @@ import {
   TodayLearningGoal,
   PointTransaction,
   ClassroomAssignment,
+  ShowcaseProject,
 } from '../types/index.ts';
 import { computeModuleCardStats } from '../utils/moduleProgressSummary.ts';
 import { TARGET_SPREADSHEET_ID, syncAllToGoogleSheet } from '../services/googleSheetsService.ts';
@@ -76,6 +77,8 @@ import {
   resolveAssignmentLaunchAction,
 } from '../utils/classroomMissionBridge.ts';
 import { getMistakeBankSummary } from '../utils/onetMistakeBank.ts';
+import { getImmediatePorPor5Roster, PORPOR5_SYNC_EVENT } from '../utils/porPor5SyncStore.ts';
+import { loadExamHistory } from '../utils/examHistoryStore.ts';
 import type { LiveBattlePointsState } from '../utils/battlePointsStore.ts';
 
 interface DashboardProps {
@@ -131,6 +134,7 @@ interface DashboardProps {
   onOpenParentSummary?: () => void;
   onOpenFullMockOnet?: () => void;
   battlePoints?: LiveBattlePointsState;
+  showcaseProjects?: readonly ShowcaseProject[];
 }
 
 export const getGoalDestination = (goalText: string, category?: string) => {
@@ -295,6 +299,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onOpenParentSummary,
   onOpenFullMockOnet,
   battlePoints,
+  showcaseProjects = [],
 }) => {
   const [activeCategory, setActiveCategory] = useState<
     'all' | 'curriculum' | 'labs' | 'onet' | 'stem' | 'progress' | 'teacher'
@@ -343,11 +348,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
     window.addEventListener('coderkids:classroom-assignments-updated', refreshLocal);
     window.addEventListener('coderkids:onet-mistake-bank-updated', refreshLocal);
+    window.addEventListener(PORPOR5_SYNC_EVENT, refreshLocal);
     window.addEventListener('storage', refreshLocal);
     return () => {
       unsubscribe();
       window.removeEventListener('coderkids:classroom-assignments-updated', refreshLocal);
       window.removeEventListener('coderkids:onet-mistake-bank-updated', refreshLocal);
+      window.removeEventListener(PORPOR5_SYNC_EVENT, refreshLocal);
       window.removeEventListener('storage', refreshLocal);
     };
   }, [activeRoomCode]);
@@ -3566,6 +3573,27 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   moduleProgress={moduleProgress}
                   points={points}
                   profile={profile}
+                  showcaseProjects={showcaseProjects}
+                  classAverageScores={(() => {
+                    const roster = getImmediatePorPor5Roster({
+                      currentProfile: profile,
+                      profiles,
+                      currentPoints: points,
+                      moduleProgress,
+                      examHistory: loadExamHistory(),
+                    });
+                    const evaluated = roster.filter((r) => r.totalScore > 0);
+                    if (evaluated.length === 0) {
+                      return { safety: 0, thinking: 0, codingLab: 0, showcase: 0 };
+                    }
+                    const n = evaluated.length;
+                    return {
+                      safety: Math.round(evaluated.reduce((sum, r) => sum + (r.pdpaScore / 25) * 100, 0) / n),
+                      thinking: Math.round(evaluated.reduce((sum, r) => sum + (r.logicScore / 25) * 100, 0) / n),
+                      codingLab: Math.round(evaluated.reduce((sum, r) => sum + (r.codingScore / 30) * 100, 0) / n),
+                      showcase: Math.round(evaluated.reduce((sum, r) => sum + (r.showcaseScore / 20) * 100, 0) / n),
+                    };
+                  })()}
                   onNavigate={onNavigate}
                 />
               </div>
@@ -3577,6 +3605,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
               initialEntries={[]}
               currentUserPoints={points}
               completedModulesCount={completedCount}
+              moduleProgress={moduleProgress}
+              showcaseProjects={showcaseProjects}
               onOpenCertificate={onOpenCertificate}
               isAdmin={isAdmin}
               isTeacherAuthorized={isTeacherAuthorized}

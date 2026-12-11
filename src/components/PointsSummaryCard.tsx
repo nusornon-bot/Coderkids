@@ -97,19 +97,19 @@ export const PointsSummaryCard: React.FC<PointsSummaryCardProps> = ({
 
     const safetyPts =
       rawSafety +
-      (moduleProgress.safety ? 50 : 15) +
+      (moduleProgress.safety ? 50 : 0) +
       Math.floor(baseBonus * 0.9);
     const thinkingPts =
       rawThinking +
-      (moduleProgress.thinking ? 50 : 20) +
+      (moduleProgress.thinking ? 50 : 0) +
       Math.floor(baseBonus * 1.0);
     const codingPts =
       rawCoding +
-      (moduleProgress.codingLab ? 55 : 25) +
+      (moduleProgress.codingLab ? 55 : 0) +
       Math.floor(baseBonus * 1.2);
     const showcasePts =
       rawShowcase +
-      (moduleProgress.showcase ? 50 : 15) +
+      (moduleProgress.showcase ? 50 : 0) +
       Math.floor(baseBonus * 0.9);
 
     const totalCategoryPts = Math.max(1, safetyPts + thinkingPts + codingPts + showcasePts);

@@ -1354,6 +1354,17 @@
         "streakDays": {
           "type": "integer"
         },
+        "skillScores": {
+          "type": "object",
+          "description": "Authentic 4-competency percentages (0-100) computed from student progress, exams, homework, and showcase works.",
+          "properties": {
+            "safety": { "type": "integer" },
+            "thinking": { "type": "integer" },
+            "codingLab": { "type": "integer" },
+            "showcase": { "type": "integer" }
+          },
+          "required": ["safety", "thinking", "codingLab", "showcase"]
+        },
         "status": {
           "type": "string",
           "enum": ["active", "hidden"]

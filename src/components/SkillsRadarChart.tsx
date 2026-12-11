@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { UserProfile } from '../types/index.ts';
+import { ShowcaseProject, UserProfile } from '../types/index.ts';
 import {
   Shield,
   Brain,
@@ -14,6 +14,11 @@ import {
   CheckCircle2,
   Users,
 } from 'lucide-react';
+import {
+  computeAuthenticCompetenciesFromTelemetry,
+  getCompetencyProficiencyTier,
+} from '../utils/competencyAssessment.ts';
+import { loadExamHistory, type LocalExamAttemptRecord } from '../utils/examHistoryStore.ts';
 
 export interface SkillItem {
   id: 'safety' | 'thinking' | 'codingLab' | 'showcase';
@@ -39,6 +44,14 @@ export interface SkillsRadarChartProps {
   };
   points: number;
   profile?: UserProfile;
+  examHistory?: readonly LocalExamAttemptRecord[];
+  showcaseProjects?: readonly ShowcaseProject[];
+  classAverageScores?: {
+    safety: number;
+    thinking: number;
+    codingLab: number;
+    showcase: number;
+  };
   onNavigate?: (moduleKey: string) => void;
 }
 
@@ -46,6 +59,9 @@ export const SkillsRadarChart: React.FC<SkillsRadarChartProps> = ({
   moduleProgress,
   points,
   profile,
+  examHistory,
+  showcaseProjects,
+  classAverageScores,
   onNavigate,
 }) => {
   const [showBenchmark, setShowBenchmark] = useState(true);
@@ -66,7 +82,7 @@ export const SkillsRadarChart: React.FC<SkillsRadarChartProps> = ({
         strokeColor: '#059669',
         description: 'การคุ้มครองข้อมูลส่วนบุคคล การตั้งรหัสผ่านรัดกุม มารยาทดิจิทัล และการรู้เท่าทันภัยไซเบอร์',
         benchmarkScore: 75,
-        classAvgScore: 70,
+        classAvgScore: classAverageScores?.safety ?? 0,
         rubrics: [
           'จำแนกข้อมูลส่วนบุคคลทั่วไปและข้อมูลอ่อนไหวตาม PDPA ได้ถูกต้อง',
           'เข้าใจหลักการสร้างรหัสผ่านที่มีความซับซ้อนและการยืนยันตัวตน',
@@ -84,7 +100,7 @@ export const SkillsRadarChart: React.FC<SkillsRadarChartProps> = ({
         strokeColor: '#4f46e5',
         description: 'การคิดเชิงคำนวณ 4 เสาหลัก การแตกปัญหาย่อย ลำดับขั้นตอน และโครงสร้างควบคุมแบบวนซ้ำ/เงื่อนไข',
         benchmarkScore: 70,
-        classAvgScore: 65,
+        classAvgScore: classAverageScores?.thinking ?? 0,
         rubrics: [
           'ออกแบบลำดับขั้นตอน (Flowchart & Pseudo-code) ในการแก้ปัญหาได้',
           'ประยุกต์ใช้แนวคิดเงื่อนไข If-Else และการทำซ้ำ Loops ได้อย่างถูกต้อง',
@@ -102,7 +118,7 @@ export const SkillsRadarChart: React.FC<SkillsRadarChartProps> = ({
         strokeColor: '#0369a1',
         description: 'การเขียนโปรแกรมเชิงภาพ Scratch การเชื่อมต่อเซ็นเซอร์ฮาร์ดแวร์ Micro:bit และการสร้างตรรกะเกม',
         benchmarkScore: 80,
-        classAvgScore: 68,
+        classAvgScore: classAverageScores?.codingLab ?? 0,
         rubrics: [
           'ประกอบบล็อกคำสั่งควบคุมการเคลื่อนที่ กราฟิก และตัวแปรใน Scratch',
           'จำลองการอ่านค่าเซ็นเซอร์แสง อุณหภูมิ และปุ่มกดบน Micro:bit',
@@ -120,7 +136,7 @@ export const SkillsRadarChart: React.FC<SkillsRadarChartProps> = ({
         strokeColor: '#7e22ce',
         description: 'การสร้างสรรค์โครงงานนวัตกรรม การให้ข้อเสนอแนะเชิงบวก (2 Stars & Wish) และบันทึกสะท้อนคิด 3-2-1',
         benchmarkScore: 75,
-        classAvgScore: 72,
+        classAvgScore: classAverageScores?.showcase ?? 0,
         rubrics: [
           'ออกแบบโครงงานที่ตอบโจทย์และแก้ปัญหาในชีวิตประจำวัน',
           'ให้ข้อเสนอแนะสร้างสรรค์แก่เพื่อนร่วมชั้นตามหลัก Two Stars & A Wish',
@@ -128,27 +144,33 @@ export const SkillsRadarChart: React.FC<SkillsRadarChartProps> = ({
         ],
       },
     ],
-    []
+    [classAverageScores]
   );
 
-  // Dynamic Skill Score Computation (0 - 100)
-  const userScores = useMemo(() => {
-    // Base scores from module completion & overall points factor
-    const pointsBonus = Math.min(25, Math.floor(points / 15)); // up to +25 from points
+  // Authentic Dynamic Skill Score Computation (0 - 100) synced with PorPor 5 telemetry
+  const evaluated = useMemo(() => {
+    const resolvedExams = examHistory ?? loadExamHistory();
+    return computeAuthenticCompetenciesFromTelemetry({
+      moduleProgress,
+      points,
+      examHistory: resolvedExams,
+      showcaseProjects,
+      studentName: profile?.name,
+    });
+  }, [moduleProgress, points, examHistory, showcaseProjects, profile?.name]);
 
-    return {
-      safety: moduleProgress.safety ? Math.min(100, 80 + pointsBonus) : Math.min(65, 45 + pointsBonus),
-      thinking: moduleProgress.thinking ? Math.min(100, 78 + pointsBonus) : Math.min(60, 40 + pointsBonus),
-      codingLab: moduleProgress.codingLab ? Math.min(100, 82 + pointsBonus) : Math.min(65, 42 + pointsBonus),
-      showcase: moduleProgress.showcase ? Math.min(100, 85 + pointsBonus) : Math.min(60, 38 + pointsBonus),
-    };
-  }, [moduleProgress, points]);
+  const userScores = useMemo(
+    () => ({
+      safety: evaluated.safety,
+      thinking: evaluated.thinking,
+      codingLab: evaluated.codingLab,
+      showcase: evaluated.showcase,
+    }),
+    [evaluated]
+  );
 
   // Overall Average Score
-  const overallAvg = useMemo(() => {
-    const vals = Object.values(userScores);
-    return Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
-  }, [userScores]);
+  const overallAvg = evaluated.average;
 
   // SVG Geometry Dimensions
   const size = 320;
@@ -159,7 +181,7 @@ export const SkillsRadarChart: React.FC<SkillsRadarChartProps> = ({
 
   // Linear mapping 0-100 to 0-radius
   const rScale = useMemo(() => {
-    return (value: number) => (value / 100) * radius;
+    return (value: number) => (Math.max(0, Math.min(100, value)) / 100) * radius;
   }, [radius]);
 
   // Polar to Cartesian Helper Function
@@ -175,8 +197,8 @@ export const SkillsRadarChart: React.FC<SkillsRadarChartProps> = ({
   const getUserPolygonPoints = () => {
     return skillDefinitions
       .map((skill, index) => {
-        const val = userScores[skill.id] || 50;
-        const { x, y } = getCoordinates(val, index);
+        const val = userScores[skill.id] ?? 0;
+        const { x, y } = getCoordinates(val <= 0 ? 3 : val, index);
         return `${x},${y}`;
       })
       .join(' ');
@@ -508,8 +530,8 @@ export const SkillsRadarChart: React.FC<SkillsRadarChartProps> = ({
                 <div className="text-xl font-black text-indigo-700 font-mono leading-none">
                   {userScores[activeSkill.id]}%
                 </div>
-                <div className="text-[10px] text-slate-400 mt-0.5">
-                  {userScores[activeSkill.id] >= 80 ? 'ระดับชำนาญ (Master)' : 'กำลังพัฒนา (Developing)'}
+                <div className={`text-[10px] font-bold mt-0.5 ${getCompetencyProficiencyTier(userScores[activeSkill.id]).textClass}`}>
+                  {getCompetencyProficiencyTier(userScores[activeSkill.id]).label}
                 </div>
               </div>
             </div>

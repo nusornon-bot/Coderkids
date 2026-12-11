@@ -1,12 +1,8 @@
 import React, { useMemo, useRef } from 'react';
-import { LeaderboardEntry } from '../types/index.ts';
+import { LeaderboardEntry, ShowcaseProject } from '../types/index.ts';
 import {
   X,
   Trophy,
-  Brain,
-  Shield,
-  Code2,
-  Palette,
   Sparkles,
   Printer,
   ArrowRight,
@@ -15,16 +11,33 @@ import {
   TrendingUp,
   GraduationCap,
   School,
-  ExternalLink,
+  FolderGit2,
+  Heart,
+  Info,
 } from 'lucide-react';
 import { soundEffects } from '../utils/soundEffects.ts';
 import { printElementInIframe } from '../utils/printDocument.ts';
+import {
+  computeLeaderboardCompetencies,
+  filterShowcaseProjectsForStudent,
+  getCompetencyProficiencyTier,
+  type CompetencyAssessmentSource,
+  type GradedHomeworkEvidence,
+  type ModuleProgressFlags,
+} from '../utils/competencyAssessment.ts';
+import type { LocalExamAttemptRecord } from '../utils/examHistoryStore.ts';
+import type { PorPor5StudentRecord } from '../utils/porPor5SyncStore.ts';
 
 export interface StudentSkillStats {
   safety: number;
   thinking: number;
   codingLab: number;
   showcase: number;
+  average: number;
+  source: CompetencyAssessmentSource;
+  sourceLabel: string;
+  isEstimated: boolean;
+  matchedShowcaseCount: number;
   strongest: {
     key: 'safety' | 'thinking' | 'codingLab' | 'showcase';
     title: string;
@@ -45,36 +58,34 @@ export interface StudentSkillStats {
   };
 }
 
+export interface ComputeStudentSkillsOptions {
+  moduleProgress?: ModuleProgressFlags;
+  examHistory?: readonly LocalExamAttemptRecord[];
+  gradedHomework?: readonly GradedHomeworkEvidence[];
+  showcaseProjects?: readonly ShowcaseProject[];
+  porPor5Record?: PorPor5StudentRecord;
+}
+
 export const computeStudentSkills = (
   entry: LeaderboardEntry,
   isCurrentUser: boolean,
-  completedModulesCount = 0,
-  currentUserPoints = 0
+  _completedModulesCount = 0,
+  currentUserPoints = 0,
+  options: ComputeStudentSkillsOptions = {}
 ): StudentSkillStats => {
-  let safety = 80;
-  let thinking = 80;
-  let codingLab = 80;
-  let showcase = 80;
+  const evaluated = computeLeaderboardCompetencies({
+    entry,
+    isCurrentUser,
+    moduleProgress: options.moduleProgress,
+    currentUserPoints,
+    examHistory: options.examHistory,
+    gradedHomework: options.gradedHomework,
+    showcaseProjects: options.showcaseProjects,
+    porPor5Record: options.porPor5Record,
+  });
 
-  if (isCurrentUser) {
-    safety = Math.min(100, 68 + (completedModulesCount >= 1 ? 24 : 6) + Math.min(8, Math.floor(currentUserPoints / 35)));
-    thinking = Math.min(100, 62 + (completedModulesCount >= 2 ? 28 : 8) + Math.min(10, Math.floor(currentUserPoints / 25)));
-    codingLab = Math.min(100, 58 + (completedModulesCount >= 3 ? 32 : 8) + Math.min(10, Math.floor(currentUserPoints / 22)));
-    showcase = Math.min(100, 64 + (completedModulesCount >= 4 ? 26 : 10) + Math.min(10, Math.floor(currentUserPoints / 30)));
-  } else if (entry.skillScores) {
-    safety = entry.skillScores.safety;
-    thinking = entry.skillScores.thinking;
-    codingLab = entry.skillScores.codingLab;
-    showcase = entry.skillScores.showcase;
-  } else {
-    // Deterministic hash based on ID
-    const hash = (entry.studentId || entry.studentName).split('').reduce((acc, c) => acc + c.charCodeAt(0), 0);
-    const pBonus = Math.min(12, Math.floor(entry.points / 25));
-    safety = Math.min(99, Math.max(65, 72 + (hash % 20) + pBonus));
-    thinking = Math.min(99, Math.max(65, 74 + ((hash * 3) % 20) + pBonus));
-    codingLab = Math.min(99, Math.max(65, 70 + ((hash * 7) % 22) + pBonus));
-    showcase = Math.min(99, Math.max(65, 68 + ((hash * 11) % 24) + pBonus));
-  }
+  const { safety, thinking, codingLab, showcase, average, source, sourceLabel, isEstimated, matchedShowcaseCount } =
+    evaluated;
 
   const items = [
     {
@@ -84,8 +95,10 @@ export const computeStudentSkills = (
       score: safety,
       emoji: '🛡️',
       color: '#10b981',
-      badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-700',
-      description: 'วิเคราะห์ภัยไซเบอร์ รู้จักการปกป้องข้อมูลส่วนบุคคล (PDPA) มารยาทดิจิทัล และรู้เท่าทันการหลอกลวง (Phishing)',
+      badgeClass:
+        'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-700',
+      description:
+        'วิเคราะห์ภัยไซเบอร์ รู้จักการปกป้องข้อมูลส่วนบุคคล (PDPA) มารยาทดิจิทัล และรู้เท่าทันการหลอกลวง (Phishing)',
       curriculumIndicator: 'ว 4.2 มฐ. การใช้เทคโนโลยีสารสนเทศอย่างปลอดภัยและมีจริยธรรม',
       tip: 'ทบทวนภารกิจใน Safe Sharing Game และทำแบบทดสอบ Safety Quiz เพิ่มเติม',
       targetTab: 'safety',
@@ -97,8 +110,10 @@ export const computeStudentSkills = (
       score: thinking,
       emoji: '🧠',
       color: '#6366f1',
-      badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-300 dark:bg-indigo-950 dark:text-indigo-300 dark:border-indigo-700',
-      description: 'แตกปัญหาย่อย (Decomposition) ตรวจหารูปแบบซ้ำ และออกแบบขั้นตอนคำสั่งแบบมีเงื่อนไขและลูปวนซ้ำได้อย่างเป็นระบบ',
+      badgeClass:
+        'bg-indigo-100 text-indigo-800 border-indigo-300 dark:bg-indigo-950 dark:text-indigo-300 dark:border-indigo-700',
+      description:
+        'แตกปัญหาย่อย (Decomposition) ตรวจหารูปแบบซ้ำ และออกแบบขั้นตอนคำสั่งแบบมีเงื่อนไขและลูปวนซ้ำได้อย่างเป็นระบบ',
       curriculumIndicator: 'ว 4.2 มฐ. การออกแบบและการเขียนอัลกอริทึมในการแก้ปัญหา',
       tip: 'ลับสมองด้วยโจทย์ปัญหา Bebras Arena และจำลองโค้ดทีละขั้นใน Code Tracer',
       targetTab: 'thinking',
@@ -110,8 +125,10 @@ export const computeStudentSkills = (
       score: codingLab,
       emoji: '💻',
       color: '#0284c7',
-      badgeClass: 'bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-950 dark:text-sky-300 dark:border-sky-700',
-      description: 'ประกอบบล็อกคำสั่ง Scratch สร้างสรรค์เกม/แอนิเมชัน และเขียนโปรแกรมควบคุมเซ็นเซอร์บอร์ด Micro:bit',
+      badgeClass:
+        'bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-950 dark:text-sky-300 dark:border-sky-700',
+      description:
+        'ประกอบบล็อกคำสั่ง Scratch สร้างสรรค์เกม/แอนิเมชัน และเขียนโปรแกรมควบคุมเซ็นเซอร์บอร์ด Micro:bit',
       curriculumIndicator: 'ว 4.2 มฐ. การเขียนโปรแกรมและการตรวจหาข้อผิดพลาดของโปรแกรม',
       tip: 'ลงมือประดิษฐ์ใน Scratch Studio หรือฝึกเชื่อมต่อเซ็นเซอร์ใน Micro:bit Data Logger',
       targetTab: 'codingLab',
@@ -123,8 +140,10 @@ export const computeStudentSkills = (
       score: showcase,
       emoji: '🎨',
       color: '#ec4899',
-      badgeClass: 'bg-pink-100 text-pink-800 border-pink-300 dark:bg-pink-950 dark:text-pink-300 dark:border-pink-700',
-      description: 'ริเริ่มโครงงานที่มีเอกลักษณ์ ให้ข้อเสนอแนะเชิงบวก (2 Stars and a Wish) และบันทึกสะท้อนคิดการเรียนรู้ได้อย่างลึกซึ้ง',
+      badgeClass:
+        'bg-pink-100 text-pink-800 border-pink-300 dark:bg-pink-950 dark:text-pink-300 dark:border-pink-700',
+      description:
+        'ริเริ่มโครงงานที่มีเอกลักษณ์ ให้ข้อเสนอแนะเชิงบวก (2 Stars and a Wish) และบันทึกสะท้อนคิดการเรียนรู้ได้อย่างลึกซึ้ง',
       curriculumIndicator: 'ว 4.2 มฐ. การสื่อสารและแบ่งปันผลงานการแก้ปัญหาอย่างสร้างสรรค์',
       tip: 'ส่งผลงานขึ้น Showcase Gallery และร่วมให้คำชมเพื่อนใน Peer Review Wall',
       targetTab: 'showcase',
@@ -140,6 +159,11 @@ export const computeStudentSkills = (
     thinking,
     codingLab,
     showcase,
+    average,
+    source,
+    sourceLabel,
+    isEstimated,
+    matchedShowcaseCount,
     strongest,
     growth: {
       key: growth.key,
@@ -157,6 +181,10 @@ export interface StudentSkillRadarModalProps {
   onClose: () => void;
   completedModulesCount?: number;
   currentUserPoints?: number;
+  moduleProgress?: ModuleProgressFlags;
+  examHistory?: readonly LocalExamAttemptRecord[];
+  showcaseProjects?: readonly ShowcaseProject[];
+  porPor5Record?: PorPor5StudentRecord;
   gradeAverage?: { safety: number; thinking: number; codingLab: number; showcase: number };
   onNavigate?: (tab: string, subSection?: string) => void;
 }
@@ -167,7 +195,11 @@ export const StudentSkillRadarModal: React.FC<StudentSkillRadarModalProps> = ({
   onClose,
   completedModulesCount = 0,
   currentUserPoints = 0,
-  gradeAverage = { safety: 82, thinking: 85, codingLab: 81, showcase: 83 },
+  moduleProgress,
+  examHistory,
+  showcaseProjects,
+  porPor5Record,
+  gradeAverage = { safety: 0, thinking: 0, codingLab: 0, showcase: 0 },
   onNavigate,
 }) => {
   const modalCardRef = useRef<HTMLDivElement | null>(null);
@@ -175,12 +207,33 @@ export const StudentSkillRadarModal: React.FC<StudentSkillRadarModalProps> = ({
   const stats = useMemo(
     () =>
       entry
-        ? computeStudentSkills(entry, isMe, completedModulesCount, currentUserPoints)
+        ? computeStudentSkills(entry, isMe, completedModulesCount, currentUserPoints, {
+            moduleProgress,
+            examHistory,
+            showcaseProjects,
+            porPor5Record,
+          })
         : null,
-    [entry, isMe, completedModulesCount, currentUserPoints]
+    [
+      entry,
+      isMe,
+      completedModulesCount,
+      currentUserPoints,
+      moduleProgress,
+      examHistory,
+      showcaseProjects,
+      porPor5Record,
+    ]
+  );
+
+  const matchedProjects = useMemo(
+    () => (entry ? filterShowcaseProjectsForStudent(showcaseProjects, entry.studentName) : []),
+    [entry, showcaseProjects]
   );
 
   if (!isOpen || !entry || !stats) return null;
+
+  const strongestTier = getCompetencyProficiencyTier(stats.strongest.score);
 
   // Radar geometry
   const cx = 160;
@@ -193,7 +246,7 @@ export const StudentSkillRadarModal: React.FC<StudentSkillRadarModalProps> = ({
   // 2: Bottom = Showcase
   // 3: Left = Safety
   const getVertex = (score: number, angleIdx: number) => {
-    const ratio = Math.max(0.1, Math.min(1, score / 100));
+    const ratio = score <= 0 ? 0.03 : Math.max(0.06, Math.min(1, score / 100));
     const r = radius * ratio;
     switch (angleIdx) {
       case 0: // Top
@@ -281,7 +334,7 @@ export const StudentSkillRadarModal: React.FC<StudentSkillRadarModalProps> = ({
 
                 <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs text-indigo-200 mt-1">
                   <span className="font-mono text-white/90 font-bold">
-                    {entry.studentId || 'CK-2569-4101'}
+                    {entry.studentId || '-'}
                   </span>
                   <span>·</span>
                   <span className="flex items-center gap-1">
@@ -295,13 +348,16 @@ export const StudentSkillRadarModal: React.FC<StudentSkillRadarModalProps> = ({
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2 mt-2">
+                <div className="flex flex-wrap items-center gap-2 mt-2">
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/15 text-amber-300 text-xs font-bold border border-white/20">
                     <Trophy className="w-3 h-3 text-amber-300" />
                     <span>อันดับที่ #{entry.rank || 1}</span>
                   </span>
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-500/30 text-white text-xs font-mono font-bold">
-                    <span>{entry.points} แต้มสะสม XP</span>
+                    <span>{entry.points.toLocaleString()} แต้มสะสม XP</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/25 text-emerald-200 text-xs font-mono font-bold border border-emerald-400/30">
+                    <span>ภารกิจ {entry.completedModules || 0}/4</span>
                   </span>
                 </div>
               </div>
@@ -322,18 +378,26 @@ export const StudentSkillRadarModal: React.FC<StudentSkillRadarModalProps> = ({
           <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-50 via-amber-50/50 to-orange-50/60 dark:from-amber-950/40 dark:via-slate-800 dark:to-orange-950/30 border border-amber-200 dark:border-amber-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-500 text-white flex items-center justify-center text-xl shadow-xs shrink-0">
-                {stats.strongest.emoji}
+                {stats.strongest.score > 0 ? stats.strongest.emoji : '🎯'}
               </div>
               <div>
                 <div className="text-[11px] font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider flex items-center gap-1">
                   <Sparkles className="w-3 h-3 text-amber-500" />
-                  <span>ทักษะที่เก่งที่สุด (Strongest Competency)</span>
+                  <span>
+                    {stats.strongest.score > 0
+                      ? 'ทักษะที่โดดเด่นที่สุด (Strongest Competency)'
+                      : 'สถานะการประเมินสมรรถนะ 4 ด้าน (ว 4.2)'}
+                  </span>
                 </div>
                 <div className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100">
-                  {stats.strongest.title}
+                  {stats.strongest.score > 0
+                    ? stats.strongest.title
+                    : 'ยังไม่มีคะแนนประเมินรายสมรรถนะ'}
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                  {stats.strongest.description}
+                  {stats.strongest.score > 0
+                    ? stats.strongest.description
+                    : 'ผู้เรียนยังไม่ได้ทำภารกิจโมดูลหลักหรือแบบทดสอบเพื่อบันทึกคะแนนสมรรถนะในระบบ'}
                 </div>
               </div>
             </div>
@@ -342,16 +406,16 @@ export const StudentSkillRadarModal: React.FC<StudentSkillRadarModalProps> = ({
               <div className="text-2xl font-black text-amber-600 dark:text-amber-400 font-mono">
                 {stats.strongest.score}%
               </div>
-              <div className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center sm:justify-end gap-1">
+              <div className={`text-[10px] font-bold flex items-center sm:justify-end gap-1 ${strongestTier.textClass}`}>
                 <CheckCircle2 className="w-3 h-3" />
-                <span>ระดับเชี่ยวชาญ (Master)</span>
+                <span>{strongestTier.label}</span>
               </div>
             </div>
           </div>
         </div>
 
         {/* 3. Main Body: Radar Chart on Left & Competency Details on Right */}
-        <div className="p-5 sm:p-6 grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+        <div className="p-5 sm:p-6 grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
           {/* Left: SVG Radar Chart */}
           <div className="md:col-span-6 flex flex-col items-center">
             <div className="w-full max-w-[360px] aspect-[4/3] relative flex items-center justify-center">
@@ -473,33 +537,46 @@ export const StudentSkillRadarModal: React.FC<StudentSkillRadarModalProps> = ({
             <div className="flex items-center justify-center gap-4 text-xs font-semibold mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 w-full">
               <span className="flex items-center gap-1.5 text-indigo-700 dark:text-indigo-400">
                 <span className="w-3 h-3 rounded-full bg-indigo-600" />
-                <span>คะแนนของผู้เรียน</span>
+                <span>คะแนนของผู้เรียน (เฉลี่ย {stats.average}%)</span>
               </span>
               <span className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
                 <span className="w-3 h-0.5 bg-emerald-500 border border-emerald-500 border-dashed" />
-                <span>ค่าเฉลี่ยระดับชั้น ({entry.grade})</span>
+                <span>ค่าเฉลี่ยกลุ่ม ({entry.grade})</span>
               </span>
+            </div>
+
+            {/* Data Provenance Note */}
+            <div className="mt-3 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80 text-[11px] text-slate-600 dark:text-slate-300 flex items-start gap-2">
+              <Info className="w-3.5 h-3.5 text-indigo-500 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold text-slate-800 dark:text-slate-100">
+                  {stats.isEstimated ? 'การคำนวณเบื้องต้น:' : 'ข้อมูลจริงจากระบบ:'}
+                </span>{' '}
+                {stats.sourceLabel}
+              </div>
             </div>
           </div>
 
           {/* Right: Detailed Competency Breakdown */}
-          <div className="md:col-span-6 space-y-3.5">
-            <div className="flex items-center justify-between">
+          <div className="md:col-span-6 space-y-3">
+            <div className="flex items-center justify-between gap-2">
               <h4 className="text-xs sm:text-sm font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
                 <TrendingUp className="w-4 h-4 text-indigo-600" />
-                <span>ผลการประเมิน 4 สมรรถนะ (ว 4.2 สสวท.)</span>
+                <span>ผลประเมิน 4 สมรรถนะ (ว 4.2 สสวท.)</span>
               </h4>
-              <span className="text-[11px] text-slate-400 font-mono">เต็ม 100%</span>
+              <span className="text-xs font-mono font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                เฉลี่ย {stats.average}%
+              </span>
             </div>
 
             {/* 4 Skill Bars */}
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               {/* Safety */}
               <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
                 <div className="flex items-center justify-between text-xs mb-1">
                   <span className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                     <span>🛡️</span>
-                    <span>ความปลอดภัยไซเบอร์ &amp; PDPA</span>
+                    <span>ความปลอดภัยดิจิทัล &amp; PDPA</span>
                   </span>
                   <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
                     {stats.safety}%
@@ -571,12 +648,47 @@ export const StudentSkillRadarModal: React.FC<StudentSkillRadarModalProps> = ({
               </div>
             </div>
 
+            {/* Showcase Gallery Projects Linked to Student */}
+            <div className="p-3 rounded-2xl bg-pink-50/70 dark:bg-pink-950/20 border border-pink-200/80 dark:border-pink-800/50 space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-bold text-pink-900 dark:text-pink-200">
+                <span className="flex items-center gap-1.5">
+                  <FolderGit2 className="w-3.5 h-3.5 text-pink-600 dark:text-pink-400" />
+                  <span>ใบงานสร้างสรรค์ (Showcase Gallery)</span>
+                </span>
+                <span className="font-mono text-[11px] text-pink-700 dark:text-pink-300">
+                  {matchedProjects.length} ผลงาน
+                </span>
+              </div>
+              {matchedProjects.length > 0 ? (
+                <div className="space-y-1">
+                  {matchedProjects.slice(0, 2).map((proj) => (
+                    <div
+                      key={proj.id}
+                      className="flex items-center justify-between gap-2 text-[11px] bg-white/80 dark:bg-slate-900/60 px-2.5 py-1.5 rounded-lg border border-pink-100 dark:border-pink-900/50"
+                    >
+                      <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                        {proj.title} <span className="text-slate-400 font-normal">({proj.tool})</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-pink-600 dark:text-pink-400 font-mono shrink-0">
+                        <Heart className="w-3 h-3 fill-pink-500 text-pink-500" />
+                        {proj.likes}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  ยังไม่มีชิ้นงานใน Showcase Gallery ของนักเรียนคนนี้ในขณะนี้
+                </p>
+              )}
+            </div>
+
             {/* Growth Recommendation Card */}
             <div className="p-3.5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/50">
               <div className="flex items-center justify-between text-xs font-bold text-indigo-900 dark:text-indigo-200 mb-1">
                 <span className="flex items-center gap-1">
                   <span>💡</span>
-                  <span>โอกาสพัฒนาต่อยอด (Growth Area):</span>
+                  <span>โอกาสพัฒนาต่อยอด ({stats.growth.title}):</span>
                 </span>
                 <span className="font-mono text-indigo-700 dark:text-indigo-400">{stats.growth.score}%</span>
               </div>
