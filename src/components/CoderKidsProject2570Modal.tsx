@@ -320,7 +320,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
 
   useEffect(() => {
     if (isOpen) {
-      setActiveTab(!isAdmin && initialTab === 'reports' ? 'schedule' : initialTab);
+      setActiveTab(initialTab);
       setSurveyForm((prev) => ({
         ...prev,
         respondentName: prev.respondentName || currentProfile.name || '',
@@ -351,13 +351,6 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
   useEffect(() => {
     mainScrollRef.current?.scrollTo({ top: 0 });
   }, [activeTab]);
-
-  // Never allow Student Mode to remain on the Teacher-only A4 Reports tab
-  useEffect(() => {
-    if (!isAdmin && activeTab === 'reports') {
-      setActiveTab('schedule');
-    }
-  }, [isAdmin, activeTab]);
 
   // Persist local state whenever updated
   useEffect(() => {
@@ -1107,6 +1100,123 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
       projects,
     ]
   );
+
+  // Strictly student-scoped personal A4 report summaries (never exposes other students' records)
+  const studentOwnRosterRecord = useMemo(
+    () =>
+      roster.find((r) =>
+        matchesStudentIdentity(
+          { ownerId: r.id, studentName: r.name },
+          { uid: currentLearnerUid, name: currentProfile.name }
+        )
+      ) || null,
+    [roster, currentLearnerUid, currentProfile.name]
+  );
+
+  const studentOwnContestEntries = useMemo(
+    () =>
+      contestRankings.filter((entry) =>
+        matchesStudentIdentity(
+          { studentName: entry.project.studentName },
+          { uid: currentLearnerUid, name: currentProfile.name }
+        )
+      ),
+    [contestRankings, currentLearnerUid, currentProfile.name]
+  );
+
+  const studentPersonalBehaviorSummary = useMemo(
+    () => computeBehaviorSummary(visibleBehaviorRecords),
+    [visibleBehaviorRecords]
+  );
+
+  const studentPersonalKpis = useMemo(() => {
+    const kpi1Passed = Boolean(
+      moduleProgress?.codingLab ||
+        studentOwnRosterRecord?.completedModules?.codingLab ||
+        (studentOwnRosterRecord &&
+          (studentOwnRosterRecord.codingScore >= 15 || studentOwnRosterRecord.indicator2 >= 3)) ||
+        visibleCodingArtifacts.some((a) => evaluateCodingArtifact(a).passed)
+    );
+    const kpi2Passed = Boolean(
+      moduleProgress?.showcase ||
+        studentOwnRosterRecord?.completedModules?.showcase ||
+        (studentOwnRosterRecord &&
+          (studentOwnRosterRecord.showcaseScore >= 10 || studentOwnRosterRecord.indicator3 >= 3)) ||
+        studentOwnContestEntries.some((c) => c.isJudged && c.rubricTotal16 >= 12) ||
+        (myOwnSurvey && (myOwnSurvey.q6SearchPresent ?? myOwnSurvey.q4ToolsMedia) >= 4)
+    );
+    const kpi3Passed =
+      studentPersonalBehaviorSummary.uniqueStudentsCount > 0
+        ? studentPersonalBehaviorSummary.uniqueStudentsPassedCount > 0
+        : Boolean(
+            moduleProgress?.safety ||
+              studentOwnRosterRecord?.completedModules?.safety ||
+              (studentOwnRosterRecord &&
+                (studentOwnRosterRecord.pdpaScore >= 12 || studentOwnRosterRecord.indicator4 >= 3))
+          );
+    const kpi4Passed =
+      studentSkillEvalStats.count > 0
+        ? studentSkillEvalStats.avgPercent >= 70
+        : studentResourceStats.uniqueCount >= 1;
+
+    return [
+      {
+        kpiNo: 1,
+        title: '1. ทักษะการคิดเชิงคำนวณและเขียนโปรแกรมอย่างง่ายเพื่อแก้ปัญหา',
+        tools: 'ตารางฝึกปฏิบัติ · แบบประเมินชิ้นงานโค้ด · คะแนน ปพ.5',
+        resultText: `ปฏิบัติแล้ว ${hoursSummary.totalCompletedHours}/${hoursSummary.totalPlannedHours} ชม. (ผ่าน ${studentCompletedActivitiesCount}/4 กิจกรรม)${
+          visibleCodingArtifacts.length > 0 ? ` · ชิ้นงานโค้ด ${visibleCodingArtifacts.length} ชิ้น` : ''
+        }`,
+        passed: kpi1Passed,
+      },
+      {
+        kpiNo: 2,
+        title: '2. การใช้เทคโนโลยีสารสนเทศสืบค้น รวบรวม และนำเสนอข้อมูล',
+        tools: 'ผลงานโครงงานดิจิทัล (Rubric) · แบบสอบถามสืบค้น/นำเสนอ',
+        resultText: `โครงงานดิจิทัลของฉัน ${studentOwnContestEntries.length} ชิ้น${
+          myOwnSurvey
+            ? ` · แบบสอบถามสืบค้น/นำเสนอ ${myOwnSurvey.q6SearchPresent ?? myOwnSurvey.q4ToolsMedia}/5`
+            : ' · ยังไม่ได้ส่งแบบสอบถาม'
+        }`,
+        passed: kpi2Passed,
+      },
+      {
+        kpiNo: 3,
+        title: '3. การใช้งานเทคโนโลยีอย่างมีจริยธรรม ปลอดภัย และการอภิปราย',
+        tools: 'แบบบันทึกพฤติกรรม ICT · แบบประเมินการอภิปราย',
+        resultText:
+          studentPersonalBehaviorSummary.count > 0
+            ? `บันทึกผล ${studentPersonalBehaviorSummary.count} รายการ · เฉลี่ยร้อยละ ${studentPersonalBehaviorSummary.avgPercent} (พฤติกรรม ${studentPersonalBehaviorSummary.behaviorAvg4.toFixed(2)}/4 · อภิปราย ${studentPersonalBehaviorSummary.discussionAvg4.toFixed(2)}/4)`
+            : 'ยังไม่มีบันทึกการประเมินพฤติกรรม',
+        passed: kpi3Passed,
+      },
+      {
+        kpiNo: 4,
+        title: '4. การเข้าถึงและใช้แหล่งเรียนรู้ดิจิทัลของโรงเรียน',
+        tools: 'ทะเบียนการเข้าใช้แหล่งเรียนรู้ · แบบประเมินทักษะแหล่งเรียนรู้',
+        resultText: `เข้าใช้งาน ${studentResourceStats.uniqueCount} แหล่งเรียนรู้ (${studentResourceStats.totalVisits} ครั้ง)${
+          studentSkillEvalStats.count > 0
+            ? ` · ทักษะเฉลี่ยร้อยละ ${studentSkillEvalStats.avgPercent} (${studentSkillEvalStats.qualityLevel})`
+            : ' · รอประเมินทักษะ'
+        }`,
+        passed: kpi4Passed,
+      },
+    ];
+  }, [
+    moduleProgress?.codingLab,
+    moduleProgress?.showcase,
+    moduleProgress?.safety,
+    studentOwnRosterRecord,
+    visibleCodingArtifacts,
+    studentOwnContestEntries,
+    myOwnSurvey,
+    studentPersonalBehaviorSummary,
+    studentSkillEvalStats,
+    studentResourceStats,
+    hoursSummary.totalCompletedHours,
+    hoursSummary.totalPlannedHours,
+    studentCompletedActivitiesCount,
+  ]);
 
   if (!isOpen) return null;
 
@@ -1999,7 +2109,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     { id: 'behavior', label: '3. พฤติกรรม & อภิปราย', icon: ShieldCheck },
     { id: 'satisfaction', label: '4. แบบสอบถาม & สืบค้น', icon: HeartHandshake },
     { id: 'contest', label: '5. ประกวดโครงงาน', icon: Trophy },
-    ...(isAdmin ? [{ id: 'reports' as const, label: '6. รายงานผล A4', icon: FileText }] : []),
+    { id: 'reports', label: '6. รายงานผล A4', icon: FileText },
   ];
 
   return (
@@ -5946,6 +6056,511 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                           <div className="text-slate-600">{sig.position}</div>
                         </div>
                       ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* =================================================================
+              TAB 6 (STUDENT MODE): PERSONAL A4 REPORT (STRICTLY OWN DATA ONLY)
+          ================================================================== */}
+          {!isAdmin && activeTab === 'reports' && (
+            <div className="space-y-5">
+              {/* Student Privacy Notice & Report Selector + Print Controls */}
+              <div className="p-4 rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/30 space-y-3 print:hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+                    <Lock className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>
+                      รายงานผลส่วนบุคคลสำหรับ <strong>{currentProfile.name || 'ผู้เรียน'}</strong> ({currentProfile.grade || 'ป.4–ป.6'}) — แสดงเฉพาะข้อมูลผลการเข้าร่วมโครงการของตนเองเท่านั้น
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEffects.play('click');
+                      const sheetEl = document.getElementById('project-2570-student-a4-report-sheet');
+                      const studentSafeName = (currentProfile.name || 'ผู้เรียน').trim();
+                      const docTitle =
+                        reportDocId === 'full'
+                          ? `รายงานผลการเข้าร่วมโครงการ_Coder_Kids_2570_${studentSafeName}`
+                          : reportDocId === 'resources'
+                          ? `รายงานการใช้แหล่งเรียนรู้ดิจิทัล_${studentSafeName}`
+                          : `รายงานผล${selectedActivityMeta?.title || 'โครงการ_Coder_Kids_2570'}_${studentSafeName}`;
+                      if (sheetEl) {
+                        printElementInIframe(sheetEl, {
+                          title: docTitle,
+                          orientation: 'portrait',
+                          marginMm: 12,
+                          replaceInputsWithText: true,
+                        });
+                      }
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm cursor-pointer shrink-0"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>พิมพ์รายงาน A4 ของฉัน / PDF</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {REPORT_VIEWS.map((rv) => (
+                    <button
+                      key={String(rv.id)}
+                      type="button"
+                      onClick={() => setReportDocId(rv.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                        reportDocId === rv.id
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+                      }`}
+                    >
+                      {rv.id === 'full'
+                        ? 'สรุปผลของฉัน (ครบ 4 กิจกรรม)'
+                        : rv.id === 'resources'
+                        ? 'แหล่งเรียนรู้ดิจิทัลของฉัน'
+                        : `กิจกรรมที่ ${rv.id}`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Student Personal A4 Document Sheet */}
+              <div
+                id="project-2570-student-a4-report-sheet"
+                data-print-container="true"
+                className="bg-white text-slate-900 border border-slate-300 rounded-xl p-6 sm:p-10 shadow-sm max-w-[210mm] mx-auto space-y-6 print:border-0 print:shadow-none print:rounded-none print:p-0 print:max-w-none"
+              >
+                {/* Header */}
+                <div className="text-center border-b-2 border-slate-800 pb-4 space-y-1">
+                  <div className="text-xs font-semibold text-slate-600">
+                    {CODER_KIDS_PROJECT_2570_META.division} · {CODER_KIDS_PROJECT_2570_META.school}
+                  </div>
+                  <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">
+                    {reportDocId === 'full'
+                      ? `รายงานผลการเข้าร่วม${CODER_KIDS_PROJECT_2570_META.title} (รายบุคคล)`
+                      : reportDocId === 'resources'
+                      ? 'รายงานสถิติการใช้แหล่งเรียนรู้ดิจิทัลของนักเรียน (รายบุคคล)'
+                      : `รายงานผลการเข้าร่วม${selectedActivityMeta?.title || ''} (รายบุคคล)`}
+                  </h1>
+                  <div className="text-xs sm:text-sm text-slate-700">
+                    ประจำปีงบประมาณ พ.ศ. {CODER_KIDS_PROJECT_2570_META.fiscalYear} · วันที่ออกรายงาน {reportDateThai}
+                  </div>
+                </div>
+
+                {/* Student Personal Identity Card */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs sm:text-sm border border-slate-300 rounded-lg p-4">
+                  <div>
+                    <span className="font-bold">ชื่อ – นามสกุลผู้เรียน:</span>{' '}
+                    {currentProfile.name || 'ผู้เรียน Coder Kids'}
+                  </div>
+                  <div>
+                    <span className="font-bold">ระดับชั้น / ห้องเรียน:</span>{' '}
+                    {currentProfile.grade || 'ป.4–ป.6'}
+                  </div>
+                  <div>
+                    <span className="font-bold">สถานศึกษา:</span>{' '}
+                    {currentProfile.school || CODER_KIDS_PROJECT_2570_META.school}
+                  </div>
+                  <div>
+                    <span className="font-bold">คะแนนสะสม XP / กิจกรรมที่ผ่าน:</span>{' '}
+                    <span className="tabular-nums">
+                      {(currentPoints ?? 0).toLocaleString('th-TH')} แต้ม · ผ่าน {studentCompletedActivitiesCount}/4 กิจกรรม
+                    </span>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <span className="font-bold">ครูผู้รับผิดชอบโครงการ:</span>{' '}
+                    {CODER_KIDS_PROJECT_2570_META.responsiblePerson}
+                  </div>
+                </div>
+
+                {reportDocId === 'resources' ? (
+                  /* STUDENT PERSONAL DIGITAL RESOURCE REPORT */
+                  <div className="space-y-5">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                      <div className="p-3 rounded-lg border border-slate-300 text-center">
+                        <div className="text-slate-600">แหล่งเรียนรู้ที่เข้าใช้</div>
+                        <div className="text-lg font-extrabold tabular-nums">
+                          {studentResourceStats.uniqueCount} แหล่ง
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-lg border border-slate-300 text-center">
+                        <div className="text-slate-600">จำนวนครั้งเข้าใช้สะสม</div>
+                        <div className="text-lg font-extrabold tabular-nums">
+                          {studentResourceStats.totalVisits} ครั้ง
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-lg border border-slate-300 text-center col-span-2 sm:col-span-1">
+                        <div className="text-slate-600">ผลประเมินทักษะของฉัน</div>
+                        <div className="text-lg font-extrabold tabular-nums">
+                          {studentSkillEvalStats.count > 0
+                            ? `${studentSkillEvalStats.avgPercent}% (${studentSkillEvalStats.qualityLevel})`
+                            : 'รอประเมิน'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <h3 className="text-sm font-extrabold text-slate-900">
+                        1. ประวัติการเข้าใช้งานแหล่งเรียนรู้ดิจิทัลของฉัน
+                      </h3>
+                      <table className="w-full text-xs border-collapse border border-slate-300">
+                        <thead>
+                          <tr className="bg-slate-100 text-slate-800">
+                            <th className="border border-slate-300 py-2 px-2 text-left">ชื่อ – นามสกุล</th>
+                            <th className="border border-slate-300 py-2 px-2 text-center w-20">จำนวนครั้ง</th>
+                            <th className="border border-slate-300 py-2 px-2 text-left">แหล่งเรียนรู้ดิจิทัลที่เข้าใช้</th>
+                            <th className="border border-slate-300 py-2 px-2 text-center w-28">เข้าใช้ล่าสุด</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {visibleResourceLogs.length === 0 ? (
+                            <tr>
+                              <td colSpan={4} className="border border-slate-300 py-4 text-center text-slate-500">
+                                ยังไม่มีบันทึกการเข้าใช้งานแหล่งเรียนรู้ดิจิทัลของฉัน
+                              </td>
+                            </tr>
+                          ) : (
+                            visibleResourceLogs.map((log, idx) => (
+                              <tr key={`${log.ownerId}_${idx}`}>
+                                <td className="border border-slate-300 py-1.5 px-2 font-semibold">
+                                  {log.studentName} ({log.gradeRoom})
+                                </td>
+                                <td className="border border-slate-300 py-1.5 px-2 text-center font-bold tabular-nums">
+                                  {log.totalVisits}
+                                </td>
+                                <td className="border border-slate-300 py-1.5 px-2">
+                                  {(log.visitedResources || [])
+                                    .map((rid) => getDigitalResourceTitle(rid))
+                                    .join(', ')}
+                                </td>
+                                <td className="border border-slate-300 py-1.5 px-2 text-center">
+                                  {log.lastAccessDateText}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {visibleResourceSkillEvals.length > 0 && (
+                      <div className="space-y-2">
+                        <h3 className="text-sm font-extrabold text-slate-900">
+                          2. ผลการประเมินทักษะการใช้งานแหล่งเรียนรู้ดิจิทัลของฉัน ({visibleResourceSkillEvals.length} รายการ)
+                        </h3>
+                        <table className="w-full text-xs border-collapse border border-slate-300">
+                          <thead>
+                            <tr className="bg-slate-100 text-slate-800">
+                              <th className="border border-slate-300 py-1.5 px-2 text-left">แหล่งผู้ประเมิน</th>
+                              <th className="border border-slate-300 py-1.5 px-2 text-center w-28">วันที่ประเมิน</th>
+                              <th className="border border-slate-300 py-1.5 px-2 text-center w-28">คะแนน (16)</th>
+                              <th className="border border-slate-300 py-1.5 px-2 text-center w-24">ระดับคุณภาพ</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {visibleResourceSkillEvals.map((ev) => {
+                              const sc = evaluateResourceSkillRecord(ev);
+                              return (
+                                <tr key={ev.id}>
+                                  <td className="border border-slate-300 py-1.5 px-2 font-semibold">
+                                    {ev.evaluatorRole === 'system'
+                                      ? 'ระบบประเมินอัตโนมัติ'
+                                      : ev.evaluatorRole === 'student'
+                                      ? 'นักเรียนประเมินตนเอง'
+                                      : `ครูประเมิน (${ev.evaluatorName || 'ครูผู้สอน'})`}
+                                  </td>
+                                  <td className="border border-slate-300 py-1.5 px-2 text-center">
+                                    {ev.dateText}
+                                  </td>
+                                  <td className="border border-slate-300 py-1.5 px-2 text-center font-bold tabular-nums">
+                                    {sc.total16}/16 ({sc.percent}%)
+                                  </td>
+                                  <td className="border border-slate-300 py-1.5 px-2 text-center font-bold">
+                                    {sc.qualityLevel}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    {/* Section 1: Student Personal 4 KPIs Achievement Table */}
+                    <div className="space-y-2">
+                      <h3 className="text-sm font-extrabold text-slate-900">
+                        1. สรุปผลการพัฒนาตามตัวชี้วัดโครงการ 4 ด้าน (เฉพาะของฉัน)
+                      </h3>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs border-collapse border border-slate-300">
+                          <thead>
+                            <tr className="bg-slate-100 text-slate-800">
+                              <th className="border border-slate-300 py-2 px-2.5 text-left">ตัวชี้วัดการเรียนรู้</th>
+                              <th className="border border-slate-300 py-2 px-2 text-left w-44">หลักฐาน / เครื่องมือ</th>
+                              <th className="border border-slate-300 py-2 px-2 text-left">ผลการปฏิบัติจริงของฉัน</th>
+                              <th className="border border-slate-300 py-2 px-2 text-center w-24">สรุปผล</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {studentPersonalKpis.map((kpi) => (
+                              <tr key={kpi.kpiNo}>
+                                <td className="border border-slate-300 py-2 px-2.5 font-semibold">
+                                  {kpi.title}
+                                </td>
+                                <td className="border border-slate-300 py-2 px-2 text-[11px] text-slate-700">
+                                  {kpi.tools}
+                                </td>
+                                <td className="border border-slate-300 py-2 px-2 text-[11px] tabular-nums">
+                                  {kpi.resultText}
+                                </td>
+                                <td className="border border-slate-300 py-2 px-2 text-center font-bold">
+                                  {kpi.passed ? 'ผ่านเกณฑ์' : 'กำลังพัฒนา'}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Section 2: Personal Practice Schedule Log */}
+                    <div className="space-y-2">
+                      <h3 className="text-sm font-extrabold text-slate-900">
+                        2. บันทึกการเข้าร่วมกิจกรรมและชั่วโมงฝึกปฏิบัติของฉัน (
+                        {selectedActivityMeta
+                          ? `กิจกรรมที่ ${selectedActivityMeta.activityNo}`
+                          : `รวมปฏิบัติแล้ว ${hoursSummary.totalCompletedHours}/${hoursSummary.totalPlannedHours} ชม.`}
+                        )
+                      </h3>
+                      <table className="w-full text-xs border-collapse border border-slate-300">
+                        <thead>
+                          <tr className="bg-slate-100 text-slate-800">
+                            <th className="border border-slate-300 py-2 px-2 text-center w-20">รอบ/เดือน</th>
+                            <th className="border border-slate-300 py-2 px-2 text-left">หัวข้อกิจกรรม / การฝึกปฏิบัติ</th>
+                            <th className="border border-slate-300 py-2 px-2 text-center w-16">ชั่วโมง</th>
+                            <th className="border border-slate-300 py-2 px-2 text-center w-24">สถานะของฉัน</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {selectedActivitySessions.map((s) => (
+                            <tr key={s.id}>
+                              <td className="border border-slate-300 py-1.5 px-2 text-center">
+                                {s.weekLabel}
+                                <div className="text-[10px] text-slate-500">{s.dateText}</div>
+                              </td>
+                              <td className="border border-slate-300 py-1.5 px-2">
+                                <div className="font-semibold">{s.title}</div>
+                                {s.notes && <div className="text-[11px] text-slate-600">{s.notes}</div>}
+                              </td>
+                              <td className="border border-slate-300 py-1.5 px-2 text-center tabular-nums">
+                                {s.hours}
+                              </td>
+                              <td className="border border-slate-300 py-1.5 px-2 text-center font-semibold">
+                                {s.status === 'completed'
+                                  ? 'ผ่านแล้ว'
+                                  : s.status === 'in_progress'
+                                  ? 'กำลังเรียน'
+                                  : 'ยังไม่เริ่ม'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Section 3A: Student's Own ICT Behavior & Discussion Records */}
+                    {(reportDocId === 'full' || reportDocId === 1 || reportDocId === 2) &&
+                      (() => {
+                        const myBehRows =
+                          reportDocId === 'full'
+                            ? visibleBehaviorRecords
+                            : visibleBehaviorRecords.filter((b) => b.activityNo === reportDocId);
+                        if (myBehRows.length === 0) return null;
+                        const myBehSummary = computeBehaviorSummary(myBehRows);
+                        return (
+                          <div className="space-y-2">
+                            <h3 className="text-sm font-extrabold text-slate-900">
+                              ผลการประเมินพฤติกรรม ICT และการอภิปรายของฉัน ({myBehRows.length} รายการ · เฉลี่ยร้อยละ {myBehSummary.avgPercent})
+                            </h3>
+                            <table className="w-full text-xs border-collapse border border-slate-300">
+                              <thead>
+                                <tr className="bg-slate-100 text-slate-800">
+                                  <th className="border border-slate-300 py-1.5 px-2 text-left">กิจกรรม / วันที่</th>
+                                  <th className="border border-slate-300 py-1.5 px-2 text-center w-36">แหล่งผู้ประเมิน</th>
+                                  <th className="border border-slate-300 py-1.5 px-2 text-center w-20">พฤติกรรม (16)</th>
+                                  <th className="border border-slate-300 py-1.5 px-2 text-center w-20">อภิปราย (8)</th>
+                                  <th className="border border-slate-300 py-1.5 px-2 text-center w-24">รวม / ระดับ</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {myBehRows.map((rec) => {
+                                  const ev = evaluateBehaviorRecord(rec);
+                                  return (
+                                    <tr key={rec.id}>
+                                      <td className="border border-slate-300 py-1.5 px-2 font-semibold">
+                                        กิจกรรมที่ {rec.activityNo} ({rec.dateText})
+                                      </td>
+                                      <td className="border border-slate-300 py-1.5 px-2 text-center">
+                                        {rec.evaluatorRole === 'system'
+                                          ? 'ระบบประเมินอัตโนมัติ'
+                                          : rec.evaluatorRole === 'student'
+                                          ? 'นักเรียนประเมินตนเอง'
+                                          : 'ครูประเมิน'}
+                                      </td>
+                                      <td className="border border-slate-300 py-1.5 px-2 text-center tabular-nums">
+                                        {ev.behaviorSum16}/16
+                                      </td>
+                                      <td className="border border-slate-300 py-1.5 px-2 text-center tabular-nums">
+                                        {ev.discussionSum8}/8
+                                      </td>
+                                      <td className="border border-slate-300 py-1.5 px-2 text-center font-bold tabular-nums">
+                                        {ev.totalScore24}/24 ({ev.qualityLevel})
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        );
+                      })()}
+
+                    {/* Section 3B: Student's Own Activity 3 Coding Artifacts */}
+                    {(reportDocId === 'full' || reportDocId === 3) && visibleCodingArtifacts.length > 0 && (
+                      <div className="space-y-2">
+                        <h3 className="text-sm font-extrabold text-slate-900">
+                          ผลการประเมินชิ้นงานการเขียนโปรแกรมเบื้องต้นของฉัน ({visibleCodingArtifacts.length} ชิ้น)
+                        </h3>
+                        <table className="w-full text-xs border-collapse border border-slate-300">
+                          <thead>
+                            <tr className="bg-slate-100 text-slate-800">
+                              <th className="border border-slate-300 py-1.5 px-2 text-left">ชื่อชิ้นงาน / เครื่องมือ</th>
+                              <th className="border border-slate-300 py-1.5 px-2 text-center w-24">วันที่ตรวจ</th>
+                              <th className="border border-slate-300 py-1.5 px-2 text-center w-28">คะแนน (16)</th>
+                              <th className="border border-slate-300 py-1.5 px-2 text-center w-24">ระดับคุณภาพ</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {visibleCodingArtifacts.map((art) => {
+                              const sc = evaluateCodingArtifact(art);
+                              return (
+                                <tr key={art.id}>
+                                  <td className="border border-slate-300 py-1.5 px-2">
+                                    <span className="font-semibold">{art.artifactTitle}</span> —{' '}
+                                    <span className="text-slate-600">{art.tool}</span>
+                                  </td>
+                                  <td className="border border-slate-300 py-1.5 px-2 text-center">
+                                    {art.dateText}
+                                  </td>
+                                  <td className="border border-slate-300 py-1.5 px-2 text-center font-bold tabular-nums">
+                                    {sc.total16}/16 ({sc.percent}%)
+                                  </td>
+                                  <td className="border border-slate-300 py-1.5 px-2 text-center font-bold">
+                                    {sc.qualityLevel}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {/* Section 4: Student's Own Contest Projects */}
+                    {(reportDocId === 'full' || reportDocId === 4) && studentOwnContestEntries.length > 0 && (
+                      <div className="space-y-2">
+                        <h3 className="text-sm font-extrabold text-slate-900">
+                          ผลงานโครงงานดิจิทัลของฉันในกิจกรรม “สุดยอดนักสร้างสรรค์ดิจิทัล” ({studentOwnContestEntries.length} ชิ้น)
+                        </h3>
+                        <table className="w-full text-xs border-collapse border border-slate-300">
+                          <thead>
+                            <tr className="bg-slate-100 text-slate-800">
+                              <th className="border border-slate-300 py-1.5 px-2 text-left">ชื่อโครงงาน / เครื่องมือ</th>
+                              <th className="border border-slate-300 py-1.5 px-2 text-left w-36">สถานะ / รางวัล</th>
+                              <th className="border border-slate-300 py-1.5 px-2 text-center w-24">Rubric (16)</th>
+                              <th className="border border-slate-300 py-1.5 px-2 text-center w-24">คะแนนรวม</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {studentOwnContestEntries.map((c) => (
+                              <tr key={c.project.id}>
+                                <td className="border border-slate-300 py-1.5 px-2">
+                                  <span className="font-semibold">{c.project.title}</span> —{' '}
+                                  <span className="text-slate-600">{c.project.tool}</span>
+                                </td>
+                                <td className="border border-slate-300 py-1.5 px-2 font-semibold">
+                                  {c.isJudged ? c.awardTier : 'รอครูประเมิน Rubric'}
+                                </td>
+                                <td className="border border-slate-300 py-1.5 px-2 text-center tabular-nums">
+                                  {c.isJudged ? `${c.rubricTotal16}/16` : '—'}
+                                </td>
+                                <td className="border border-slate-300 py-1.5 px-2 text-center font-bold tabular-nums">
+                                  {c.isJudged ? c.finalScore100.toFixed(1) : '—'}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {/* Section 5: Student's Own Satisfaction Survey Status */}
+                    {reportDocId === 'full' && (
+                      <div className="space-y-1.5 border border-slate-300 rounded-lg p-3.5 text-xs">
+                        <div className="font-extrabold text-slate-900">
+                          สถานะการทำแบบสอบถามและสะท้อนความคิดเห็นของฉัน
+                        </div>
+                        {myOwnSurvey ? (
+                          <div className="text-slate-700 space-y-0.5 tabular-nums">
+                            <div>
+                              ส่งแบบสอบถามเรียบร้อยแล้ว
+                              {myOwnSurvey.createdAtIso
+                                ? `เมื่อ ${new Date(myOwnSurvey.createdAtIso).toLocaleDateString('th-TH', {
+                                    day: 'numeric',
+                                    month: 'short',
+                                    year: '2-digit',
+                                  })}`
+                                : ''}{' '}
+                              · กิจกรรมที่ชื่นชอบ: กิจกรรมที่ {myOwnSurvey.favoriteActivity}
+                            </div>
+                            <div>
+                              ความพึงพอใจโดยรวม {myOwnSurvey.q5Overall}/5 · ทักษะสืบค้นและนำเสนอ{' '}
+                              {myOwnSurvey.q6SearchPresent ?? myOwnSurvey.q4ToolsMedia}/5 · แหล่งเรียนรู้ดิจิทัล{' '}
+                              {myOwnSurvey.q7DigitalResources ?? myOwnSurvey.q4ToolsMedia}/5
+                            </div>
+                            {myOwnSurvey.suggestion && (
+                              <div className="text-slate-600">ข้อเสนอแนะของฉัน: “{myOwnSurvey.suggestion}”</div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="text-slate-500">
+                            ยังไม่ได้ทำแบบสอบถาม (สามารถทำแบบสอบถามได้ที่แท็บ “4. แบบสอบถาม &amp; สืบค้น”)
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {/* Student Personal Report Signatories (Learner & Responsible Teacher) */}
+                <div className="pt-6 border-t border-slate-300 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 text-center">
+                    <div className="space-y-1">
+                      <div>ลงชื่อ........................................ผู้เรียน</div>
+                      <div className="font-bold">( {currentProfile.name || 'ผู้เรียน Coder Kids'} )</div>
+                      <div className="text-slate-600">
+                        นักเรียนชั้น {currentProfile.grade || 'ป.4–ป.6'} {currentProfile.school || CODER_KIDS_PROJECT_2570_META.school}
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <div>ลงชื่อ........................................ครูผู้รับผิดชอบโครงการ</div>
+                      <div className="font-bold">( นายนุสรณ์ อ่อนทอง )</div>
+                      <div className="text-slate-600">ครู{CODER_KIDS_PROJECT_2570_META.school}</div>
+                    </div>
                   </div>
                 </div>
               </div>
