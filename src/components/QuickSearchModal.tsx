@@ -64,7 +64,7 @@ interface QuickSearchModalProps {
   onOpenDigitalPassport?: () => void;
   onOpenCertificate?: () => void;
   onOpenExamBattleHub?: (section?: 'practice' | 'battle') => void;
-  onOpenProject2570?: (tab?: 'schedule' | 'behavior' | 'satisfaction' | 'contest' | 'reports') => void;
+  onOpenProject2570?: (tab?: 'schedule' | 'resources' | 'behavior' | 'satisfaction' | 'contest' | 'reports') => void;
 }
 
 export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
@@ -194,14 +194,25 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
         ? [
             {
               id: 'feature_project_2570_hub',
-              title: 'ศูนย์บริหารโครงการ Coder Kids 2570 (40 ชม. / รายงานผล A4)',
+              title: 'ศูนย์บริหารโครงการ Coder Kids 2570 (4 ตัวชี้วัด / รายงานผล A4)',
               category: 'teacher' as const,
               categoryLabel: 'บริหารโครงการ 2570',
-              desc: 'ตารางฝึกปฏิบัติ 40 ชม., บันทึกพฤติกรรม ICT & อภิปราย, ประเมินความพึงพอใจ และรายงานผลกิจกรรม 1–4 พิมพ์ A4',
-              keywords: ['2570', 'โครงการ', '40 ชั่วโมง', 'ตารางฝึกปฏิบัติ', 'พฤติกรรม', 'อภิปราย', 'รายงานผล', 'a4', 'อนุบาลนราธิวาส'],
+              desc: 'ตารางฝึกปฏิบัติ & ชิ้นงานโค้ด, ทะเบียนแหล่งเรียนรู้ดิจิทัล, พฤติกรรม ICT, แบบสอบถาม และรายงานผลกิจกรรม 1–4 พิมพ์ A4',
+              keywords: ['2570', 'โครงการ', 'ตารางฝึกปฏิบัติ', 'ชิ้นงาน', 'แหล่งเรียนรู้ดิจิทัล', 'พฤติกรรม', 'อภิปราย', 'รายงานผล', 'a4', 'อนุบาลนราธิวาส'],
               icon: FileText,
               action: () => onOpenProject2570('schedule'),
               badge: 'ปี 2570',
+            },
+            {
+              id: 'feature_project_2570_resources',
+              title: 'ทะเบียนการเข้าใช้แหล่งเรียนรู้ดิจิทัล & ประเมินทักษะ (ผลผลิตข้อ 9)',
+              category: 'modules' as const,
+              categoryLabel: 'ตัวชี้วัดที่ 4',
+              desc: 'สถิติการเข้าใช้ e-Book / 3D Lab / โมดูลการเรียนอัตโนมัติ และแบบประเมินทักษะแหล่งเรียนรู้ดิจิทัล',
+              keywords: ['แหล่งเรียนรู้ดิจิทัล', 'ทะเบียน', 'สถิติ', 'ebook', 'ผลผลิตข้อ 9', 'ตัวชี้วัดที่ 4', 'lifelong'],
+              icon: FileText,
+              action: () => onOpenProject2570('resources'),
+              badge: 'ผลผลิตข้อ 9',
             },
             {
               id: 'feature_project_2570_contest',
@@ -216,11 +227,11 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
             },
             {
               id: 'feature_project_2570_survey',
-              title: 'แบบประเมินความพึงพอใจโครงการ Coder Kids 2570 (5 ระดับ)',
+              title: 'แบบสอบถามการใช้เทคโนโลยีสืบค้น นำเสนอ & ความพึงพอใจ 2570',
               category: 'modules' as const,
               categoryLabel: 'ประเมินผลโครงการ',
-              desc: 'นักเรียนประเมินความพึงพอใจ 5 ระดับ พร้อมสรุปร้อยละระดับดีขึ้นไปอัตโนมัติ',
-              keywords: ['ความพึงพอใจ', 'แบบประเมิน', 'survey', 'likert', '5 ระดับ'],
+              desc: 'แบบสอบถาม 8 ข้อ (5 ระดับ) ครอบคลุมการสืบค้น นำเสนอ แหล่งเรียนรู้ดิจิทัล และการเรียนรู้ด้วยตนเอง',
+              keywords: ['ความพึงพอใจ', 'แบบประเมิน', 'แบบสอบถาม', 'สืบค้น', 'นำเสนอ', 'survey', 'likert', '5 ระดับ'],
               icon: Sparkles,
               action: () => onOpenProject2570('satisfaction'),
               badge: 'แบบสอบถาม',

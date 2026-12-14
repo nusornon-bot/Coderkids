@@ -45,6 +45,7 @@ import { DigitalLibrary3DView, HardwareModelType } from './DigitalLibrary3DView.
 import confetti from 'canvas-confetti';
 import { printElementInIframe } from '../utils/printDocument.ts';
 import type { PointAwardOptions } from '../utils/antiCheatGuard.ts';
+import { recordDigitalResourceAccess } from '../utils/digitalResourceTracker.ts';
 
 interface DigitalLibraryProps {
   profile: UserProfile;
@@ -67,6 +68,22 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   // Top view mode: books or 3D Hardware Lab
   const [viewMode, setViewMode] = useState<'books' | '3d'>(initialMode);
   const [selected3DModel, setSelected3DModel] = useState<HardwareModelType>('microbit');
+
+  useEffect(() => {
+    setViewMode(initialMode);
+  }, [initialMode]);
+
+  useEffect(() => {
+    if (viewMode === '3d' && profile?.name && profile.id !== 'guest_learner') {
+      recordDigitalResourceAccess({
+        resourceId: 'digital_library_3d',
+        resourceTitle: 'ห้องแล็บฮาร์ดแวร์ 3 มิติ (3D Hardware Lab)',
+        studentName: profile.name,
+        gradeRoom: profile.grade,
+        ownerId: profile.id,
+      });
+    }
+  }, [viewMode, profile?.id, profile?.name, profile?.grade]);
 
   // Category & search state
   const [selectedCategory, setSelectedCategory] = useState<DigitalBookCategory>('all');
@@ -341,6 +358,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     autoSummarizeWithAI: boolean = false
   ) => {
     soundEffects.playClick();
+    if (profile?.name && profile.id !== 'guest_learner') {
+      recordDigitalResourceAccess({
+        resourceId: 'digital_library_ebook',
+        resourceTitle: `e-Book: ${book.title}`,
+        studentName: profile.name,
+        gradeRoom: profile.grade,
+        ownerId: profile.id,
+      });
+    }
     setActiveBook(book);
     setShowPostAssessment(openAssessmentDirectly);
     setShowAiSummaryPanel(autoSummarizeWithAI);

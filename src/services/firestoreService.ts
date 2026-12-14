@@ -4115,7 +4115,12 @@ export async function listPorPor5RecordsFromFirestore(): Promise<CloudPorPor5Rec
 // ---------------------------------------------------------------------------
 export interface CloudProject2570RecordInput {
   id: string;
-  recordType: 'practice_session' | 'behavior_eval' | 'contest_rubric';
+  recordType:
+    | 'practice_session'
+    | 'behavior_eval'
+    | 'contest_rubric'
+    | 'coding_artifact_eval'
+    | 'resource_skill_eval';
   activityNo: 1 | 2 | 3 | 4;
   title: string;
   payloadJson: string;
@@ -4157,14 +4162,19 @@ export async function listProject2570RecordsFromFirestore(): Promise<CloudProjec
     const q = query(
       collection(db, 'project2570Records'),
       where('status', '==', 'active'),
-      limit(150)
+      limit(200)
     );
     const snap = await getDocs(q);
     return snap.docs.map((d) => {
       const data = d.data();
       const rt = data.recordType;
       const recordType: CloudProject2570RecordInput['recordType'] =
-        rt === 'behavior_eval' || rt === 'contest_rubric' ? rt : 'practice_session';
+        rt === 'behavior_eval' ||
+        rt === 'contest_rubric' ||
+        rt === 'coding_artifact_eval' ||
+        rt === 'resource_skill_eval'
+          ? rt
+          : 'practice_session';
       const actRaw = Number(data.activityNo || 1);
       const activityNo = (actRaw >= 1 && actRaw <= 4 ? Math.round(actRaw) : 1) as 1 | 2 | 3 | 4;
       return {
@@ -4190,6 +4200,9 @@ export interface CloudProject2570SurveyInput {
   q3SafetyAware: number;
   q4ToolsMedia: number;
   q5Overall: number;
+  q6SearchPresent?: number;
+  q7DigitalResources?: number;
+  q8SelfLearning?: number;
   favoriteActivity: 1 | 2 | 3 | 4;
   suggestion?: string;
 }
@@ -4214,6 +4227,15 @@ export async function saveProject2570SurveyToFirestore(
       q3SafetyAware: clamp5(input.q3SafetyAware),
       q4ToolsMedia: clamp5(input.q4ToolsMedia),
       q5Overall: clamp5(input.q5Overall),
+      ...(typeof input.q6SearchPresent === 'number'
+        ? { q6SearchPresent: clamp5(input.q6SearchPresent) }
+        : {}),
+      ...(typeof input.q7DigitalResources === 'number'
+        ? { q7DigitalResources: clamp5(input.q7DigitalResources) }
+        : {}),
+      ...(typeof input.q8SelfLearning === 'number'
+        ? { q8SelfLearning: clamp5(input.q8SelfLearning) }
+        : {}),
       favoriteActivity: Math.max(1, Math.min(4, Math.round(input.favoriteActivity || 3))),
       ...(input.suggestion && input.suggestion.trim().length > 0
         ? { suggestion: clampStr(input.suggestion, 400, '') }
@@ -4257,6 +4279,15 @@ export async function listProject2570SurveysFromFirestore(
         q3SafetyAware: Number(data.q3SafetyAware || 5),
         q4ToolsMedia: Number(data.q4ToolsMedia || 5),
         q5Overall: Number(data.q5Overall || 5),
+        ...(typeof data.q6SearchPresent === 'number'
+          ? { q6SearchPresent: Number(data.q6SearchPresent) }
+          : {}),
+        ...(typeof data.q7DigitalResources === 'number'
+          ? { q7DigitalResources: Number(data.q7DigitalResources) }
+          : {}),
+        ...(typeof data.q8SelfLearning === 'number'
+          ? { q8SelfLearning: Number(data.q8SelfLearning) }
+          : {}),
         favoriteActivity: (favRaw >= 1 && favRaw <= 4 ? Math.round(favRaw) : 3) as 1 | 2 | 3 | 4,
         suggestion: typeof data.suggestion === 'string' ? data.suggestion : '',
         createdAtIso: createdTs,
@@ -4400,5 +4431,140 @@ export async function deleteProject2570BehaviorEvalFromFirestore(evalId: string)
     return false;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Direct Firestore Persistence for Digital Learning Resource Access Registry
+// (/project2570ResourceLogs/{userId} — Deliverable #9 & KPI #4)
+// ---------------------------------------------------------------------------
+export interface CloudProject2570ResourceLog {
+  ownerId: string;
+  studentName: string;
+  gradeRoom: string;
+  totalVisits: number;
+  uniqueResourcesCount: number;
+  visitedResources: string[];
+  lastResourceTitle: string;
+  lastAccessDateText: string;
+  selfSkillAccess?: number;
+  selfSkillSearch?: number;
+  selfSkillApply?: number;
+  selfSkillSelfLearn?: number;
+}
+
+export async function saveProject2570ResourceLogToFirestore(
+  input: Omit<CloudProject2570ResourceLog, 'ownerId'>
+): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
+  const path = `project2570ResourceLogs/${user.uid}`;
+  const clamp4 = (n: number) => Math.max(1, Math.min(4, Math.round(Number(n) || 3)));
+  const sanitizedResources = Array.from(
+    new Set(
+      (input.visitedResources || [])
+        .map((r) => clampStr(String(r || ''), 60, ''))
+        .filter((r) => r.length > 0)
+    )
+  ).slice(0, 20);
+  if (sanitizedResources.length === 0) {
+    sanitizedResources.push('digital_library_ebook');
+  }
+
+  try {
+    const ref = doc(db, 'project2570ResourceLogs', user.uid);
+    const snap = await getDoc(ref);
+    const existing = snap.exists() ? snap.data() : null;
+    const mergedResources = Array.from(
+      new Set([
+        ...(Array.isArray(existing?.visitedResources)
+          ? (existing.visitedResources as string[]).map((r) => clampStr(String(r || ''), 60, '')).filter(Boolean)
+          : []),
+        ...sanitizedResources,
+      ])
+    ).slice(0, 20);
+    const mergedVisits = Math.max(
+      1,
+      Math.min(100000, Math.max(Number(existing?.totalVisits || 0), Math.round(input.totalVisits || 1)))
+    );
+
+    const payload: Record<string, unknown> = {
+      ownerId: user.uid,
+      studentName: clampStr(input.studentName, 120, 'ผู้เรียน') || 'ผู้เรียน',
+      gradeRoom: clampStr(input.gradeRoom, 40, 'ป.5/1') || 'ป.5/1',
+      totalVisits: mergedVisits,
+      uniqueResourcesCount: Math.max(1, Math.min(50, mergedResources.length)),
+      visitedResources: mergedResources,
+      lastResourceTitle: clampStr(input.lastResourceTitle, 140, 'คลังแหล่งเรียนรู้ดิจิทัล') || 'คลังแหล่งเรียนรู้ดิจิทัล',
+      lastAccessDateText: clampStr(input.lastAccessDateText, 40, '2570') || '2570',
+      ...(typeof input.selfSkillAccess === 'number'
+        ? { selfSkillAccess: clamp4(input.selfSkillAccess) }
+        : typeof existing?.selfSkillAccess === 'number'
+        ? { selfSkillAccess: clamp4(existing.selfSkillAccess) }
+        : {}),
+      ...(typeof input.selfSkillSearch === 'number'
+        ? { selfSkillSearch: clamp4(input.selfSkillSearch) }
+        : typeof existing?.selfSkillSearch === 'number'
+        ? { selfSkillSearch: clamp4(existing.selfSkillSearch) }
+        : {}),
+      ...(typeof input.selfSkillApply === 'number'
+        ? { selfSkillApply: clamp4(input.selfSkillApply) }
+        : typeof existing?.selfSkillApply === 'number'
+        ? { selfSkillApply: clamp4(existing.selfSkillApply) }
+        : {}),
+      ...(typeof input.selfSkillSelfLearn === 'number'
+        ? { selfSkillSelfLearn: clamp4(input.selfSkillSelfLearn) }
+        : typeof existing?.selfSkillSelfLearn === 'number'
+        ? { selfSkillSelfLearn: clamp4(existing.selfSkillSelfLearn) }
+        : {}),
+      createdAt: existing?.createdAt || serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    await setDoc(ref, payload, { merge: false });
+    return true;
+  } catch (error) {
+    console.warn(`[Firestore] Skipped project2570ResourceLog write (${path}):`, error);
+    return false;
+  }
+}
+
+export async function listProject2570ResourceLogsFromFirestore(
+  isTeacherAdmin: boolean
+): Promise<CloudProject2570ResourceLog[]> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return [];
+  try {
+    const q = isTeacherAdmin
+      ? query(collection(db, 'project2570ResourceLogs'), limit(250))
+      : query(
+          collection(db, 'project2570ResourceLogs'),
+          where('ownerId', '==', user.uid),
+          limit(5)
+        );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      const visited = Array.isArray(data.visitedResources)
+        ? data.visitedResources.map((x: unknown) => String(x || '')).filter(Boolean)
+        : [];
+      return {
+        ownerId: String(data.ownerId || d.id),
+        studentName: String(data.studentName || 'ผู้เรียน'),
+        gradeRoom: String(data.gradeRoom || 'ป.5/1'),
+        totalVisits: Math.max(1, Number(data.totalVisits || 1)),
+        uniqueResourcesCount: Math.max(1, Number(data.uniqueResourcesCount || visited.length || 1)),
+        visitedResources: visited,
+        lastResourceTitle: String(data.lastResourceTitle || 'คลังแหล่งเรียนรู้ดิจิทัล'),
+        lastAccessDateText: String(data.lastAccessDateText || ''),
+        ...(typeof data.selfSkillAccess === 'number' ? { selfSkillAccess: Number(data.selfSkillAccess) } : {}),
+        ...(typeof data.selfSkillSearch === 'number' ? { selfSkillSearch: Number(data.selfSkillSearch) } : {}),
+        ...(typeof data.selfSkillApply === 'number' ? { selfSkillApply: Number(data.selfSkillApply) } : {}),
+        ...(typeof data.selfSkillSelfLearn === 'number' ? { selfSkillSelfLearn: Number(data.selfSkillSelfLearn) } : {}),
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
 
 

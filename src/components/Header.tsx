@@ -81,7 +81,7 @@ interface HeaderProps {
   onPreviewTransition?: () => void;
   onOpenGasExport?: () => void;
   onOpenAssessmentReport?: () => void;
-  onOpenProject2570?: (tab?: 'schedule' | 'behavior' | 'satisfaction' | 'contest' | 'reports') => void;
+  onOpenProject2570?: (tab?: 'schedule' | 'resources' | 'behavior' | 'satisfaction' | 'contest' | 'reports') => void;
   onOpenUnpluggedWorksheets?: () => void;
   onOpenBugHunter?: () => void;
   onOpenExamArena?: () => void;
@@ -1316,10 +1316,10 @@ export const Header: React.FC<HeaderProps> = ({
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-amber-700 dark:text-amber-300">
-                                <span className="truncate">โครงการ Coder Kids 2570 (40 ชม. / A4)</span>
+                                <span className="truncate">โครงการ Coder Kids 2570 (4 ตัวชี้วัด / A4)</span>
                                 <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 shrink-0">2570</span>
                               </div>
-                              <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">ตาราง 40 ชม. · พฤติกรรม · พึงพอใจ · ประกวด · รายงานผล</div>
+                              <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">ตารางปฏิบัติ · แหล่งเรียนรู้ · พฤติกรรม · แบบสอบถาม · ประกวด · A4</div>
                             </div>
                           </button>
                         )}
@@ -2263,7 +2263,7 @@ export const Header: React.FC<HeaderProps> = ({
                         onClick={() => handleAction(() => onOpenProject2570('schedule'))}
                         className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-100/60 flex items-center justify-between"
                       >
-                        <span>🏆 โครงการ Coder Kids 2570 (40 ชม. · ประกวด · รายงาน A4)</span>
+                        <span>🏆 โครงการ Coder Kids 2570 (4 ตัวชี้วัด · แหล่งเรียนรู้ · A4)</span>
                       </button>
                     )}
                     {onOpenTeacherPlans && (

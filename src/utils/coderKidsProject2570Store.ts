@@ -1,6 +1,7 @@
 import type { ShowcaseProject } from '../types/index.ts';
 import type { PorPor5StudentRecord } from './porPor5SyncStore.ts';
 import type { LocalExamAttemptRecord } from './examHistoryStore.ts';
+import type { CloudProject2570ResourceLog } from '../services/firestoreService.ts';
 
 export type ProjectActivityNo = 1 | 2 | 3 | 4;
 
@@ -16,6 +17,12 @@ export interface ProjectActivityMeta {
   deliverablesText: string[];
   objectiveSummary: string;
   linkedAppModules: string[];
+  quickLaunchTabs: Array<{
+    label: string;
+    tab: string;
+    subSection?: string;
+    resourceId: string;
+  }>;
 }
 
 export interface ProjectSignatory {
@@ -28,11 +35,12 @@ export interface ProjectSignatory {
 export const CODER_KIDS_PROJECT_2570_META = {
   title: 'โครงการ Coder Kids โปรแกรมเมอร์รุ่นจิ๋ว',
   fiscalYear: '2570',
-  duration: '1 ตุลาคม 2569 – 30 กันยายน 2570',
+  duration: 'ตุลาคม 2569 – กันยายน 2570',
   school: 'โรงเรียนอนุบาลนราธิวาส',
   division: 'ฝ่ายบริหารงานวิชาการ',
   projectType: 'ต่อเนื่อง',
-  targetGroup: 'นักเรียนชั้นประถมศึกษาปีที่ 4 – 6',
+  responsiblePerson: 'นายนุสรณ์ อ่อนทอง และคณะ',
+  targetGroup: 'ผู้เรียนระดับประถมศึกษา (ป.4 – ป.6)',
   totalBudgetBaht: 10000,
   targetPassPercent: 85,
   targetHours: 40,
@@ -42,9 +50,22 @@ export const CODER_KIDS_PROJECT_2570_META = {
     'กลยุทธ์สถานศึกษา ข้อที่ 1 ตัวชี้วัด 1.11 – 1.14',
   ],
   objectives: [
-    '2.1 เพื่อพัฒนานักเรียนให้มีความสามารถในการคิดเชิงคำนวณและใช้โปรแกรมคอมพิวเตอร์อย่างง่ายเพื่อแก้ปัญหาในชีวิตประจำวันและในการเรียนรู้',
-    '2.2 เพื่อส่งเสริมให้นักเรียนใช้เทคโนโลยีสารสนเทศในการสืบค้น รวบรวม และนำเสนอข้อมูลได้อย่างมีประสิทธิภาพและสร้างสรรค์',
+    '2.1 เพื่อพัฒนาผู้เรียนให้มีความสามารถในการคิดเชิงคำนวณและใช้โปรแกรมคอมพิวเตอร์อย่างง่ายเพื่อแก้ปัญหาในชีวิตประจำวันและในการเรียนรู้อย่างเป็นระบบ',
+    '2.2 เพื่อส่งเสริมให้ผู้เรียนใช้เทคโนโลยีสารสนเทศในการสืบค้น รวบรวม และนำเสนอข้อมูลได้อย่างมีประสิทธิภาพและสร้างสรรค์',
     '2.3 เพื่อปลูกฝังการใช้งานเทคโนโลยีอย่างมีจริยธรรม ปลอดภัย และรู้เท่าทันสื่อ รวมถึงการเคารพสิทธิในทรัพย์สินทางปัญญา',
+    '2.4 เพื่อส่งเสริมให้ผู้เรียนสามารถเข้าถึงและใช้แหล่งเรียนรู้ดิจิทัลของโรงเรียนได้อย่างทั่วถึงและเกิดประโยชน์สูงสุดในการเรียนรู้',
+  ],
+  quantitativeTargets: [
+    '3.1 ผู้เรียนร้อยละ 85 ได้รับการพัฒนาทักษะการเขียนโปรแกรมอย่างง่ายเพื่อแก้ปัญหาในชีวิตประจำวันและในการเรียนรู้ได้อย่างเป็นระบบ',
+    '3.2 ผู้เรียนร้อยละ 85 ได้รับส่งเสริมการใช้เทคโนโลยีเพื่อการสืบค้นและนำเสนอข้อมูล',
+    '3.3 ผู้เรียนร้อยละ 85 ได้รับการปลูกฝังการใช้งานเทคโนโลยีอย่างมีจริยธรรมและปลอดภัย',
+    '3.4 ผู้เรียนร้อยละ 85 สามารถเข้าถึงและใช้แหล่งเรียนรู้ดิจิทัลของโรงเรียน',
+  ],
+  qualitativeTargets: [
+    '3.5 ผู้เรียนมีความสามารถในการคิดเชิงคำนวณและเขียนโปรแกรมอย่างง่ายเพื่อแก้ปัญหาในชีวิตประจำวันและในการเรียนรู้ได้อย่างเป็นระบบ',
+    '3.6 ผู้เรียนสามารถใช้เทคโนโลยีสารสนเทศในการสืบค้น รวบรวม และนำเสนอข้อมูลได้อย่างมีประสิทธิภาพและสร้างสรรค์',
+    '3.7 ผู้เรียนมีความตระหนักรู้และปฏิบัติตนในการใช้งานเทคโนโลยีดิจิทัลอย่างมีจริยธรรม ปลอดภัย และเคารพสิทธิในทรัพย์สินทางปัญญา',
+    '3.8 ผู้เรียนสามารถเข้าถึงและใช้ประโยชน์จากแหล่งเรียนรู้ดิจิทัลของโรงเรียนในการพัฒนาตนเองและต่อยอดการเรียนรู้ได้อย่างเต็มศักยภาพ',
   ],
   activities: [
     {
@@ -60,13 +81,23 @@ export const CODER_KIDS_PROJECT_2570_META = {
         '4. สื่อการเรียนรู้และใบกิจกรรมเรื่องความปลอดภัยทางไซเบอร์',
         '5. รายงานผลกิจกรรมที่ 1 กิจกรรม "ห้องเรียน ICT ปลอดภัย"',
       ],
-      objectiveSummary: 'ปลูกฝังจริยธรรมดิจิทัล ความปลอดภัยทางไซเบอร์ PDPA และทักษะพลเมืองดิจิทัล ป.4–ป.6',
-      linkedAppModules: ['โมดูล 1 ความปลอดภัยดิจิทัล & PDPA', 'ศูนย์ทักษะพลเมืองดิจิทัล 8 ภารกิจ', 'ข้อสอบ O-NET ชุด 21–25'],
+      objectiveSummary:
+        'ปลูกฝังจริยธรรมดิจิทัล ความปลอดภัยทางไซเบอร์ PDPA สิทธิในทรัพย์สินทางปัญญา และแนะนำการเข้าใช้งานแหล่งเรียนรู้ดิจิทัลของโรงเรียนอย่างปลอดภัย',
+      linkedAppModules: [
+        'โมดูล 1 ความปลอดภัยดิจิทัล & PDPA',
+        'คลังแหล่งเรียนรู้ดิจิทัล & แล็บสืบค้นข้อมูล',
+        'ศูนย์ทักษะพลเมืองดิจิทัล 8 ภารกิจ',
+      ],
+      quickLaunchTabs: [
+        { label: 'เข้าห้องเรียน ICT ปลอดภัย', tab: 'safety', resourceId: 'module_1_safety' },
+        { label: 'คลังสื่อ e-Book ดิจิทัล', tab: 'digitalLibrary', resourceId: 'digital_library_ebook' },
+        { label: 'แล็บสืบค้นข้อมูลปลอดภัย', tab: 'safety', subSection: 'searchLab', resourceId: 'internet_search_lab' },
+      ],
     },
     {
       activityNo: 2,
       code: 'ACT-2',
-      title: 'กิจกรรมที่ 2 เวิร์กช็อป "คิดอย่างนักโค้ดดิ้ง"',
+      title: 'กิจกรรมที่ 2 กิจกรรมเวิร์กช็อป "คิดอย่างนักโค้ดดิ้ง"',
       shortTitle: 'คิดอย่างนักโค้ดดิ้ง',
       period: 'ม.ค. – ก.พ. 2570',
       budgetBaht: 3000,
@@ -76,8 +107,17 @@ export const CODER_KIDS_PROJECT_2570_META = {
         '6. ชุดฝึกทักษะการคิดเชิงคำนวณและใบงาน',
         '7. รายงานผลกิจกรรมที่ 2 กิจกรรมเวิร์กช็อป "คิดอย่างนักโค้ดดิ้ง"',
       ],
-      objectiveSummary: 'ฝึก 4 เสาหลักการคิดเชิงคำนวณ การแก้ปัญหาอย่างเป็นระบบ และการเขียนผังงานเบื้องต้น',
-      linkedAppModules: ['โมดูล 2 การคิดเชิงคำนวณ 4 เสาหลัก', 'ห้องปฏิบัติการผังงาน Flowchart', 'ใบงาน Unplugged & Bebras'],
+      objectiveSummary:
+        'จัดเวิร์กช็อปฝึกการแก้ปัญหาอย่างเป็นระบบตามหลักการคิดเชิงคำนวณ (Computational Thinking) และการเขียนผังงานเบื้องต้นผ่านแหล่งเรียนรู้ดิจิทัลของโรงเรียน',
+      linkedAppModules: [
+        'โมดูล 2 การคิดเชิงคำนวณ 4 เสาหลัก',
+        'ห้องปฏิบัติการผังงาน Flowchart',
+        'ใบงาน Unplugged & แนวข้อสอบ Bebras',
+      ],
+      quickLaunchTabs: [
+        { label: 'ฝึกการคิดเชิงคำนวณ & ผังงาน', tab: 'thinking', resourceId: 'module_2_thinking' },
+        { label: 'คลังสื่อ e-Book ดิจิทัล', tab: 'digitalLibrary', resourceId: 'digital_library_ebook' },
+      ],
     },
     {
       activityNo: 3,
@@ -87,14 +127,24 @@ export const CODER_KIDS_PROJECT_2570_META = {
       period: 'พ.ค. – ก.ค. 2570',
       budgetBaht: 2000,
       targetHours: 16,
-      deliverableNumbers: 'ผลผลิตข้อ 8 – 10',
+      deliverableNumbers: 'ผลผลิตข้อ 8 – 11',
       deliverablesText: [
         '8. ตารางฝึกปฏิบัติการเขียนโปรแกรม',
-        '9. ผลงานการเขียนโปรแกรมเบื้องต้นของนักเรียน',
-        '10. รายงานผลกิจกรรมที่ 3 กิจกรรม "ชั่วโมงโปรแกรมเมอร์รุ่นจิ๋ว"',
+        '9. สถิติ/ทะเบียนบันทึกการเข้าใช้งานแหล่งเรียนรู้ดิจิทัลของโรงเรียน',
+        '10. ผลงานการเขียนโปรแกรมเบื้องต้นของผู้เรียน',
+        '11. รายงานผลกิจกรรมที่ 3 กิจกรรม "ชั่วโมงโปรแกรมเมอร์รุ่นจิ๋ว"',
       ],
-      objectiveSummary: 'จัดตารางฝึกปฏิบัติ Block-based Coding (Scratch / Micro:bit) และสร้างชิ้นงานแก้ปัญหาในชีวิตประจำวัน',
-      linkedAppModules: ['โมดูล 3 Scratch Studio & Micro:bit Simulator', 'Debug Lab & Visual Code Tracer', 'ตารางฝึกปฏิบัติ 40 ชม.'],
+      objectiveSummary:
+        'จัดตารางฝึกปฏิบัติ Block-based Coding ให้ผู้เรียนเข้าใช้งานแหล่งเรียนรู้ดิจิทัลของโรงเรียนและลงมือสร้างชิ้นงานโปรแกรมแก้ปัญหาในชีวิตประจำวัน',
+      linkedAppModules: [
+        'โมดูล 3 Scratch Studio & Micro:bit Simulator',
+        'ทะเบียนบันทึกการใช้แหล่งเรียนรู้ดิจิทัล',
+        'แบบประเมินชิ้นงานเขียนโปรแกรมเบื้องต้น',
+      ],
+      quickLaunchTabs: [
+        { label: 'เข้า Scratch & Micro:bit Lab', tab: 'codingLab', resourceId: 'module_3_coding' },
+        { label: 'ห้องแล็บฮาร์ดแวร์ 3 มิติ', tab: 'digitalLibrary', subSection: '3d', resourceId: 'digital_library_3d' },
+      ],
     },
     {
       activityNo: 4,
@@ -104,39 +154,30 @@ export const CODER_KIDS_PROJECT_2570_META = {
       period: 'ส.ค. 2570',
       budgetBaht: 2000,
       targetHours: 8,
-      deliverableNumbers: 'ผลผลิตข้อ 11 – 12',
+      deliverableNumbers: 'ผลผลิตข้อ 12 – 13',
       deliverablesText: [
-        '11. ผลงานสร้างสรรค์ดิจิทัลของนักเรียน ป.4 – ป.6',
-        '12. รายงานผลกิจกรรมที่ 4 กิจกรรม "สุดยอดนักสร้างสรรค์ดิจิทัล"',
+        '12. ผลงานสร้างสรรค์ดิจิทัลของผู้เรียน',
+        '13. รายงานผลกิจกรรมที่ 4 กิจกรรม "สุดยอดนักสร้างสรรค์ดิจิทัล"',
       ],
-      objectiveSummary: 'ประกวดและนำเสนอโครงงานดิจิทัล ประเมินผลตามเกณฑ์ Rubric และมอบเกียรติบัตรยกย่องเชิดชูเกียรติ',
-      linkedAppModules: ['โมดูล 4 Showcase & 2 Stars 1 Wish', 'เวทีประกวดสุดยอดนักสร้างสรรค์ดิจิทัล', 'เกียรติบัตรโครงการ 2570'],
+      objectiveSummary:
+        'จัดประกวดและนำเสนอโครงงานดิจิทัลโดยใช้เทคโนโลยีสืบค้นและนำเสนอข้อมูล ประเมินผลงานตามเกณฑ์ Rubric และมอบเกียรติบัตรยกย่องเชิดชูเกียรติ',
+      linkedAppModules: [
+        'โมดูล 4 Showcase Gallery & วิเคราะห์ข้อมูล',
+        'เวทีประกวดสุดยอดนักสร้างสรรค์ดิจิทัล',
+        'ระบบออกเกียรติบัตรยกย่องเชิดชูเกียรติ',
+      ],
+      quickLaunchTabs: [
+        { label: 'เปิด Showcase Gallery', tab: 'showcase', resourceId: 'module_4_showcase' },
+        { label: 'แล็บวิเคราะห์และนำเสนอข้อมูล', tab: 'showcase', subSection: 'dataLab', resourceId: 'data_processing_lab' },
+      ],
     },
   ] as ProjectActivityMeta[],
   signatories: [
     {
       roleLabel: 'ผู้เสนอโครงการ',
       name: 'นายนุสรณ์ อ่อนทอง',
-      position: 'ตำแหน่ง ครูโรงเรียนอนุบาลนราธิวาส',
+      position: 'ครูโรงเรียนอนุบาลนราธิวาส',
       group: 'proposer',
-    },
-    {
-      roleLabel: 'ผู้เสนอโครงการ',
-      name: 'นางสาวอานาตี ซีเซ็ง',
-      position: 'ตำแหน่ง ครูโรงเรียนอนุบาลนราธิวาส',
-      group: 'proposer',
-    },
-    {
-      roleLabel: 'ผู้เสนอโครงการ',
-      name: 'นายฟูอารดี ดอเลาะ',
-      position: 'ตำแหน่ง ครูโรงเรียนอนุบาลนราธิวาส',
-      group: 'proposer',
-    },
-    {
-      roleLabel: 'ผู้เห็นชอบโครงการ',
-      name: 'นางสาวผกามาส ขวัญนาคม',
-      position: 'หัวหน้าฝ่ายบริหารวิชาการ',
-      group: 'reviewer',
     },
     {
       roleLabel: 'ผู้เห็นชอบโครงการ',
@@ -154,17 +195,18 @@ export const CODER_KIDS_PROJECT_2570_META = {
   allDeliverables: [
     '1. โครงการ Coder Kids โปรแกรมเมอร์รุ่นจิ๋ว',
     '2. คำสั่งแต่งตั้งคณะกรรมการดำเนินงาน',
-    '3. สื่อการเรียนรู้และอุปกรณ์ฝึกปฏิบัติ',
+    '3. สื่อการเรียนรู้ อุปกรณ์ และแหล่งเรียนรู้ดิจิทัลที่พร้อมใช้งาน',
     '4. สื่อการเรียนรู้และใบกิจกรรมเรื่องความปลอดภัยทางไซเบอร์',
     '5. รายงานผลกิจกรรมที่ 1 กิจกรรม "ห้องเรียน ICT ปลอดภัย"',
     '6. ชุดฝึกทักษะการคิดเชิงคำนวณและใบงาน',
     '7. รายงานผลกิจกรรมที่ 2 กิจกรรมเวิร์กช็อป "คิดอย่างนักโค้ดดิ้ง"',
     '8. ตารางฝึกปฏิบัติการเขียนโปรแกรม',
-    '9. ผลงานการเขียนโปรแกรมเบื้องต้นของนักเรียน',
-    '10. รายงานผลกิจกรรมที่ 3 กิจกรรม "ชั่วโมงโปรแกรมเมอร์รุ่นจิ๋ว"',
-    '11. ผลงานสร้างสรรค์ดิจิทัลของนักเรียน ป.4 – ป.6',
-    '12. รายงานผลกิจกรรมที่ 4 กิจกรรม "สุดยอดนักสร้างสรรค์ดิจิทัล"',
-    '13. รายงานผลการดำเนินงานโครงการ Coder Kids โปรแกรมเมอร์รุ่นจิ๋ว',
+    '9. สถิติ/ทะเบียนบันทึกการเข้าใช้งานแหล่งเรียนรู้ดิจิทัลของโรงเรียน',
+    '10. ผลงานการเขียนโปรแกรมเบื้องต้นของผู้เรียน',
+    '11. รายงานผลกิจกรรมที่ 3 กิจกรรม "ชั่วโมงโปรแกรมเมอร์รุ่นจิ๋ว"',
+    '12. ผลงานสร้างสรรค์ดิจิทัลของผู้เรียน',
+    '13. รายงานผลกิจกรรมที่ 4 กิจกรรม "สุดยอดนักสร้างสรรค์ดิจิทัล"',
+    '14. รายงานผลการดำเนินงานโครงการ Coder Kids โปรแกรมเมอร์รุ่นจิ๋ว',
   ],
 };
 
@@ -193,7 +235,7 @@ export const INITIAL_PRACTICE_SESSIONS_2570: PracticeSessionRecord[] = [
     activityNo: 1,
     weekLabel: 'ครั้งที่ 1',
     dateText: 'พ.ย. 2569',
-    title: 'ปฐมนิเทศห้องเรียน ICT ปลอดภัย, รหัสผ่านแข็งแกร่ง และข้อมูลส่วนบุคคล PDPA',
+    title: 'ปฐมนิเทศห้องเรียน ICT ปลอดภัย, แนะนำการใช้แหล่งเรียนรู้ดิจิทัลของโรงเรียน และ PDPA',
     gradeTarget: 'ป.4–ป.6',
     hours: 4,
     participantCount: 118,
@@ -201,7 +243,7 @@ export const INITIAL_PRACTICE_SESSIONS_2570: PracticeSessionRecord[] = [
     status: 'completed',
     instructor: 'นายนุสรณ์ อ่อนทอง',
     deliverableRef: 'ผลผลิตข้อ 4',
-    notes: 'ปฏิบัติการผ่าน Password Lab และจำลองสถานการณ์ PDPA Lab ครบทุกห้องเรียน',
+    notes: 'แนะนำการเข้าใช้งานแหล่งเรียนรู้ดิจิทัลของโรงเรียนอย่างปลอดภัย ผ่าน Password Lab และ PDPA Lab',
   },
   {
     id: 'ps_02',
@@ -214,7 +256,7 @@ export const INITIAL_PRACTICE_SESSIONS_2570: PracticeSessionRecord[] = [
     participantCount: 116,
     targetParticipants: 120,
     status: 'completed',
-    instructor: 'นางสาวอานาตี ซีเซ็ง',
+    instructor: 'นายนุสรณ์ อ่อนทอง และคณะ',
     deliverableRef: 'ผลผลิตข้อ 4–5',
     notes: 'ประเมินพฤติกรรมการใช้งานเทคโนโลยีและการอภิปรายในชั้นเรียน พร้อมทดสอบ O-NET ชุด 21–25',
   },
@@ -229,9 +271,9 @@ export const INITIAL_PRACTICE_SESSIONS_2570: PracticeSessionRecord[] = [
     participantCount: 115,
     targetParticipants: 120,
     status: 'completed',
-    instructor: 'นายฟูอารดี ดอเลาะ',
+    instructor: 'นายนุสรณ์ อ่อนทอง และคณะ',
     deliverableRef: 'ผลผลิตข้อ 6',
-    notes: 'ฝึกแยกย่อยปัญหา หารูปแบบ คิดเชิงนามธรรม และแก้โจทย์ Bebras Simulator',
+    notes: 'ฝึกแยกย่อยปัญหา หารูปแบบ คิดเชิงนามธรรม และแก้โจทย์ Bebras ผ่านแหล่งเรียนรู้ดิจิทัล',
   },
   {
     id: 'ps_04',
@@ -244,9 +286,9 @@ export const INITIAL_PRACTICE_SESSIONS_2570: PracticeSessionRecord[] = [
     participantCount: 117,
     targetParticipants: 120,
     status: 'completed',
-    instructor: 'นายนุสรณ์ อ่อนทอง',
+    instructor: 'นายนุสรณ์ อ่อนทอง และคณะ',
     deliverableRef: 'ผลผลิตข้อ 6–7',
-    notes: 'นักเรียนสร้างผังงานแบบลำดับ ทางเลือก และทำซ้ำ ผ่าน Flowchart Studio',
+    notes: 'นักเรียนสร้างผังงานแบบลำดับ ทางเลือก และทำซ้ำ ผ่านแหล่งเรียนรู้ดิจิทัล Flowchart Studio',
   },
   {
     id: 'ps_05',
@@ -259,9 +301,9 @@ export const INITIAL_PRACTICE_SESSIONS_2570: PracticeSessionRecord[] = [
     participantCount: 116,
     targetParticipants: 120,
     status: 'completed',
-    instructor: 'นายนุสรณ์ อ่อนทอง',
+    instructor: 'นายนุสรณ์ อ่อนทอง และคณะ',
     deliverableRef: 'ผลผลิตข้อ 8–9',
-    notes: 'ฝึกสร้างตัวละคร เคลื่อนไหว และใช้บล็อก Repeat / Forever',
+    notes: 'บันทึกการเข้าใช้แหล่งเรียนรู้ดิจิทัลและฝึกเขียนบล็อกคำสั่งควบคุมการเคลื่อนไหว Repeat / Forever',
   },
   {
     id: 'ps_06',
@@ -274,9 +316,9 @@ export const INITIAL_PRACTICE_SESSIONS_2570: PracticeSessionRecord[] = [
     participantCount: 119,
     targetParticipants: 120,
     status: 'completed',
-    instructor: 'นางสาวอานาตี ซีเซ็ง',
-    deliverableRef: 'ผลผลิตข้อ 8–9',
-    notes: 'นักเรียนแก้บั๊กโปรแกรมและเขียนเกมเก็บคะแนนเบื้องต้นสำเร็จ',
+    instructor: 'นายนุสรณ์ อ่อนทอง และคณะ',
+    deliverableRef: 'ผลผลิตข้อ 8–10',
+    notes: 'นักเรียนแก้บั๊กโปรแกรมและสร้างชิ้นงานเขียนโปรแกรมเบื้องต้นแก้ปัญหาในชีวิตประจำวัน',
   },
   {
     id: 'ps_07',
@@ -289,23 +331,23 @@ export const INITIAL_PRACTICE_SESSIONS_2570: PracticeSessionRecord[] = [
     participantCount: 114,
     targetParticipants: 120,
     status: 'completed',
-    instructor: 'นายฟูอารดี ดอเลาะ',
-    deliverableRef: 'ผลผลิตข้อ 9–10',
-    notes: 'สร้างต้นแบบเครื่องวัดอุณหภูมิ/เสียงดนตรี Micro:bit และพัฒนาชิ้นงานส่งประกวด',
+    instructor: 'นายนุสรณ์ อ่อนทอง และคณะ',
+    deliverableRef: 'ผลผลิตข้อ 9–11',
+    notes: 'สร้างต้นแบบเครื่องวัดอุณหภูมิ/เสียงดนตรี Micro:bit และประเมินชิ้นงานเขียนโปรแกรมเบื้องต้น',
   },
   {
     id: 'ps_08',
     activityNo: 4,
     weekLabel: 'ครั้งที่ 8',
     dateText: 'ส.ค. 2570',
-    title: 'สุดยอดนักสร้างสรรค์ดิจิทัล: จัดนิทรรศการ นำเสนอโครงงาน ประกวดผลงาน และมอบเกียรติบัตร',
+    title: 'สุดยอดนักสร้างสรรค์ดิจิทัล: สืบค้น นำเสนอ ประกวดโครงงานดิจิทัล และมอบเกียรติบัตร',
     gradeTarget: 'ป.4–ป.6',
     hours: 8,
     participantCount: 118,
     targetParticipants: 120,
     status: 'completed',
     instructor: 'นายนุสรณ์ อ่อนทอง และคณะ',
-    deliverableRef: 'ผลผลิตข้อ 11–12',
+    deliverableRef: 'ผลผลิตข้อ 12–13',
     notes: 'ตัดสินคะแนนตามเกณฑ์ Rubric + Popular Vote พร้อมมอบเกียรติบัตรยกย่องเชิดชูเกียรติ',
   },
 ];
@@ -1187,28 +1229,63 @@ export function computeBehaviorSummary(records: BehaviorDiscussionRecord[]): Beh
 }
 
 // ---------------------------------------------------------------------------
-// 3. Student Satisfaction Survey (5-Level Likert Scale — KPI #4)
+// 3. Student Questionnaire: Information Search/Presentation, Digital Resources & Satisfaction
+//    (Aligned with Revised PDF KPI #2 & KPI #4)
 // ---------------------------------------------------------------------------
-export const SATISFACTION_ITEMS = [
+export type SatisfactionQuestionKey =
+  | 'q1Content'
+  | 'q2CodingFun'
+  | 'q3SafetyAware'
+  | 'q4ToolsMedia'
+  | 'q5Overall'
+  | 'q6SearchPresent'
+  | 'q7DigitalResources'
+  | 'q8SelfLearning';
+
+export const SATISFACTION_ITEMS: Array<{
+  key: SatisfactionQuestionKey;
+  kpiTag: string;
+  label: string;
+}> = [
   {
-    key: 'q1Content' as const,
-    label: '1. เนื้อหาและกิจกรรมการเรียนรู้เข้าใจง่าย สามารถนำไปประยุกต์ใช้ในชีวิตประจำวันได้',
+    key: 'q1Content',
+    kpiTag: 'KPI 1 · คิดเชิงคำนวณ',
+    label: '1. เนื้อหาและกิจกรรมการเรียนรู้เข้าใจง่าย สามารถนำไปแก้ปัญหาในชีวิตประจำวันได้เป็นระบบ',
   },
   {
-    key: 'q2CodingFun' as const,
-    label: '2. กิจกรรมเวิร์กช็อป "คิดอย่างนักโค้ดดิ้ง" และ "ชั่วโมงโปรแกรมเมอร์รุ่นจิ๋ว" สนุกและน่าสนใจ',
+    key: 'q2CodingFun',
+    kpiTag: 'KPI 1 · เขียนโปรแกรม',
+    label: '2. กิจกรรม "คิดอย่างนักโค้ดดิ้ง" และ "ชั่วโมงโปรแกรมเมอร์รุ่นจิ๋ว" สนุกและพัฒนาทักษะโค้ดดิ้งได้จริง',
   },
   {
-    key: 'q3SafetyAware' as const,
-    label: '3. กิจกรรม "ห้องเรียน ICT ปลอดภัย" ช่วยให้รู้จักป้องกันภัยไซเบอร์และใช้สื่ออย่างมีจริยธรรม',
+    key: 'q3SafetyAware',
+    kpiTag: 'KPI 3 · จริยธรรม ICT',
+    label: '3. กิจกรรม "ห้องเรียน ICT ปลอดภัย" ช่วยให้รู้จักป้องกันภัยไซเบอร์และเคารพลิขสิทธิ์ได้จริง',
   },
   {
-    key: 'q4ToolsMedia' as const,
-    label: '4. สื่อการเรียนรู้ดิจิทัล แอปพลิเคชัน และอุปกรณ์ฝึกปฏิบัติมีความเหมาะสมและใช้งานสะดวก',
+    key: 'q4ToolsMedia',
+    kpiTag: 'KPI 4 · สื่อดิจิทัล',
+    label: '4. สื่อการเรียนรู้ แอปพลิเคชัน และอุปกรณ์ฝึกปฏิบัติมีความเหมาะสมและใช้งานสะดวก',
   },
   {
-    key: 'q5Overall' as const,
+    key: 'q5Overall',
+    kpiTag: 'ภาพรวมโครงการ',
     label: '5. ความพึงพอใจโดยรวมต่อการจัดโครงการ Coder Kids โปรแกรมเมอร์รุ่นจิ๋ว',
+  },
+  {
+    key: 'q6SearchPresent',
+    kpiTag: 'KPI 2 · สืบค้น & นำเสนอ',
+    label: '6. กิจกรรมส่งเสริมให้ฉันใช้เทคโนโลยีในการสืบค้น รวบรวม และนำเสนอข้อมูลได้อย่างสร้างสรรค์',
+  },
+  {
+    key: 'q7DigitalResources',
+    kpiTag: 'KPI 4 · แหล่งเรียนรู้โรงเรียน',
+    label: '7. ฉันสามารถเข้าถึงและใช้ประโยชน์จากแหล่งเรียนรู้ดิจิทัลของโรงเรียนได้อย่างทั่วถึงและปลอดภัย',
+  },
+  {
+    key: 'q8SelfLearning',
+    kpiTag: 'ข้อ 7.4 · Lifelong Learning',
+    label: '8. แหล่งเรียนรู้ดิจิทัลของโรงเรียนช่วยให้ฉันฝึกฝนและต่อยอดการเรียนรู้ด้วยตนเองได้อย่างต่อเนื่อง',
   },
 ];
 
@@ -1222,6 +1299,9 @@ export interface SatisfactionSurveyRecord {
   q3SafetyAware: number; // 1..5
   q4ToolsMedia: number; // 1..5
   q5Overall: number; // 1..5
+  q6SearchPresent?: number; // 1..5 (KPI #2)
+  q7DigitalResources?: number; // 1..5 (KPI #4)
+  q8SelfLearning?: number; // 1..5 (Lifelong Learning)
   favoriteActivity: ProjectActivityNo;
   suggestion: string;
   createdAtIso: string;
@@ -1238,6 +1318,9 @@ export const INITIAL_SATISFACTION_SURVEYS_2570: SatisfactionSurveyRecord[] = [
     q3SafetyAware: 5,
     q4ToolsMedia: 4,
     q5Overall: 5,
+    q6SearchPresent: 5,
+    q7DigitalResources: 5,
+    q8SelfLearning: 5,
     favoriteActivity: 3,
     suggestion: 'ชอบเขียนเกมใน Scratch Studio และทดลอง Micro:bit มากครับ อยากให้มีเวลาฝึกเพิ่มอีก',
     createdAtIso: '2027-08-20T09:30:00.000Z',
@@ -1252,6 +1335,9 @@ export const INITIAL_SATISFACTION_SURVEYS_2570: SatisfactionSurveyRecord[] = [
     q3SafetyAware: 5,
     q4ToolsMedia: 5,
     q5Overall: 5,
+    q6SearchPresent: 5,
+    q7DigitalResources: 5,
+    q8SelfLearning: 5,
     favoriteActivity: 4,
     suggestion: 'สนุกตอนได้นำเสนอโครงงานและอ่านคำชม 2 Stars 1 Wish จากเพื่อนๆ ค่ะ',
     createdAtIso: '2027-08-20T10:15:00.000Z',
@@ -1266,8 +1352,11 @@ export const INITIAL_SATISFACTION_SURVEYS_2570: SatisfactionSurveyRecord[] = [
     q3SafetyAware: 4,
     q4ToolsMedia: 4,
     q5Overall: 4,
+    q6SearchPresent: 4,
+    q7DigitalResources: 4,
+    q8SelfLearning: 4,
     favoriteActivity: 1,
-    suggestion: 'เกมจำแนกข้อมูล PDPA และด่านพลเมืองดิจิทัลเข้าใจง่ายมากครับ',
+    suggestion: 'เกมจำแนกข้อมูล PDPA และคลัง e-Book ดิจิทัลเข้าใจง่ายมากครับ',
     createdAtIso: '2027-08-21T08:50:00.000Z',
   },
   {
@@ -1280,8 +1369,11 @@ export const INITIAL_SATISFACTION_SURVEYS_2570: SatisfactionSurveyRecord[] = [
     q3SafetyAware: 5,
     q4ToolsMedia: 5,
     q5Overall: 5,
+    q6SearchPresent: 5,
+    q7DigitalResources: 5,
+    q8SelfLearning: 5,
     favoriteActivity: 2,
-    suggestion: 'เวิร์กช็อปเขียนผังงานและทำข้อสอบ O-NET ช่วยให้เข้าใจวิทยาการคำนวณมากขึ้นค่ะ',
+    suggestion: 'เวิร์กช็อปเขียนผังงานและแหล่งเรียนรู้ดิจิทัลช่วยให้เข้าใจวิทยาการคำนวณมากขึ้นค่ะ',
     createdAtIso: '2027-08-21T11:10:00.000Z',
   },
 ];
@@ -1293,7 +1385,11 @@ export interface SatisfactionSummary {
   goodOrHigherPercent: number;
   meetsGoodTarget: boolean;
   qualityLabel: 'มากที่สุด' | 'มาก (ดีเยี่ยม)' | 'ปานกลาง (ดี)' | 'น้อย' | 'ควรปรับปรุง';
-  itemAverages: Record<'q1Content' | 'q2CodingFun' | 'q3SafetyAware' | 'q4ToolsMedia' | 'q5Overall', number>;
+  searchPresentAvg5: number;
+  searchPresentGoodPercent: number;
+  digitalResourceAvg5: number;
+  digitalResourceGoodPercent: number;
+  itemAverages: Record<SatisfactionQuestionKey, number>;
 }
 
 export function computeSatisfactionSummary(
@@ -1307,20 +1403,38 @@ export function computeSatisfactionSummary(
       goodOrHigherPercent: 0,
       meetsGoodTarget: false,
       qualityLabel: 'ควรปรับปรุง',
+      searchPresentAvg5: 0,
+      searchPresentGoodPercent: 0,
+      digitalResourceAvg5: 0,
+      digitalResourceGoodPercent: 0,
       itemAverages: {
         q1Content: 0,
         q2CodingFun: 0,
         q3SafetyAware: 0,
         q4ToolsMedia: 0,
         q5Overall: 0,
+        q6SearchPresent: 0,
+        q7DigitalResources: 0,
+        q8SelfLearning: 0,
       },
     };
   }
 
   const clamp5 = (v: number) => Math.max(1, Math.min(5, Number(v) || 1));
-  const sums = { q1Content: 0, q2CodingFun: 0, q3SafetyAware: 0, q4ToolsMedia: 0, q5Overall: 0 };
+  const sums: Record<SatisfactionQuestionKey, number> = {
+    q1Content: 0,
+    q2CodingFun: 0,
+    q3SafetyAware: 0,
+    q4ToolsMedia: 0,
+    q5Overall: 0,
+    q6SearchPresent: 0,
+    q7DigitalResources: 0,
+    q8SelfLearning: 0,
+  };
   let totalAvgSum = 0;
   let goodOrHigherCount = 0;
+  let searchGoodCount = 0;
+  let resourceGoodCount = 0;
 
   for (const s of surveys) {
     const q1 = clamp5(s.q1Content);
@@ -1328,21 +1442,34 @@ export function computeSatisfactionSummary(
     const q3 = clamp5(s.q3SafetyAware);
     const q4 = clamp5(s.q4ToolsMedia);
     const q5 = clamp5(s.q5Overall);
+    const q6 = typeof s.q6SearchPresent === 'number' ? clamp5(s.q6SearchPresent) : q4;
+    const q7 = typeof s.q7DigitalResources === 'number' ? clamp5(s.q7DigitalResources) : q4;
+    const q8 = typeof s.q8SelfLearning === 'number' ? clamp5(s.q8SelfLearning) : q5;
+
     sums.q1Content += q1;
     sums.q2CodingFun += q2;
     sums.q3SafetyAware += q3;
     sums.q4ToolsMedia += q4;
     sums.q5Overall += q5;
-    const rowAvg = (q1 + q2 + q3 + q4 + q5) / 5;
+    sums.q6SearchPresent += q6;
+    sums.q7DigitalResources += q7;
+    sums.q8SelfLearning += q8;
+
+    const rowAvg = (q1 + q2 + q3 + q4 + q5 + q6 + q7 + q8) / 8;
     totalAvgSum += rowAvg;
-    if (rowAvg >= 3.5) {
-      goodOrHigherCount += 1;
-    }
+    if (rowAvg >= 3.5) goodOrHigherCount += 1;
+    if (q6 >= 4) searchGoodCount += 1;
+    if ((q7 + q8) / 2 >= 3.5) resourceGoodCount += 1;
   }
 
   const n = surveys.length;
   const overallAvg5 = Number((totalAvgSum / n).toFixed(2));
   const goodOrHigherPercent = Math.round((goodOrHigherCount / n) * 100);
+  const searchPresentAvg5 = Number((sums.q6SearchPresent / n).toFixed(2));
+  const searchPresentGoodPercent = Math.round((searchGoodCount / n) * 100);
+  const digitalResourceAvg5 = Number((((sums.q7DigitalResources + sums.q8SelfLearning) / 2) / n).toFixed(2));
+  const digitalResourceGoodPercent = Math.round((resourceGoodCount / n) * 100);
+
   const qualityLabel: SatisfactionSummary['qualityLabel'] =
     overallAvg5 >= 4.5
       ? 'มากที่สุด'
@@ -1361,13 +1488,280 @@ export function computeSatisfactionSummary(
     goodOrHigherPercent,
     meetsGoodTarget: overallAvg5 >= 3.5 && goodOrHigherPercent >= 85,
     qualityLabel,
+    searchPresentAvg5,
+    searchPresentGoodPercent,
+    digitalResourceAvg5,
+    digitalResourceGoodPercent,
     itemAverages: {
       q1Content: Number((sums.q1Content / n).toFixed(2)),
       q2CodingFun: Number((sums.q2CodingFun / n).toFixed(2)),
       q3SafetyAware: Number((sums.q3SafetyAware / n).toFixed(2)),
       q4ToolsMedia: Number((sums.q4ToolsMedia / n).toFixed(2)),
       q5Overall: Number((sums.q5Overall / n).toFixed(2)),
+      q6SearchPresent: Number((sums.q6SearchPresent / n).toFixed(2)),
+      q7DigitalResources: Number((sums.q7DigitalResources / n).toFixed(2)),
+      q8SelfLearning: Number((sums.q8SelfLearning / n).toFixed(2)),
     },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 3B. Activity 3 Basic Coding Artifact Evaluation (Deliverable #10 & KPI #1)
+// ---------------------------------------------------------------------------
+export interface CodingArtifactEvalRecord {
+  id: string;
+  studentName: string;
+  gradeRoom: string;
+  tool: 'Scratch' | 'Micro:bit' | 'Flowchart / Unplugged' | 'Python / Block Coding';
+  artifactTitle: string;
+  dateText: string;
+  evaluatorName: string;
+  problemSolving: number; // 1..4 การออกแบบขั้นตอนแก้ปัญหาอย่างเป็นระบบ
+  blockLogic: number; // 1..4 ความถูกต้องของบล็อกคำสั่ง ลูป เงื่อนไข
+  debugging: number; // 1..4 การตรวจสอบและแก้ไขข้อผิดพลาด
+  realLifeUse: number; // 1..4 การประยุกต์ใช้แก้ปัญหาในชีวิตประจำวัน/การเรียน
+  notes: string;
+}
+
+export interface CodingArtifactScoreComputed {
+  total16: number;
+  percent: number;
+  qualityLevel: 'ดีเยี่ยม' | 'ดี' | 'พอใช้' | 'ควรปรับปรุง';
+  passed: boolean;
+}
+
+export function evaluateCodingArtifact(rec: CodingArtifactEvalRecord): CodingArtifactScoreComputed {
+  const clamp = (v: number) => Math.max(1, Math.min(4, Math.round(Number(v) || 1)));
+  const total16 =
+    clamp(rec.problemSolving) +
+    clamp(rec.blockLogic) +
+    clamp(rec.debugging) +
+    clamp(rec.realLifeUse);
+  const percent = Math.round((total16 / 16) * 100);
+  const qualityLevel: CodingArtifactScoreComputed['qualityLevel'] =
+    percent >= 85 ? 'ดีเยี่ยม' : percent >= 70 ? 'ดี' : percent >= 55 ? 'พอใช้' : 'ควรปรับปรุง';
+  return {
+    total16,
+    percent,
+    qualityLevel,
+    passed: percent >= 70,
+  };
+}
+
+export interface CodingArtifactSummary {
+  count: number;
+  passedCount: number;
+  passedPercent: number;
+  avgPercent: number;
+  avgScore16: number;
+}
+
+export function computeCodingArtifactSummary(
+  records: CodingArtifactEvalRecord[]
+): CodingArtifactSummary {
+  if (records.length === 0) {
+    return { count: 0, passedCount: 0, passedPercent: 0, avgPercent: 0, avgScore16: 0 };
+  }
+  let sum16 = 0;
+  let passedCount = 0;
+  for (const rec of records) {
+    const c = evaluateCodingArtifact(rec);
+    sum16 += c.total16;
+    if (c.passed) passedCount += 1;
+  }
+  const n = records.length;
+  return {
+    count: n,
+    passedCount,
+    passedPercent: Math.round((passedCount / n) * 100),
+    avgPercent: Math.round(((sum16 / n) / 16) * 100),
+    avgScore16: Number((sum16 / n).toFixed(2)),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 3C. Digital Learning Resource Access Registry & Skill Assessment (Deliverable #9 & KPI #4)
+// ---------------------------------------------------------------------------
+export interface ResourceSkillEvalRecord {
+  id: string;
+  studentName: string;
+  gradeRoom: string;
+  evaluatorRole: 'teacher' | 'student';
+  evaluatorName?: string;
+  ownerId?: string;
+  dateText: string;
+  accessSafe: number; // 1..4 เข้าถึงและล็อกอินใช้งานแหล่งเรียนรู้ดิจิทัลอย่างปลอดภัย
+  searchInfo: number; // 1..4 สืบค้นและเลือกใช้สื่อดิจิทัลได้ตรงตามหัวข้อเรียนรู้
+  applyLearning: number; // 1..4 นำความรู้จากแหล่งเรียนรู้ดิจิทัลไปแก้ปัญหา/สร้างผลงาน
+  selfDirected: number; // 1..4 ใช้งานแหล่งเรียนรู้ดิจิทัลเพื่อพัฒนาตนเองอย่างต่อเนื่อง (Lifelong Learning)
+  notes: string;
+}
+
+export const RESOURCE_SKILL_CRITERIA = [
+  {
+    key: 'accessSafe' as const,
+    teacherLabel: '1. เข้าถึงและใช้งานแหล่งเรียนรู้ดิจิทัลของโรงเรียนได้อย่างถูกต้องและปลอดภัย',
+    studentLabel: '1. ฉันเข้าใช้งานคลังสื่อและแหล่งเรียนรู้ดิจิทัลของโรงเรียนได้ด้วยตนเองอย่างปลอดภัย',
+  },
+  {
+    key: 'searchInfo' as const,
+    teacherLabel: '2. สืบค้น คัดกรอง และเลือกใช้สื่อดิจิทัลตรงตามเรื่องที่เรียนรู้',
+    studentLabel: '2. ฉันค้นหาและเลือกใช้หนังสือดิจิทัล ใบงาน หรือห้องแล็บได้ตรงเรื่องที่ต้องการเรียน',
+  },
+  {
+    key: 'applyLearning' as const,
+    teacherLabel: '3. นำความรู้จากแหล่งเรียนรู้ดิจิทัลไปประยุกต์แก้ปัญหาและสร้างชิ้นงานได้จริง',
+    studentLabel: '3. ฉันนำความรู้จากแหล่งเรียนรู้ดิจิทัลมาช่วยแก้โจทย์และสร้างชิ้นงานได้จริง',
+  },
+  {
+    key: 'selfDirected' as const,
+    teacherLabel: '4. ใช้แหล่งเรียนรู้ดิจิทัลต่อยอดการเรียนรู้ด้วยตนเองอย่างต่อเนื่อง (Lifelong Learning)',
+    studentLabel: '4. ฉันกลับมาทบทวนและฝึกฝนเพิ่มเติมจากแหล่งเรียนรู้ดิจิทัลด้วยตนเองอย่างต่อเนื่อง',
+  },
+];
+
+export function evaluateResourceSkillRecord(rec: ResourceSkillEvalRecord): CodingArtifactScoreComputed {
+  const clamp = (v: number) => Math.max(1, Math.min(4, Math.round(Number(v) || 1)));
+  const total16 =
+    clamp(rec.accessSafe) +
+    clamp(rec.searchInfo) +
+    clamp(rec.applyLearning) +
+    clamp(rec.selfDirected);
+  const percent = Math.round((total16 / 16) * 100);
+  const qualityLevel: CodingArtifactScoreComputed['qualityLevel'] =
+    percent >= 85 ? 'ดีเยี่ยม' : percent >= 70 ? 'ดี' : percent >= 55 ? 'พอใช้' : 'ควรปรับปรุง';
+  return {
+    total16,
+    percent,
+    qualityLevel,
+    passed: percent >= 70,
+  };
+}
+
+export interface DigitalResourceRegistrySummary {
+  totalLogsStudents: number;
+  targetStudents: number;
+  accessedStudentsCount: number;
+  accessPercent: number;
+  totalVisits: number;
+  avgUniqueResources: number;
+  skillEvalCount: number;
+  skillPassedCount: number;
+  skillPassedPercent: number;
+  avgSkillPercent: number;
+  meetsAccess85: boolean;
+  topResources: Array<{ resourceId: string; count: number }>;
+}
+
+export function computeDigitalResourceRegistrySummary(params: {
+  logs: CloudProject2570ResourceLog[];
+  skillEvals: ResourceSkillEvalRecord[];
+  roster: PorPor5StudentRecord[];
+}): DigitalResourceRegistrySummary {
+  const { logs, skillEvals, roster } = params;
+  const accessedKeys = new Set<string>();
+  const resourceFreq = new Map<string, number>();
+  let totalVisits = 0;
+  let uniqueSum = 0;
+
+  for (const log of logs) {
+    const key = normalizeStudentNameForMatch(log.studentName) || (log.ownerId || '').trim().toLowerCase();
+    if (key) accessedKeys.add(key);
+    totalVisits += Math.max(1, Number(log.totalVisits) || 1);
+    const uniq = Array.from(new Set(log.visitedResources || []));
+    uniqueSum += Math.max(1, uniq.length);
+    for (const rid of uniq) {
+      resourceFreq.set(rid, (resourceFreq.get(rid) || 0) + 1);
+    }
+  }
+
+  // Also count real PorPor5 roster students who have active digital module progress in the platform
+  for (const r of roster) {
+    const hasPlatformActivity =
+      (Number(r.totalScore) || 0) > 0 ||
+      (Number(r.points) || 0) > 0 ||
+      Boolean(
+        r.completedModules &&
+          (r.completedModules.safety ||
+            r.completedModules.thinking ||
+            r.completedModules.codingLab ||
+            r.completedModules.showcase)
+      );
+    if (hasPlatformActivity) {
+      const key = normalizeStudentNameForMatch(r.name);
+      if (key) accessedKeys.add(key);
+    }
+  }
+
+  const targetStudents = Math.max(roster.length, accessedKeys.size);
+  const accessedStudentsCount = accessedKeys.size;
+  const accessPercent =
+    targetStudents > 0 ? Math.min(100, Math.round((accessedStudentsCount / targetStudents) * 100)) : 0;
+
+  // Combine standalone skillEvals + inline self-assessments embedded on logs
+  const combinedEvals: ResourceSkillEvalRecord[] = [...skillEvals];
+  for (const log of logs) {
+    if (
+      typeof log.selfSkillAccess === 'number' &&
+      typeof log.selfSkillSearch === 'number' &&
+      typeof log.selfSkillApply === 'number' &&
+      typeof log.selfSkillSelfLearn === 'number'
+    ) {
+      const alreadyExists = combinedEvals.some(
+        (e) =>
+          e.evaluatorRole === 'student' &&
+          matchesStudentIdentity(e, { uid: log.ownerId, name: log.studentName })
+      );
+      if (!alreadyExists) {
+        combinedEvals.push({
+          id: `log_self_${log.ownerId}`,
+          ownerId: log.ownerId,
+          studentName: log.studentName,
+          gradeRoom: log.gradeRoom,
+          evaluatorRole: 'student',
+          dateText: log.lastAccessDateText || '',
+          accessSafe: log.selfSkillAccess,
+          searchInfo: log.selfSkillSearch,
+          applyLearning: log.selfSkillApply,
+          selfDirected: log.selfSkillSelfLearn,
+          notes: '',
+        });
+      }
+    }
+  }
+
+  let skillPctSum = 0;
+  let skillPassedCount = 0;
+  for (const ev of combinedEvals) {
+    const c = evaluateResourceSkillRecord(ev);
+    skillPctSum += c.percent;
+    if (c.passed) skillPassedCount += 1;
+  }
+
+  const skillEvalCount = combinedEvals.length;
+  const skillPassedPercent =
+    skillEvalCount > 0 ? Math.round((skillPassedCount / skillEvalCount) * 100) : 0;
+  const avgSkillPercent =
+    skillEvalCount > 0 ? Math.round(skillPctSum / skillEvalCount) : 0;
+
+  const topResources = Array.from(resourceFreq.entries())
+    .map(([resourceId, count]) => ({ resourceId, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 6);
+
+  return {
+    totalLogsStudents: logs.length,
+    targetStudents,
+    accessedStudentsCount,
+    accessPercent,
+    totalVisits,
+    avgUniqueResources: logs.length > 0 ? Number((uniqueSum / logs.length).toFixed(1)) : 0,
+    skillEvalCount,
+    skillPassedCount,
+    skillPassedPercent,
+    avgSkillPercent,
+    meetsAccess85: targetStudents > 0 && accessPercent >= CODER_KIDS_PROJECT_2570_META.targetPassPercent,
+    topResources,
   };
 }
 
@@ -1513,8 +1907,19 @@ export function rankContestProjects(
 }
 
 // ---------------------------------------------------------------------------
-// 5. Overall Project 2570 Report Synthesizer (Activities 1–4 + Final Report)
+// 5. Overall Project 2570 Report Synthesizer (Revised 4 Official KPIs >= 85%)
 // ---------------------------------------------------------------------------
+export interface OfficialProjectKpiItem {
+  kpiNo: 1 | 2 | 3 | 4;
+  title: string;
+  targetText: string;
+  methods: string;
+  tools: string;
+  achievedPercent: number;
+  detailText: string;
+  passed: boolean;
+}
+
 export interface Project2570KpiSummary {
   totalStudentsAssessed: number;
   passedStudentsCount: number;
@@ -1526,9 +1931,12 @@ export interface Project2570KpiSummary {
   hoursSummary: PracticeHoursSummary;
   behaviorSummary: BehaviorSummary;
   satisfactionSummary: SatisfactionSummary;
+  codingArtifactSummary: CodingArtifactSummary;
+  digitalResourceSummary: DigitalResourceRegistrySummary;
   contestEntriesCount: number;
   examAttemptsCount: number;
   avgExamPercent: number;
+  officialKpis: OfficialProjectKpiItem[];
   overallPassedKpiCount: number;
   totalKpiCount: number;
 }
@@ -1540,8 +1948,21 @@ export function computeProject2570Summary(params: {
   behaviorRecords: BehaviorDiscussionRecord[];
   surveys: SatisfactionSurveyRecord[];
   contestEntries: RankedContestEntry[];
+  codingArtifactEvals?: CodingArtifactEvalRecord[];
+  digitalResourceLogs?: CloudProject2570ResourceLog[];
+  resourceSkillEvals?: ResourceSkillEvalRecord[];
 }): Project2570KpiSummary {
-  const { roster, examHistory, sessions, behaviorRecords, surveys, contestEntries } = params;
+  const {
+    roster,
+    examHistory,
+    sessions,
+    behaviorRecords,
+    surveys,
+    contestEntries,
+    codingArtifactEvals = [],
+    digitalResourceLogs = [],
+    resourceSkillEvals = [],
+  } = params;
 
   const totalStudentsAssessed = roster.length;
   const passedStudentsCount = roster.filter((r) =>
@@ -1566,6 +1987,12 @@ export function computeProject2570Summary(params: {
   const hoursSummary = computePracticeHoursSummary(sessions);
   const behaviorSummary = computeBehaviorSummary(behaviorRecords);
   const satisfactionSummary = computeSatisfactionSummary(surveys);
+  const codingArtifactSummary = computeCodingArtifactSummary(codingArtifactEvals);
+  const digitalResourceSummary = computeDigitalResourceRegistrySummary({
+    logs: digitalResourceLogs,
+    skillEvals: resourceSkillEvals,
+    roster,
+  });
 
   const avgExamPercent =
     examHistory.length > 0
@@ -1578,12 +2005,122 @@ export function computeProject2570Summary(params: {
       : false;
   const meetsCtGoodTarget = totalStudentsAssessed > 0 && ctAvg4 >= 3.0;
 
-  const kpiChecks = [
-    meets85PassTarget,
-    hoursSummary.meets40HourCompleted,
-    meetsCtGoodTarget,
-    behaviorSummary.count > 0 && behaviorSummary.passGoodPercent >= 85,
-    satisfactionSummary.meetsGoodTarget,
+  // --- Official KPI #1 (Page 5): ผู้เรียนร้อยละ 85 ได้รับการพัฒนาทักษะการเขียนโปรแกรมอย่างง่ายเพื่อแก้ปัญหาฯ ---
+  const rosterCodingPassedCount = roster.filter(
+    (r) =>
+      (Number(r.codingScore) || 0) >= 15 ||
+      (Number(r.indicator2) || 0) >= 3 ||
+      (r.status === 'ผ่านเกณฑ์' && (Number(r.logicScore) || 0) >= 12)
+  ).length;
+  const rosterCodingPercent =
+    totalStudentsAssessed > 0
+      ? Math.round((rosterCodingPassedCount / totalStudentsAssessed) * 100)
+      : 0;
+  const kpi1Percent =
+    codingArtifactSummary.count > 0 && totalStudentsAssessed > 0
+      ? Math.round((codingArtifactSummary.passedPercent + rosterCodingPercent) / 2)
+      : codingArtifactSummary.count > 0
+      ? codingArtifactSummary.passedPercent
+      : rosterCodingPercent;
+  const kpi1Detail =
+    codingArtifactSummary.count > 0
+      ? `ผ่านเกณฑ์ชิ้นงาน ${codingArtifactSummary.passedCount}/${codingArtifactSummary.count} ชิ้น (${codingArtifactSummary.passedPercent}%) · พัฒนาโค้ดดิ้ง ${rosterCodingPassedCount}/${totalStudentsAssessed} คน`
+      : `ผู้เรียนพัฒนาทักษะโค้ดดิ้ง ${rosterCodingPassedCount}/${totalStudentsAssessed} คน · เข้าร่วมปฏิบัติเฉลี่ย ${hoursSummary.avgAttendancePercent}%`;
+
+  // --- Official KPI #2 (Page 5): ผู้เรียนร้อยละ 85 ได้รับส่งเสริมการใช้เทคโนโลยีเพื่อการสืบค้นและนำเสนอข้อมูล ---
+  const rosterSearchPresentCount = roster.filter(
+    (r) => (Number(r.showcaseScore) || 0) >= 10 || (Number(r.indicator3) || 0) >= 3
+  ).length;
+  const rosterSearchPresentPercent =
+    totalStudentsAssessed > 0
+      ? Math.round((rosterSearchPresentCount / totalStudentsAssessed) * 100)
+      : 0;
+  const contestPassedCount = contestEntries.filter((c) => c.rubricTotal16 >= 12).length;
+  const contestPassedPercent =
+    contestEntries.length > 0 ? Math.round((contestPassedCount / contestEntries.length) * 100) : 0;
+
+  const kpi2Signals: number[] = [];
+  if (contestEntries.length > 0) kpi2Signals.push(contestPassedPercent);
+  if (surveys.length > 0) kpi2Signals.push(satisfactionSummary.searchPresentGoodPercent);
+  if (totalStudentsAssessed > 0 && rosterSearchPresentCount > 0) kpi2Signals.push(rosterSearchPresentPercent);
+  const kpi2Percent =
+    kpi2Signals.length > 0
+      ? Math.round(kpi2Signals.reduce((a, b) => a + b, 0) / kpi2Signals.length)
+      : rosterSearchPresentPercent;
+  const kpi2Detail =
+    `Rubric ผลงาน ${contestPassedCount}/${contestEntries.length} ชิ้น · แบบสอบถามสืบค้น/นำเสนอ ${satisfactionSummary.searchPresentGoodPercent}% (${satisfactionSummary.searchPresentAvg5.toFixed(2)}/5)`;
+
+  // --- Official KPI #3 (Page 5): ผู้เรียนร้อยละ 85 ได้รับการปลูกฝังการใช้งานเทคโนโลยีอย่างมีจริยธรรมและปลอดภัย ---
+  const rosterSafetyCount = roster.filter(
+    (r) => (Number(r.pdpaScore) || 0) >= 12 || (Number(r.indicator4) || 0) >= 3
+  ).length;
+  const rosterSafetyPercent =
+    totalStudentsAssessed > 0 ? Math.round((rosterSafetyCount / totalStudentsAssessed) * 100) : 0;
+  const kpi3Percent =
+    behaviorSummary.count > 0
+      ? behaviorSummary.passGoodPercent
+      : rosterSafetyPercent;
+  const kpi3Detail =
+    behaviorSummary.count > 0
+      ? `ผ่านระดับดีขึ้นไป ${behaviorSummary.passGoodCount}/${behaviorSummary.count} รายการ (เฉลี่ย ${behaviorSummary.avgPercent}%)`
+      : `ผ่านเกณฑ์ PDPA & ICT ปลอดภัย ${rosterSafetyCount}/${totalStudentsAssessed} คน`;
+
+  // --- Official KPI #4 (Page 5): ผู้เรียนร้อยละ 85 สามารถเข้าถึงและใช้แหล่งเรียนรู้ดิจิทัลของโรงเรียน ---
+  const kpi4Percent =
+    digitalResourceSummary.skillEvalCount > 0 && digitalResourceSummary.targetStudents > 0
+      ? Math.round((digitalResourceSummary.accessPercent + digitalResourceSummary.skillPassedPercent) / 2)
+      : digitalResourceSummary.targetStudents > 0
+      ? digitalResourceSummary.accessPercent
+      : satisfactionSummary.count > 0
+      ? satisfactionSummary.digitalResourceGoodPercent
+      : 0;
+  const kpi4Detail =
+    `เข้าถึง ${digitalResourceSummary.accessedStudentsCount}/${digitalResourceSummary.targetStudents} คน (${digitalResourceSummary.accessPercent}% · ${digitalResourceSummary.totalVisits} ครั้ง)` +
+    (digitalResourceSummary.skillEvalCount > 0
+      ? ` · ประเมินทักษะผ่าน ${digitalResourceSummary.skillPassedPercent}%`
+      : '');
+
+  const officialKpis: OfficialProjectKpiItem[] = [
+    {
+      kpiNo: 1,
+      title: '1. ผู้เรียนร้อยละ 85 ได้รับการพัฒนาทักษะการเขียนโปรแกรมอย่างง่ายเพื่อแก้ปัญหาในชีวิตประจำวันและในการเรียนรู้ได้อย่างเป็นระบบ',
+      targetText: '≥ ร้อยละ 85',
+      methods: 'สังเกตการเข้าร่วมกิจกรรม / ประเมินผลงานที่ผู้เรียนสร้างขึ้น',
+      tools: 'แบบบันทึกการเข้าร่วมกิจกรรม · แบบประเมินชิ้นงาน',
+      achievedPercent: kpi1Percent,
+      detailText: kpi1Detail,
+      passed: kpi1Percent >= CODER_KIDS_PROJECT_2570_META.targetPassPercent,
+    },
+    {
+      kpiNo: 2,
+      title: '2. ผู้เรียนร้อยละ 85 ได้รับส่งเสริมการใช้เทคโนโลยีเพื่อการสืบค้นและนำเสนอข้อมูล',
+      targetText: '≥ ร้อยละ 85',
+      methods: 'ตรวจสอบความสมบูรณ์และคุณภาพของผลงาน / สอบถามและสังเกตการนำเสนอของผู้เรียน',
+      tools: 'แบบประเมินผลงาน (Rubric) · แบบสอบถาม',
+      achievedPercent: kpi2Percent,
+      detailText: kpi2Detail,
+      passed: kpi2Percent >= CODER_KIDS_PROJECT_2570_META.targetPassPercent,
+    },
+    {
+      kpiNo: 3,
+      title: '3. ผู้เรียนร้อยละ 85 ได้รับการปลูกฝังการใช้งานเทคโนโลยีอย่างมีจริยธรรมและปลอดภัย',
+      targetText: '≥ ร้อยละ 85',
+      methods: 'สังเกตพฤติกรรมการใช้งานเทคโนโลยี / การอภิปรายแลกเปลี่ยนเรียนรู้',
+      tools: 'แบบบันทึกพฤติกรรม · แบบประเมินการอภิปราย',
+      achievedPercent: kpi3Percent,
+      detailText: kpi3Detail,
+      passed: kpi3Percent >= CODER_KIDS_PROJECT_2570_META.targetPassPercent,
+    },
+    {
+      kpiNo: 4,
+      title: '4. ผู้เรียนร้อยละ 85 สามารถเข้าถึงและใช้แหล่งเรียนรู้ดิจิทัลของโรงเรียน',
+      targetText: '≥ ร้อยละ 85',
+      methods: 'ตรวจสอบสถิติ/บันทึกการเข้าใช้งานแหล่งเรียนรู้ดิจิทัลของโรงเรียน / ประเมินทักษะการใช้งานแหล่งเรียนรู้ดิจิทัล',
+      tools: 'ทะเบียนบันทึกการเข้าใช้แหล่งเรียนรู้ดิจิทัล · แบบประเมินการใช้แหล่งเรียนรู้ดิจิทัล',
+      achievedPercent: kpi4Percent,
+      detailText: kpi4Detail,
+      passed: kpi4Percent >= CODER_KIDS_PROJECT_2570_META.targetPassPercent,
+    },
   ];
 
   return {
@@ -1597,11 +2134,14 @@ export function computeProject2570Summary(params: {
     hoursSummary,
     behaviorSummary,
     satisfactionSummary,
+    codingArtifactSummary,
+    digitalResourceSummary,
     contestEntriesCount: contestEntries.length,
     examAttemptsCount: examHistory.length,
     avgExamPercent,
-    overallPassedKpiCount: kpiChecks.filter(Boolean).length,
-    totalKpiCount: kpiChecks.length,
+    officialKpis,
+    overallPassedKpiCount: officialKpis.filter((k) => k.passed).length,
+    totalKpiCount: officialKpis.length,
   };
 }
 
@@ -1612,6 +2152,8 @@ export interface Project2570LocalState {
   sessions: PracticeSessionRecord[];
   behaviorRecords: BehaviorDiscussionRecord[];
   surveys: SatisfactionSurveyRecord[];
+  codingArtifactEvals: CodingArtifactEvalRecord[];
+  resourceSkillEvals: ResourceSkillEvalRecord[];
   contestRubrics: Record<string, ContestJudgeRubric>;
   contestExtraVotes: Record<string, number>;
   votedProjectIds: string[];
@@ -1631,6 +2173,8 @@ export function getDefaultProject2570State(): Project2570LocalState {
     })),
     behaviorRecords: [],
     surveys: [],
+    codingArtifactEvals: [],
+    resourceSkillEvals: [],
     contestRubrics: {},
     contestExtraVotes: {},
     votedProjectIds: [],
@@ -1656,6 +2200,8 @@ export function loadProject2570LocalState(): Project2570LocalState {
       sessions: loadedSessions,
       behaviorRecords: Array.isArray(parsed.behaviorRecords) ? parsed.behaviorRecords : fallback.behaviorRecords,
       surveys: Array.isArray(parsed.surveys) ? parsed.surveys : fallback.surveys,
+      codingArtifactEvals: Array.isArray(parsed.codingArtifactEvals) ? parsed.codingArtifactEvals : [],
+      resourceSkillEvals: Array.isArray(parsed.resourceSkillEvals) ? parsed.resourceSkillEvals : [],
       contestRubrics:
         parsed.contestRubrics && typeof parsed.contestRubrics === 'object'
           ? parsed.contestRubrics
@@ -1690,3 +2236,4 @@ export function saveProject2570LocalState(state: Project2570LocalState): void {
     // Ignore storage quota errors
   }
 }
+

@@ -1263,7 +1263,13 @@ service cloud.firestore {
           'createdAt',
           'updatedAt'
         ]) &&
-        data.recordType is string && data.recordType in ['practice_session', 'behavior_eval', 'contest_rubric'] &&
+        data.recordType is string && data.recordType in [
+          'practice_session',
+          'behavior_eval',
+          'contest_rubric',
+          'coding_artifact_eval',
+          'resource_skill_eval'
+        ] &&
         data.activityNo is int && data.activityNo >= 1 && data.activityNo <= 4 &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
         data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 8000 &&
@@ -1296,6 +1302,9 @@ service cloud.firestore {
           'q3SafetyAware',
           'q4ToolsMedia',
           'q5Overall',
+          'q6SearchPresent',
+          'q7DigitalResources',
+          'q8SelfLearning',
           'favoriteActivity',
           'suggestion',
           'createdAt',
@@ -1309,6 +1318,9 @@ service cloud.firestore {
         data.q3SafetyAware is int && data.q3SafetyAware >= 1 && data.q3SafetyAware <= 5 &&
         data.q4ToolsMedia is int && data.q4ToolsMedia >= 1 && data.q4ToolsMedia <= 5 &&
         data.q5Overall is int && data.q5Overall >= 1 && data.q5Overall <= 5 &&
+        (!('q6SearchPresent' in data) || (data.q6SearchPresent is int && data.q6SearchPresent >= 1 && data.q6SearchPresent <= 5)) &&
+        (!('q7DigitalResources' in data) || (data.q7DigitalResources is int && data.q7DigitalResources >= 1 && data.q7DigitalResources <= 5)) &&
+        (!('q8SelfLearning' in data) || (data.q8SelfLearning is int && data.q8SelfLearning >= 1 && data.q8SelfLearning <= 5)) &&
         data.favoriteActivity is int && data.favoriteActivity >= 1 && data.favoriteActivity <= 4 &&
         (!('suggestion' in data) || (data.suggestion is string && data.suggestion.size() <= 400)) &&
         data.createdAt is timestamp &&
@@ -1362,6 +1374,55 @@ service cloud.firestore {
         data.discussionParticipation is int && data.discussionParticipation >= 1 && data.discussionParticipation <= 4 &&
         data.discussionReasoning is int && data.discussionReasoning >= 1 && data.discussionReasoning <= 4 &&
         (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProject2570ResourceLog(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'studentName',
+          'gradeRoom',
+          'totalVisits',
+          'uniqueResourcesCount',
+          'visitedResources',
+          'lastResourceTitle',
+          'lastAccessDateText',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'studentName',
+          'gradeRoom',
+          'totalVisits',
+          'uniqueResourcesCount',
+          'visitedResources',
+          'lastResourceTitle',
+          'lastAccessDateText',
+          'selfSkillAccess',
+          'selfSkillSearch',
+          'selfSkillApply',
+          'selfSkillSelfLearn',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.gradeRoom is string && data.gradeRoom.size() >= 1 && data.gradeRoom.size() <= 40 &&
+        data.totalVisits is int && data.totalVisits >= 1 && data.totalVisits <= 100000 &&
+        data.uniqueResourcesCount is int && data.uniqueResourcesCount >= 1 && data.uniqueResourcesCount <= 50 &&
+        data.visitedResources is list &&
+        data.visitedResources.size() >= 1 &&
+        data.visitedResources.size() <= 20 &&
+        data.visitedResources[0] is string &&
+        data.visitedResources[0].size() <= 60 &&
+        data.lastResourceTitle is string && data.lastResourceTitle.size() >= 1 && data.lastResourceTitle.size() <= 140 &&
+        data.lastAccessDateText is string && data.lastAccessDateText.size() >= 1 && data.lastAccessDateText.size() <= 40 &&
+        (!('selfSkillAccess' in data) || (data.selfSkillAccess is int && data.selfSkillAccess >= 1 && data.selfSkillAccess <= 4)) &&
+        (!('selfSkillSearch' in data) || (data.selfSkillSearch is int && data.selfSkillSearch >= 1 && data.selfSkillSearch <= 4)) &&
+        (!('selfSkillApply' in data) || (data.selfSkillApply is int && data.selfSkillApply >= 1 && data.selfSkillApply <= 4)) &&
+        (!('selfSkillSelfLearn' in data) || (data.selfSkillSelfLearn is int && data.selfSkillSelfLearn >= 1 && data.selfSkillSelfLearn <= 4)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -2525,6 +2586,9 @@ service cloud.firestore {
           'q3SafetyAware',
           'q4ToolsMedia',
           'q5Overall',
+          'q6SearchPresent',
+          'q7DigitalResources',
+          'q8SelfLearning',
           'favoriteActivity',
           'suggestion',
           'updatedAt'
@@ -2578,6 +2642,52 @@ service cloud.firestore {
         ]);
       allow delete: if isValidId(evalId) && (
         (isEmailVerified() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Coder Kids 2570 Digital Learning Resource Access Registry (Deliverable #9 & KPI #4)
+    // -------------------------------------------------------------------------
+    match /project2570ResourceLogs/{userId} {
+      allow get: if isValidId(userId) && isEmailVerified() && (
+        isOwner(userId) ||
+        isAdmin()
+      );
+      allow list: if isEmailVerified() && (
+        resource.data.ownerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidId(userId) &&
+        isEmailVerified() &&
+        isOwner(userId) &&
+        isValidProject2570ResourceLog(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isEmailVerified() &&
+        isValidProject2570ResourceLog(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isOwner(userId) || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'studentName',
+          'gradeRoom',
+          'totalVisits',
+          'uniqueResourcesCount',
+          'visitedResources',
+          'lastResourceTitle',
+          'lastAccessDateText',
+          'selfSkillAccess',
+          'selfSkillSearch',
+          'selfSkillApply',
+          'selfSkillSelfLearn',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && (
+        (isEmailVerified() && isOwner(userId)) ||
         isAdmin()
       );
     }

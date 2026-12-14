@@ -46,6 +46,10 @@ import {
 } from './utils/battlePointsStore.ts';
 import { hydrateExamHistoryFromCloud, loadExamHistory } from './utils/examHistoryStore.ts';
 import { computeAuthenticCompetenciesFromTelemetry } from './utils/competencyAssessment.ts';
+import {
+  mapAppTabToDigitalResourceId,
+  recordDigitalResourceAccess,
+} from './utils/digitalResourceTracker.ts';
 
 function lazyNamed<
   TModule extends Record<string, any>,
@@ -569,6 +573,7 @@ export default function App() {
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [isFullMockOnetOpen, setIsFullMockOnetOpen] = useState(false);
   const [isParentSummaryOpen, setIsParentSummaryOpen] = useState(false);
+  const [digitalLibraryInitialMode, setDigitalLibraryInitialMode] = useState<'books' | '3d'>('books');
   const [project2570Hub, setProject2570Hub] = useState<{
     open: boolean;
     tab: Project2570TabId;
@@ -1101,10 +1106,26 @@ export default function App() {
       return;
     }
     if (moduleKey === 'examArena') {
+      if (isLoggedIn && profile?.name && profile.id !== 'guest_learner') {
+        recordDigitalResourceAccess({
+          resourceId: 'exam_arena',
+          studentName: profile.name,
+          gradeRoom: profile.grade,
+          ownerId: auth.currentUser?.uid || profile.id,
+        });
+      }
       setIsExamArenaOpen(true);
       return;
     }
     if (moduleKey === 'worksheets') {
+      if (isLoggedIn && profile?.name && profile.id !== 'guest_learner') {
+        recordDigitalResourceAccess({
+          resourceId: 'unplugged_worksheets',
+          studentName: profile.name,
+          gradeRoom: profile.grade,
+          ownerId: auth.currentUser?.uid || profile.id,
+        });
+      }
       setIsUnpluggedWorksheetsOpen(true);
       return;
     }
@@ -1176,11 +1197,26 @@ export default function App() {
     if (moduleKey === 'showcase' && subSection) {
       setShowcaseSubTab(subSection as any);
     }
+    if (moduleKey === 'digitalLibrary') {
+      setDigitalLibraryInitialMode(subSection === '3d' ? '3d' : 'books');
+    }
     setActiveTab(moduleKey);
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
-    // บันทึกประวัติการเข้าเรียนรู้ลงในชีตแท็บ Logs อัตโนมัติ (เฉพาะเมื่อผู้ใช้ไม่ได้เลือก nosync)
+    // บันทึกสถิติ/ทะเบียนการเข้าใช้งานแหล่งเรียนรู้ดิจิทัลของโรงเรียนอัตโนมัติ (ผลผลิตข้อ 9 / ตัวชี้วัดที่ 4)
     if (isLoggedIn && profile && profile.id !== 'guest_learner') {
+      const mappedResource = mapAppTabToDigitalResourceId(moduleKey, subSection);
+      if (mappedResource) {
+        recordDigitalResourceAccess({
+          resourceId: mappedResource.resourceId,
+          resourceTitle: mappedResource.resourceTitle,
+          studentName: profile.name,
+          gradeRoom: profile.grade,
+          ownerId: auth.currentUser?.uid || profile.id,
+        });
+      }
+
+      // บันทึกประวัติการเข้าเรียนรู้ลงในชีตแท็บ Logs อัตโนมัติ (เฉพาะเมื่อผู้ใช้ไม่ได้เลือก nosync)
       const syncPref = localStorage.getItem('coderkids_sync_to_sheets');
       if (syncPref !== 'nosync') {
         recordStudentLoginToGoogleSheet(
@@ -3327,6 +3363,7 @@ export default function App() {
             profile={profile}
             addPoints={addPoints}
             onNavigateModule={handleNavigate}
+            initialMode={digitalLibraryInitialMode}
           />
         )}
 
@@ -3903,6 +3940,10 @@ export default function App() {
               setIsCertificateModalOpen(true);
             }}
             onRewardPoints={(pts, reason, opts) => addPoints(pts, reason, 'showcase', opts)}
+            onNavigateModule={(tab, subSection) => {
+              setProject2570Hub((prev) => ({ ...prev, open: false }));
+              handleNavigate(tab, subSection);
+            }}
           />
         )}
       </Suspense>

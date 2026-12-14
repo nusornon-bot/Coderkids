@@ -5,34 +5,53 @@ import {
   INITIAL_CONTEST_RUBRICS_2570,
   INITIAL_PRACTICE_SESSIONS_2570,
   INITIAL_SATISFACTION_SURVEYS_2570,
+  RESOURCE_SKILL_CRITERIA,
+  SATISFACTION_ITEMS,
   autoComputePracticeSessionsFromData,
   autoComputeStudentPracticeSessions,
   computeBehaviorSummary,
+  computeCodingArtifactSummary,
+  computeDigitalResourceRegistrySummary,
   computePracticeHoursSummary,
   computeProject2570Summary,
   computeSatisfactionSummary,
   evaluateBehaviorRecord,
+  evaluateCodingArtifact,
+  evaluateResourceSkillRecord,
   getBehaviorCriteriaForActivity,
   getDefaultProject2570State,
   matchesStudentIdentity,
   rankContestProjects,
 } from '../coderKidsProject2570Store.ts';
+import {
+  DIGITAL_LEARNING_RESOURCES_CATALOG,
+  mapAppTabToDigitalResourceId,
+  mergeDigitalResourceLogs,
+} from '../digitalResourceTracker.ts';
 import type { ShowcaseProject } from '../../types/index.ts';
 import type { PorPor5StudentRecord } from '../porPor5SyncStore.ts';
 
 describe('Coder Kids Project 2570 Store & Analytics Engine', () => {
-  it('matches official PDF metadata: 4 activities, 10,000 THB budget, 13 deliverables, 6 signatories', () => {
+  it('matches revised official PDF metadata: 4 activities, 4 objectives, 10,000 THB budget, 14 deliverables, 3 signatories', () => {
     expect(CODER_KIDS_PROJECT_2570_META.activities).toHaveLength(4);
+    expect(CODER_KIDS_PROJECT_2570_META.objectives).toHaveLength(4);
+    expect(CODER_KIDS_PROJECT_2570_META.quantitativeTargets).toHaveLength(4);
+    expect(CODER_KIDS_PROJECT_2570_META.qualitativeTargets).toHaveLength(4);
     const budgetSum = CODER_KIDS_PROJECT_2570_META.activities.reduce(
       (sum, act) => sum + act.budgetBaht,
       0
     );
     expect(budgetSum).toBe(10000);
     expect(CODER_KIDS_PROJECT_2570_META.totalBudgetBaht).toBe(10000);
-    expect(CODER_KIDS_PROJECT_2570_META.targetHours).toBe(40);
     expect(CODER_KIDS_PROJECT_2570_META.targetPassPercent).toBe(85);
-    expect(CODER_KIDS_PROJECT_2570_META.allDeliverables).toHaveLength(13);
-    expect(CODER_KIDS_PROJECT_2570_META.signatories).toHaveLength(6);
+    expect(CODER_KIDS_PROJECT_2570_META.allDeliverables).toHaveLength(14);
+    expect(CODER_KIDS_PROJECT_2570_META.allDeliverables[8]).toContain('แหล่งเรียนรู้ดิจิทัล');
+    expect(CODER_KIDS_PROJECT_2570_META.signatories).toHaveLength(3);
+    expect(CODER_KIDS_PROJECT_2570_META.signatories.map((s) => s.name)).toEqual([
+      'นายนุสรณ์ อ่อนทอง',
+      'นางเพชรไพลิน ศรียา',
+      'นางสาววันเพ็ญ นุ้ยสกุล',
+    ]);
   });
 
   it('computes 40-hour practice schedule summary accurately across all 4 activities', () => {
@@ -225,7 +244,9 @@ describe('Coder Kids Project 2570 Store & Analytics Engine', () => {
     expect(summary.meetsCtGoodTarget).toBe(true);
     expect(summary.hoursSummary.meets40HourCompleted).toBe(true);
     expect(summary.satisfactionSummary.meetsGoodTarget).toBe(true);
-    expect(summary.overallPassedKpiCount).toBe(5);
+    expect(summary.officialKpis).toHaveLength(4);
+    expect(summary.totalKpiCount).toBe(4);
+    expect(summary.overallPassedKpiCount).toBe(4);
   });
 
   it('auto-computes 40-hour practice sessions from real PorPor5 roster, projects, behavior, and surveys', () => {
@@ -439,5 +460,131 @@ describe('Coder Kids Project 2570 Store & Analytics Engine', () => {
       act4[0].studentLabel,
     ]);
     expect(firstStudentLabels.size).toBe(4);
+  });
+
+  it('evaluates Activity 3 basic coding artifacts (Deliverable #10) and summarizes pass rate', () => {
+    const passedArt = {
+      id: 'art_1',
+      studentName: 'ด.ช. ภูผา',
+      gradeRoom: 'ป.5/1',
+      tool: 'Scratch' as const,
+      artifactTitle: 'เกมแยกขยะอัจฉริยะ',
+      dateText: '12 มิ.ย. 70',
+      evaluatorName: 'นายนุสรณ์ อ่อนทอง',
+      problemSolving: 4,
+      blockLogic: 4,
+      debugging: 3,
+      realLifeUse: 4,
+      notes: 'โค้ดทำงานครบตามเงื่อนไข',
+    };
+    const lowArt = {
+      ...passedArt,
+      id: 'art_2',
+      studentName: 'ด.ช. ต้นกล้า',
+      problemSolving: 2,
+      blockLogic: 2,
+      debugging: 1,
+      realLifeUse: 2,
+    };
+
+    const score1 = evaluateCodingArtifact(passedArt);
+    expect(score1.total16).toBe(15);
+    expect(score1.qualityLevel).toBe('ดีเยี่ยม');
+    expect(score1.passed).toBe(true);
+
+    const score2 = evaluateCodingArtifact(lowArt);
+    expect(score2.total16).toBe(7);
+    expect(score2.passed).toBe(false);
+
+    const summary = computeCodingArtifactSummary([passedArt, lowArt]);
+    expect(summary.count).toBe(2);
+    expect(summary.passedCount).toBe(1);
+    expect(summary.passedPercent).toBe(50);
+  });
+
+  it('tracks Digital Learning Resource Registry & Skill Assessments (Deliverable #9 & KPI #4)', () => {
+    expect(RESOURCE_SKILL_CRITERIA).toHaveLength(4);
+    expect(DIGITAL_LEARNING_RESOURCES_CATALOG.length).toBeGreaterThanOrEqual(10);
+
+    const mapped3d = mapAppTabToDigitalResourceId('digitalLibrary', '3d');
+    expect(mapped3d?.resourceId).toBe('digital_library_3d');
+    const mappedSearch = mapAppTabToDigitalResourceId('safety', 'searchLab');
+    expect(mappedSearch?.resourceId).toBe('internet_search_lab');
+
+    const merged = mergeDigitalResourceLogs(
+      [
+        {
+          ownerId: 'uid_1',
+          studentName: 'ด.ญ. ฟ้าใส',
+          gradeRoom: 'ป.5/1',
+          totalVisits: 2,
+          uniqueResourcesCount: 1,
+          visitedResources: ['digital_library_ebook'],
+          lastResourceTitle: 'คลังสื่อ e-Book',
+          lastAccessDateText: '1 ก.ค. 70',
+        },
+      ],
+      [
+        {
+          ownerId: 'uid_1',
+          studentName: 'ด.ญ. ฟ้าใส',
+          gradeRoom: 'ป.5/1',
+          totalVisits: 5,
+          uniqueResourcesCount: 2,
+          visitedResources: ['digital_library_ebook', 'module_3_coding'],
+          lastResourceTitle: 'Scratch Studio',
+          lastAccessDateText: '2 ก.ค. 70',
+          selfSkillAccess: 4,
+          selfSkillSearch: 4,
+          selfSkillApply: 3,
+          selfSkillSelfLearn: 4,
+        },
+      ]
+    );
+    expect(merged).toHaveLength(1);
+    expect(merged[0].totalVisits).toBe(5);
+    expect(merged[0].visitedResources).toEqual(['digital_library_ebook', 'module_3_coding']);
+
+    const skillEval = evaluateResourceSkillRecord({
+      id: 'rs_1',
+      studentName: 'ด.ญ. ฟ้าใส',
+      gradeRoom: 'ป.5/1',
+      evaluatorRole: 'teacher',
+      dateText: '2 ก.ค. 70',
+      accessSafe: 4,
+      searchInfo: 4,
+      applyLearning: 4,
+      selfDirected: 3,
+      notes: '',
+    });
+    expect(skillEval.total16).toBe(15);
+    expect(skillEval.passed).toBe(true);
+
+    const regSummary = computeDigitalResourceRegistrySummary({
+      logs: merged,
+      skillEvals: [],
+      roster: [],
+    });
+    expect(regSummary.accessedStudentsCount).toBe(1);
+    expect(regSummary.accessPercent).toBe(100);
+    expect(regSummary.meetsAccess85).toBe(true);
+    expect(regSummary.skillEvalCount).toBe(1);
+    expect(regSummary.skillPassedPercent).toBe(100);
+  });
+
+  it('supports expanded 8-item questionnaire (q6SearchPresent, q7DigitalResources, q8SelfLearning)', () => {
+    expect(SATISFACTION_ITEMS).toHaveLength(8);
+    const summary = computeSatisfactionSummary([
+      {
+        ...INITIAL_SATISFACTION_SURVEYS_2570[0],
+        q6SearchPresent: 5,
+        q7DigitalResources: 4,
+        q8SelfLearning: 5,
+      },
+    ]);
+    expect(summary.searchPresentAvg5).toBe(5);
+    expect(summary.searchPresentGoodPercent).toBe(100);
+    expect(summary.digitalResourceAvg5).toBe(4.5);
+    expect(summary.digitalResourceGoodPercent).toBe(100);
   });
 });

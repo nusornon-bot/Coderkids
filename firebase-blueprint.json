@@ -1635,7 +1635,13 @@
       "properties": {
         "recordType": {
           "type": "string",
-          "enum": ["practice_session", "behavior_eval", "contest_rubric"]
+          "enum": [
+            "practice_session",
+            "behavior_eval",
+            "contest_rubric",
+            "coding_artifact_eval",
+            "resource_skill_eval"
+          ]
         },
         "activityNo": { "type": "integer" },
         "title": { "type": "string", "minLength": 1, "maxLength": 200 },
@@ -1679,6 +1685,9 @@
         "q3SafetyAware": { "type": "integer" },
         "q4ToolsMedia": { "type": "integer" },
         "q5Overall": { "type": "integer" },
+        "q6SearchPresent": { "type": "integer" },
+        "q7DigitalResources": { "type": "integer" },
+        "q8SelfLearning": { "type": "integer" },
         "favoriteActivity": { "type": "integer" },
         "suggestion": { "type": "string", "maxLength": 400 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -1740,6 +1749,44 @@
         "digitalEmpathy",
         "discussionParticipation",
         "discussionReasoning",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Project2570ResourceLog": {
+      "title": "Project2570ResourceLog",
+      "description": "Digital learning resource access register & self-assessment record per learner (Deliverable #9 & KPI #4 of Coder Kids Project 2570).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "gradeRoom": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "totalVisits": { "type": "integer" },
+        "uniqueResourcesCount": { "type": "integer" },
+        "visitedResources": { "type": "array" },
+        "lastResourceTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "lastAccessDateText": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "selfSkillAccess": { "type": "integer" },
+        "selfSkillSearch": { "type": "integer" },
+        "selfSkillApply": { "type": "integer" },
+        "selfSkillSelfLearn": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "studentName",
+        "gradeRoom",
+        "totalVisits",
+        "uniqueResourcesCount",
+        "visitedResources",
+        "lastResourceTitle",
+        "lastAccessDateText",
         "createdAt",
         "updatedAt"
       ]
@@ -1865,6 +1912,10 @@
     "/project2570BehaviorEvals/{evalId}": {
       "schema": { "$ref": "#/entities/Project2570BehaviorEval" },
       "description": "Student self-evaluation records for ICT behavior and classroom discussion in Coder Kids Project 2570."
+    },
+    "/project2570ResourceLogs/{userId}": {
+      "schema": { "$ref": "#/entities/Project2570ResourceLog" },
+      "description": "Per-student digital learning resource access registry and self-assessment for Coder Kids Project 2570 (Deliverable #9 & KPI #4)."
     }
   }
 }

@@ -107,7 +107,7 @@ interface DashboardProps {
   onOpenBugHunter?: () => void;
   onOpenUnpluggedWorksheets?: () => void;
   onOpenAssessmentReport?: () => void;
-  onOpenProject2570?: (tab?: 'schedule' | 'behavior' | 'satisfaction' | 'contest' | 'reports') => void;
+  onOpenProject2570?: (tab?: 'schedule' | 'resources' | 'behavior' | 'satisfaction' | 'contest' | 'reports') => void;
   onOpenExamArena?: () => void;
   onOpenDigitalPassport?: () => void;
   onOpenTeacherPlans?: () => void;
@@ -4398,10 +4398,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         </span>
                       </div>
                       <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-amber-700 dark:group-hover:text-amber-300">
-                        ศูนย์โครงการ Coder Kids 2570 (40 ชม. · ประกวด · รายงานผล)
+                        ศูนย์โครงการ Coder Kids 2570 (4 ตัวชี้วัด · แหล่งเรียนรู้ · A4)
                       </div>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                        ตารางปฏิบัติ 40 ชม. · บันทึกพฤติกรรม &amp; อภิปราย · ประเมินความพึงพอใจ · ประกวดโครงงาน &amp; พิมพ์รายงาน A4
+                        ตารางปฏิบัติ &amp; ชิ้นงานโค้ด · ทะเบียนแหล่งเรียนรู้ดิจิทัล · พฤติกรรม &amp; อภิปราย · แบบสอบถาม · ประกวด &amp; พิมพ์รายงาน A4
                       </p>
                     </div>
                     <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-amber-700 dark:text-amber-400">
