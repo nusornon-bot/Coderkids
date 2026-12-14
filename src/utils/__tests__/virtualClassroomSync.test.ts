@@ -275,6 +275,52 @@ describe('virtualClassroomSync', () => {
       expect(searchByMemberId.map((e) => e.memberId)).toEqual(['stu_3']);
     });
 
+    it('filters directory by grade level (ป.4, ป.5, ป.6), excludes teachers, and composes with status/search filters', () => {
+      const membersWithRoomTrap: VirtualClassroomMemberLike[] = [
+        ...members,
+        {
+          memberId: 'stu_4_5',
+          displayName: 'ด.ญ. ฟ้าใส ป.4 ห้อง 5',
+          role: 'student',
+          avatarEmoji: '🐰',
+          grade: 'ป.4/5',
+        },
+      ];
+      const directory = buildStudentHomeworkDirectory(
+        membersWithRoomTrap,
+        submissions,
+        assignments,
+        'all'
+      );
+
+      // ป.4 must include stu_1 (ประถมศึกษาปีที่ 4/1) and stu_4_5 (ป.4/5), excluding teachers & other grades
+      const p4 = filterStudentHomeworkDirectory(directory, { gradeFilter: 'p4' });
+      expect(p4.map((e) => e.memberId).sort()).toEqual(['stu_1', 'stu_4_5']);
+      expect(p4.every((e) => e.role === 'student')).toBe(true);
+
+      // ป.5 must include only stu_2 (ประถมศึกษาปีที่ 5/5) and NOT stu_4_5 (ป.4/5)
+      const p5 = filterStudentHomeworkDirectory(directory, { gradeFilter: 'p5' });
+      expect(p5.map((e) => e.memberId)).toEqual(['stu_2']);
+
+      // ป.6 must include only stu_3 (ป.6/2)
+      const p6 = filterStudentHomeworkDirectory(directory, { gradeFilter: 'p6' });
+      expect(p6.map((e) => e.memberId)).toEqual(['stu_3']);
+
+      // Composing gradeFilter + statusFilter
+      const p4NotSubmitted = filterStudentHomeworkDirectory(directory, {
+        gradeFilter: 'p4',
+        statusFilter: 'not_submitted',
+      });
+      expect(p4NotSubmitted.map((e) => e.memberId)).toEqual(['stu_4_5']);
+
+      // Composing gradeFilter + searchQuery
+      const p4Search = filterStudentHomeworkDirectory(directory, {
+        gradeFilter: 'p4',
+        searchQuery: 'ต้นกล้า',
+      });
+      expect(p4Search.map((e) => e.memberId)).toEqual(['stu_1']);
+    });
+
     it('filters assignment submissions for teachers by student name and grading status', () => {
       const hw1Subs = submissions.filter((s) => s.assignmentId === 'hw_1');
 

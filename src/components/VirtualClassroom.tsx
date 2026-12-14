@@ -60,6 +60,7 @@ import {
   buildAvailableStudentsForClassroom,
   makeSafeClassroomMemberId,
   type StudentHomeworkFilterStatus,
+  type StudentGradeLevelFilter,
   type VirtualClassroomSubmissionRecord,
   type ClassroomStudentCandidate,
 } from '../utils/virtualClassroomSync.ts';
@@ -347,6 +348,7 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
   const [teacherSubmissionStatusFilter, setTeacherSubmissionStatusFilter] = useState<'all' | 'submitted' | 'graded'>('all');
   const [memberSearchQuery, setMemberSearchQuery] = useState<string>('');
   const [memberHomeworkFilter, setMemberHomeworkFilter] = useState<StudentHomeworkFilterStatus>('all');
+  const [memberGradeFilter, setMemberGradeFilter] = useState<StudentGradeLevelFilter>('all');
   const [memberAssignmentFilter, setMemberAssignmentFilter] = useState<string>('all');
   const [submittingAssignment, setSubmittingAssignment] = useState<ClassroomAssignment | null>(null);
   const [submissionText, setSubmissionText] = useState('');
@@ -498,6 +500,7 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
     setCloudMaterials([]);
     setCloudPosts([]);
     setMemberAssignmentFilter('all');
+    setMemberGradeFilter('all');
 
     const unsubRoom = subscribeVirtualClassroomInFirestore(
       roomCode,
@@ -779,12 +782,50 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
     };
   }, [studentHomeworkDirectory]);
 
+  const studentGradeCounts = useMemo(() => {
+    const studentsOnly = studentHomeworkDirectory.filter((e) => e.role === 'student');
+    let p4 = 0;
+    let p5 = 0;
+    let p6 = 0;
+    for (const s of studentsOnly) {
+      const bucket = parseThaiGradeAndRoom(s.grade).gradeBucket;
+      if (bucket === 'p4') p4 += 1;
+      else if (bucket === 'p5') p5 += 1;
+      else if (bucket === 'p6') p6 += 1;
+    }
+    return {
+      all: studentHomeworkDirectory.length,
+      students: studentsOnly.length,
+      p4,
+      p5,
+      p6,
+    };
+  }, [studentHomeworkDirectory]);
+
+  const gradeScopedHomeworkCounts = useMemo(() => {
+    const scoped =
+      memberGradeFilter === 'all'
+        ? studentHomeworkDirectory
+        : filterStudentHomeworkDirectory(studentHomeworkDirectory, {
+            gradeFilter: memberGradeFilter,
+          });
+    const studentsOnly = scoped.filter((e) => e.role === 'student');
+    return {
+      all: scoped.length,
+      students: studentsOnly.length,
+      not_submitted: studentsOnly.filter((e) => e.homeworkStatus === 'not_submitted').length,
+      submitted: studentsOnly.filter((e) => e.homeworkStatus === 'submitted').length,
+      graded: studentsOnly.filter((e) => e.homeworkStatus === 'graded').length,
+    };
+  }, [studentHomeworkDirectory, memberGradeFilter]);
+
   const filteredStudentDirectory = useMemo(() => {
     return filterStudentHomeworkDirectory(studentHomeworkDirectory, {
       searchQuery: memberSearchQuery,
       statusFilter: memberHomeworkFilter,
+      gradeFilter: memberGradeFilter,
     });
-  }, [studentHomeworkDirectory, memberSearchQuery, memberHomeworkFilter]);
+  }, [studentHomeworkDirectory, memberSearchQuery, memberHomeworkFilter, memberGradeFilter]);
 
   // Filtered classrooms for Student Classroom Picker modal
   const filteredPickerClassrooms = useMemo(() => {
@@ -2807,14 +2848,56 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
               )}
             </div>
 
+            {/* Grade Level Filter (ป.4 / ป.5 / ป.6) */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                ระดับชั้น:
+              </span>
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {(
+                  [
+                    { id: 'all', label: 'ทุกชั้น', count: studentGradeCounts.all },
+                    { id: 'p4', label: 'ป.4', count: studentGradeCounts.p4 },
+                    { id: 'p5', label: 'ป.5', count: studentGradeCounts.p5 },
+                    { id: 'p6', label: 'ป.6', count: studentGradeCounts.p6 },
+                  ] as const
+                ).map((gradeOpt) => (
+                  <button
+                    key={gradeOpt.id}
+                    type="button"
+                    onClick={() => {
+                      soundEffects.playClick();
+                      setMemberGradeFilter(gradeOpt.id);
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                      memberGradeFilter === gradeOpt.id
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    <span>{gradeOpt.label}</span>
+                    <span
+                      className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono tabular-nums ${
+                        memberGradeFilter === gradeOpt.id
+                          ? 'bg-white/20 text-white'
+                          : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {gradeOpt.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Homework Status Filter Buttons */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                 {[
-                  { id: 'all' as const, label: 'ทั้งหมด', count: studentHomeworkCounts.all },
-                  { id: 'not_submitted' as const, label: '⏳ ยังไม่ส่ง', count: studentHomeworkCounts.not_submitted },
-                  { id: 'submitted' as const, label: '📤 ส่งแล้ว (รอตรวจ)', count: studentHomeworkCounts.submitted },
-                  { id: 'graded' as const, label: '✅ ตรวจแล้ว', count: studentHomeworkCounts.graded },
+                  { id: 'all' as const, label: 'ทั้งหมด', count: gradeScopedHomeworkCounts.all },
+                  { id: 'not_submitted' as const, label: '⏳ ยังไม่ส่ง', count: gradeScopedHomeworkCounts.not_submitted },
+                  { id: 'submitted' as const, label: '📤 ส่งแล้ว (รอตรวจ)', count: gradeScopedHomeworkCounts.submitted },
+                  { id: 'graded' as const, label: '✅ ตรวจแล้ว', count: gradeScopedHomeworkCounts.graded },
                 ].map((tab) => (
                   <button
                     key={tab.id}
@@ -2831,7 +2914,7 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
                   >
                     <span>{tab.label}</span>
                     <span
-                      className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
+                      className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono tabular-nums ${
                         memberHomeworkFilter === tab.id
                           ? 'bg-white/20 text-white'
                           : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
@@ -2843,7 +2926,7 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
                 ))}
               </div>
 
-              <span className="text-xs text-slate-500 dark:text-slate-400">
+              <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                 แสดง {filteredStudentDirectory.length} จาก {studentHomeworkDirectory.length} คน
               </span>
             </div>
@@ -2872,12 +2955,13 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
               <div className="text-3xl">🔍</div>
               <h4 className="font-bold text-slate-800 dark:text-slate-200">ไม่พบรายชื่อนักเรียนที่ตรงกับเงื่อนไข</h4>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                ลองเปลี่ยนคำค้นหา ชิ้นงาน หรือสถานะการส่งการบ้าน
+                ลองเปลี่ยนคำค้นหา ระดับชั้น ชิ้นงาน หรือสถานะการส่งการบ้าน
               </p>
               <button
                 type="button"
                 onClick={() => {
                   setMemberSearchQuery('');
+                  setMemberGradeFilter('all');
                   setMemberHomeworkFilter('all');
                   setMemberAssignmentFilter('all');
                 }}

@@ -7,8 +7,11 @@ import {
   INITIAL_SATISFACTION_SURVEYS_2570,
   RESOURCE_SKILL_CRITERIA,
   SATISFACTION_ITEMS,
+  autoComputeBehaviorRecordForStudent,
   autoComputePracticeSessionsFromData,
+  autoComputeResourceSkillFromLog,
   autoComputeStudentPracticeSessions,
+  buildEffectiveDigitalResourceLogs,
   computeBehaviorSummary,
   computeCodingArtifactSummary,
   computeDigitalResourceRegistrySummary,
@@ -22,6 +25,8 @@ import {
   getDefaultProject2570State,
   matchesStudentIdentity,
   rankContestProjects,
+  resolveEffectiveBehaviorRecords,
+  resolveEffectiveResourceSkillEvals,
 } from '../coderKidsProject2570Store.ts';
 import {
   DIGITAL_LEARNING_RESOURCES_CATALOG,
@@ -587,4 +592,899 @@ describe('Coder Kids Project 2570 Store & Analytics Engine', () => {
     expect(summary.digitalResourceAvg5).toBe(4.5);
     expect(summary.digitalResourceGoodPercent).toBe(100);
   });
+
+  it('prevents unjudged contest rubrics from inflating KPI #2 and preserves 0% roster pass rate without selection bias', () => {
+    const lowRoster: PorPor5StudentRecord[] = Array.from({ length: 4 }, (_, idx) => ({
+      id: `low_${idx}`,
+      studentId: `ST-L${idx + 1}`,
+      name: `ด.ช. ทดสอบ ${idx + 1}`,
+      nickname: `ท${idx + 1}`,
+      gradeLevelTag: 'ป.6',
+      room: '6/1',
+      fullGradeText: 'ป.6/1',
+      school: 'โรงเรียนอนุบาลนราธิวาส',
+      avatarEmoji: '🐱',
+      email: '',
+      points: 100,
+      indicator1: 2,
+      indicator2: 2,
+      indicator3: 1, // 0% pass on Indicator 3 (search & present)
+      indicator4: 2,
+      pdpaScore: 10,
+      logicScore: 10,
+      codingScore: 10,
+      showcaseScore: 0,
+      totalScore: 30,
+      rubricAvg: 1.75,
+      gradeLevel: 'ควรปรับปรุง (1)',
+      status: 'ปรับปรุง',
+      attendancePercent: 50,
+      notes: '',
+      isRealStudent: true,
+      isCurrentActiveUser: false,
+      sourceLabel: 'Test',
+      lastUpdated: '2027-08-01',
+    }));
+
+    const unjudgedProjects: ShowcaseProject[] = [
+      {
+        id: 'unjudged_1',
+        title: 'โครงงานยังไม่ตรวจ',
+        studentName: 'ด.ช. ทดสอบ 1',
+        grade: 'ป.6/1',
+        tool: 'Scratch',
+        description: '',
+        thumbnailUrl: '',
+        codeHighlights: '',
+        reflectionNote: '',
+        likes: 0,
+        stage: 'final',
+        tags: [],
+      },
+    ];
+
+    // rankContestProjects sets default 12/16 placeholder but flags isJudged = false
+    const rankedUnjudged = rankContestProjects(unjudgedProjects, {}, {});
+    expect(rankedUnjudged[0].isJudged).toBe(false);
+    expect(rankedUnjudged[0].rubricTotal16).toBe(12);
+
+    const summary = computeProject2570Summary({
+      roster: lowRoster,
+      examHistory: [],
+      sessions: INITIAL_PRACTICE_SESSIONS_2570,
+      behaviorRecords: [],
+      surveys: [
+        {
+          ...INITIAL_SATISFACTION_SURVEYS_2570[0],
+          q6SearchPresent: 5, // 100% survey, 0% roster Indicator 3 -> avg must be 50%, NOT 100%
+        },
+      ],
+      contestEntries: rankedUnjudged,
+    });
+
+    const kpi2 = summary.officialKpis.find((k) => k.kpiNo === 2);
+    expect(kpi2).toBeDefined();
+    expect(kpi2?.achievedPercent).toBe(50);
+    expect(kpi2?.passed).toBe(false);
+  });
+
+  it('synchronizes digital resource registry stats with PorPor5 active students and deduplicates local/cloud UIDs', () => {
+    const merged = mergeDigitalResourceLogs(
+      [
+        {
+          ownerId: 'local_stu_1',
+          studentName: 'ด.ช. ภูผา ใจดี',
+          gradeRoom: 'ป.5/1',
+          totalVisits: 3,
+          uniqueResourcesCount: 1,
+          visitedResources: ['digital_library_ebook'],
+          lastResourceTitle: 'e-Book',
+          lastAccessDateText: '1 ก.ค. 70',
+        },
+      ],
+      [
+        {
+          ownerId: 'firebase_uid_phupha',
+          studentName: 'ภูผา ใจดี',
+          gradeRoom: 'ป.5/1',
+          totalVisits: 2,
+          uniqueResourcesCount: 1,
+          visitedResources: ['module_3_coding'],
+          lastResourceTitle: 'Scratch Studio',
+          lastAccessDateText: '2 ก.ค. 70',
+        },
+      ]
+    );
+    expect(merged).toHaveLength(1);
+    expect(merged[0].ownerId).toBe('firebase_uid_phupha');
+    expect(merged[0].uniqueResourcesCount).toBe(2);
+    expect(merged[0].totalVisits).toBeGreaterThanOrEqual(2);
+
+    const mockRoster: PorPor5StudentRecord[] = [
+      {
+        id: 'firebase_uid_phupha',
+        studentId: 'ST-1',
+        name: 'ด.ช. ภูผา ใจดี',
+        nickname: 'ภูผา',
+        gradeLevelTag: 'ป.5',
+        room: '5/1',
+        fullGradeText: 'ป.5/1',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        avatarEmoji: '🐱',
+        email: '',
+        points: 200,
+        indicator1: 3,
+        indicator2: 3,
+        indicator3: 3,
+        indicator4: 3,
+        pdpaScore: 20,
+        logicScore: 15,
+        codingScore: 18,
+        showcaseScore: 0,
+        totalScore: 53,
+        rubricAvg: 3,
+        gradeLevel: 'ดี (3)',
+        status: 'ผ่านเกณฑ์',
+        attendancePercent: 90,
+        notes: '',
+        isRealStudent: true,
+        isCurrentActiveUser: false,
+        sourceLabel: 'Cloud',
+        lastUpdated: '2027-07-02',
+      },
+      {
+        id: 'firebase_uid_namfon',
+        studentId: 'ST-2',
+        name: 'ด.ญ. น้ำฝน สดใส',
+        nickname: 'น้ำฝน',
+        gradeLevelTag: 'ป.5',
+        room: '5/1',
+        fullGradeText: 'ป.5/1',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        avatarEmoji: '🐰',
+        email: '',
+        points: 120,
+        indicator1: 3,
+        indicator2: 1,
+        indicator3: 1,
+        indicator4: 3,
+        pdpaScore: 18,
+        logicScore: 14,
+        codingScore: 0,
+        showcaseScore: 0,
+        totalScore: 32,
+        rubricAvg: 2,
+        gradeLevel: 'ผ่านเกณฑ์ (2)',
+        status: 'ปรับปรุง',
+        attendancePercent: 80,
+        notes: '',
+        isRealStudent: true,
+        isCurrentActiveUser: false,
+        sourceLabel: 'Cloud',
+        lastUpdated: '2027-07-02',
+      },
+    ];
+
+    const effectiveLogs = buildEffectiveDigitalResourceLogs(merged, mockRoster);
+    expect(effectiveLogs).toHaveLength(2);
+
+    const regSummary = computeDigitalResourceRegistrySummary({
+      logs: merged,
+      skillEvals: [
+        {
+          id: 'sk1',
+          studentName: 'ด.ช. ภูผา ใจดี',
+          gradeRoom: 'ป.5/1',
+          evaluatorRole: 'teacher',
+          dateText: '2 ก.ค. 70',
+          accessSafe: 3,
+          searchInfo: 4,
+          applyLearning: 4,
+          selfDirected: 4, // 15/16 = 93.75%
+          notes: '',
+        },
+        {
+          id: 'sk2',
+          studentName: 'ด.ญ. น้ำฝน สดใส',
+          gradeRoom: 'ป.5/1',
+          evaluatorRole: 'teacher',
+          dateText: '2 ก.ค. 70',
+          accessSafe: 3,
+          searchInfo: 4,
+          applyLearning: 3,
+          selfDirected: 3, // 13/16 = 81.25%
+          notes: '',
+        },
+      ],
+      roster: mockRoster,
+    });
+    expect(regSummary.accessedStudentsCount).toBe(effectiveLogs.length);
+    expect(regSummary.targetStudents).toBe(2);
+    expect(regSummary.totalVisits).toBeGreaterThanOrEqual(4);
+    expect(regSummary.avgUniqueResources).toBeGreaterThan(0);
+    // Exact average of (15 + 13) / 32 = 28/32 = 87.5 -> 88% (no double-rounding drift)
+    expect(regSummary.avgSkillPercent).toBe(88);
+    expect(regSummary.avgSkillScore16).toBe(14);
+  });
+
+  it('avoids rounding drift in computeBehaviorSummary and separates planned vs conducted attendance in computePracticeHoursSummary', () => {
+    // 3 records each 23/24 = 95.833% (rounded individually = 96%, exact sum = 69/72 = 95.833% -> 96%)
+    // + 1 record 22/24 = 91.667% (exact 4-record sum = 91/96 = 94.79% -> 95%)
+    const teacherRecords = [
+      { ...INITIAL_BEHAVIOR_RECORDS_2570[0], id: 'b1', evaluatorRole: 'teacher' as const, safeUsage: 4, ethicsCopyright: 4, mediaLiteracy: 4, digitalEmpathy: 4, discussionParticipation: 4, discussionReasoning: 3 }, // 23/24
+      { ...INITIAL_BEHAVIOR_RECORDS_2570[0], id: 'b2', evaluatorRole: 'teacher' as const, safeUsage: 4, ethicsCopyright: 4, mediaLiteracy: 4, digitalEmpathy: 4, discussionParticipation: 3, discussionReasoning: 3 }, // 22/24
+      { ...INITIAL_BEHAVIOR_RECORDS_2570[0], id: 'b3', evaluatorRole: 'teacher' as const, safeUsage: 4, ethicsCopyright: 4, mediaLiteracy: 4, digitalEmpathy: 4, discussionParticipation: 3, discussionReasoning: 3 }, // 22/24
+    ];
+    const behSummary = computeBehaviorSummary(teacherRecords);
+    // All records are teacher records -> teacherAvgPercent MUST equal avgPercent exactly
+    expect(behSummary.teacherAvgPercent).toBe(behSummary.avgPercent);
+
+    // Practice hours: 42 planned hours, 34 completed hours (81% of planned, 85% of 40h), 1 session still planned (0%)
+    const mixedSessions = INITIAL_PRACTICE_SESSIONS_2570.map((s, idx) =>
+      idx === 7
+        ? { ...s, status: 'planned' as const, participantCount: 0, targetParticipants: 100 }
+        : { ...s, status: 'completed' as const, participantCount: 90, targetParticipants: 100 }
+    );
+    const hours = computePracticeHoursSummary(mixedSessions);
+    expect(hours.totalPlannedHours).toBe(42);
+    expect(hours.totalCompletedHours).toBe(34);
+    expect(hours.plannedCompletionPercent).toBe(81);
+    expect(hours.conductedAvgAttendancePercent).toBe(90);
+    expect(hours.avgAttendancePercent).toBeLessThan(hours.conductedAvgAttendancePercent);
+  });
+
+  it('deduplicates Thai name prefixes, counts codingArtifactEvals in Activity 3, and ignores local teacher examHistory when roster exists', () => {
+    const defaultSessions = getDefaultProject2570State().sessions;
+    const roster: PorPor5StudentRecord[] = [
+      {
+        id: 'u1',
+        studentId: 'ST-1',
+        name: 'ด.ช. เก่ง กล้า',
+        nickname: 'เก่ง',
+        gradeLevelTag: 'ป.6',
+        room: '6/1',
+        fullGradeText: 'ป.6/1',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        avatarEmoji: '🦁',
+        email: '',
+        points: 100,
+        indicator1: 1,
+        indicator2: 1,
+        indicator3: 1,
+        indicator4: 1,
+        pdpaScore: 0,
+        logicScore: 0,
+        codingScore: 0,
+        showcaseScore: 0,
+        totalScore: 0,
+        rubricAvg: 1,
+        gradeLevel: 'ควรปรับปรุง (1)',
+        status: 'ปรับปรุง',
+        attendancePercent: 0,
+        notes: '',
+        isRealStudent: true,
+        isCurrentActiveUser: false,
+        sourceLabel: 'Cloud',
+        lastUpdated: '2027-01-01',
+      },
+    ];
+
+    const res = autoComputePracticeSessionsFromData({
+      sessions: defaultSessions,
+      roster,
+      projects: [],
+      behaviorRecords: [],
+      surveys: [],
+      // Local browser examHistory should NOT falsely mark roster student as active in Activity 2
+      examHistory: [
+        {
+          id: 'ex_local_1',
+          examMode: 'mock_onet',
+          title: 'Mock O-NET ป.6',
+          score: 9,
+          maxScore: 10,
+          percent: 90,
+          correctCount: 9,
+          totalQuestions: 10,
+          durationSeconds: 180,
+          tabSwitchCount: 0,
+          weakestIndicator: 'ว 4.2 ป.6/1',
+          indicatorSummary: [],
+          createdAtMs: Date.now(),
+          dateLabel: 'ล่าสุด',
+        },
+      ],
+      // Coding artifact with unprefixed name should match roster student without inflating target to 2
+      codingArtifactEvals: [
+        {
+          id: 'ca_1',
+          studentName: 'เก่ง กล้า',
+          gradeRoom: 'ป.6/1',
+          tool: 'Scratch',
+          artifactTitle: 'เกมคณิตศาสตร์',
+          dateText: '10 มิ.ย. 70',
+          evaluatorName: 'ครู',
+          problemSolving: 4,
+          blockLogic: 4,
+          debugging: 4,
+          realLifeUse: 4,
+          notes: '',
+        },
+      ],
+    });
+
+    expect(res.totalRealStudents).toBe(1);
+    expect(res.byActivity[2].activeStudents).toBe(0);
+    expect(res.byActivity[3].activeStudents).toBe(1);
+    expect(res.byActivity[3].targetStudents).toBe(1);
+    expect(res.byActivity[3].attendancePercent).toBe(100);
+  });
+
+  it('auto-computes Digital Learning Resource Skill Assessment from registry logs across usage tiers', () => {
+    const lowLog = {
+      ownerId: 'uid_low',
+      studentName: 'ด.ช. ก้าวแรก',
+      gradeRoom: 'ป.4/1',
+      totalVisits: 1,
+      uniqueResourcesCount: 1,
+      visitedResources: ['digital_library_ebook'],
+      lastResourceTitle: 'คลังสื่อ e-Book',
+      lastAccessDateText: '5 ก.ค. 70',
+    };
+    const lowAuto = autoComputeResourceSkillFromLog(lowLog);
+    const lowEval = evaluateResourceSkillRecord(lowAuto);
+    expect(lowAuto.evaluatorRole).toBe('system');
+    expect(lowEval.total16).toBe(9);
+    expect(lowEval.passed).toBe(false);
+
+    const moderateLog = {
+      ownerId: 'uid_mid',
+      studentName: 'ด.ญ. พอเพียง',
+      gradeRoom: 'ป.5/1',
+      totalVisits: 2,
+      uniqueResourcesCount: 2,
+      visitedResources: ['module_1_safety', 'module_3_coding'],
+      lastResourceTitle: 'Scratch Studio',
+      lastAccessDateText: '6 ก.ค. 70',
+    };
+    const midAuto = autoComputeResourceSkillFromLog(moderateLog);
+    const midEval = evaluateResourceSkillRecord(midAuto);
+    expect(midEval.total16).toBe(12);
+    expect(midEval.passed).toBe(true);
+    expect(midEval.qualityLevel).toBe('ดี');
+
+    const richLog = {
+      ownerId: 'uid_rich',
+      studentName: 'ด.ช. สร้างสรรค์',
+      gradeRoom: 'ป.6/1',
+      totalVisits: 5,
+      uniqueResourcesCount: 4,
+      visitedResources: ['module_1_safety', 'module_2_thinking', 'module_3_coding', 'module_4_showcase'],
+      lastResourceTitle: 'Showcase Studio',
+      lastAccessDateText: '7 ก.ค. 70',
+    };
+    const richAuto = autoComputeResourceSkillFromLog(richLog);
+    const richEval = evaluateResourceSkillRecord(richAuto);
+    expect(richEval.total16).toBe(16);
+    expect(richEval.passed).toBe(true);
+    expect(richEval.qualityLevel).toBe('ดีเยี่ยม');
+  });
+
+  it('resolves auto vs teacher resource skill evaluations with teacher override priority and KPI #4 sync', () => {
+    const logs = [
+      {
+        ownerId: 'uid_phupha',
+        studentName: 'ด.ช. ภูผา ใจดี',
+        gradeRoom: 'ป.5/1',
+        totalVisits: 5,
+        uniqueResourcesCount: 4,
+        visitedResources: ['module_1_safety', 'module_2_thinking', 'module_3_coding', 'module_4_showcase'],
+        lastResourceTitle: 'Showcase Studio',
+        lastAccessDateText: '7 ก.ค. 70',
+      },
+      {
+        ownerId: 'uid_mali',
+        studentName: 'ด.ญ. มะลิ หอม',
+        gradeRoom: 'ป.5/1',
+        totalVisits: 1,
+        uniqueResourcesCount: 1,
+        visitedResources: ['digital_library_ebook'],
+        lastResourceTitle: 'คลังสื่อ e-Book',
+        lastAccessDateText: '7 ก.ค. 70',
+      },
+    ];
+
+    // Auto mode with no manual teacher evaluations -> 2 system rows (1 passed, 1 not passed = 50%)
+    const autoOnly = resolveEffectiveResourceSkillEvals({
+      effectiveLogs: logs,
+      manualSkillEvals: [],
+      autoEvaluateFromRegistry: true,
+    });
+    expect(autoOnly).toHaveLength(2);
+    expect(autoOnly.every((r) => r.evaluatorRole === 'system')).toBe(true);
+
+    // Teacher manually evaluates มะลิ (using unprefixed Thai name) -> replaces มะลิ's system row without duplicates
+    const teacherOverride = {
+      id: 'teacher_mali_1',
+      studentName: 'มะลิ หอม',
+      gradeRoom: 'ป.5/1',
+      evaluatorRole: 'teacher' as const,
+      evaluatorName: 'นายนุสรณ์ อ่อนทอง',
+      dateText: '8 ก.ค. 70',
+      accessSafe: 4,
+      searchInfo: 4,
+      applyLearning: 4,
+      selfDirected: 3,
+      notes: 'ครูสังเกตการเข้าใช้งานจริงในห้องเรียน',
+    };
+
+    const withOverride = resolveEffectiveResourceSkillEvals({
+      effectiveLogs: logs,
+      manualSkillEvals: [teacherOverride],
+      autoEvaluateFromRegistry: true,
+    });
+    expect(withOverride).toHaveLength(2);
+    expect(withOverride.filter((r) => r.evaluatorRole === 'teacher')).toHaveLength(1);
+    expect(withOverride.filter((r) => r.evaluatorRole === 'system')).toHaveLength(1);
+
+    // Manual-only mode omits system rows
+    const manualOnly = resolveEffectiveResourceSkillEvals({
+      effectiveLogs: logs,
+      manualSkillEvals: [teacherOverride],
+      autoEvaluateFromRegistry: false,
+    });
+    expect(manualOnly).toHaveLength(1);
+    expect(manualOnly[0].evaluatorRole).toBe('teacher');
+
+    // Registry summary & Project 2570 summary reflect auto mode + teacher override seamlessly
+    const regAutoSummary = computeDigitalResourceRegistrySummary({
+      logs,
+      skillEvals: [teacherOverride],
+      roster: [],
+      autoEvaluateFromRegistry: true,
+    });
+    expect(regAutoSummary.skillEvalCount).toBe(2);
+    expect(regAutoSummary.skillPassedPercent).toBe(100);
+
+    const projectSummary = computeProject2570Summary({
+      roster: [],
+      examHistory: [],
+      sessions: INITIAL_PRACTICE_SESSIONS_2570,
+      behaviorRecords: [],
+      surveys: [],
+      contestEntries: [],
+      digitalResourceLogs: logs,
+      resourceSkillEvals: [teacherOverride],
+      autoEvaluateResourceSkill: true,
+    });
+    const kpi4 = projectSummary.officialKpis.find((k) => k.kpiNo === 4);
+    expect(kpi4?.achievedPercent).toBe(100);
+    expect(kpi4?.passed).toBe(true);
+  });
+
+  it('auto-evaluates ICT behavior and conservative discussion baseline per activity and honors teacher overrides', () => {
+    const activeStudent: PorPor5StudentRecord = {
+      id: 'uid_beh_1',
+      studentId: 'ST-B1',
+      name: 'ด.ญ. อารียา ปลอดภัย',
+      nickname: 'อารียา',
+      gradeLevelTag: 'ป.6',
+      room: '6/1',
+      fullGradeText: 'ป.6/1',
+      school: 'โรงเรียนอนุบาลนราธิวาส',
+      avatarEmoji: '🦊',
+      email: '',
+      points: 450,
+      indicator1: 4,
+      indicator2: 1,
+      indicator3: 1,
+      indicator4: 4,
+      pdpaScore: 23,
+      logicScore: 22,
+      codingScore: 0,
+      showcaseScore: 0,
+      totalScore: 45,
+      rubricAvg: 2.5,
+      gradeLevel: 'ผ่านเกณฑ์ (2)',
+      status: 'ผ่านเกณฑ์',
+      attendancePercent: 95,
+      notes: '',
+      isRealStudent: true,
+      isCurrentActiveUser: false,
+      sourceLabel: 'Cloud',
+      lastUpdated: '2027-07-08',
+      completedModules: {
+        safety: true,
+        thinking: true,
+        codingLab: false,
+        showcase: false,
+      },
+    };
+
+    // Activity 1 has strong PDPA evidence -> auto record generated; discussionReasoning capped at 3 without deep reflection/exam
+    const act1Auto = autoComputeBehaviorRecordForStudent({
+      student: activeStudent,
+      activityNo: 1,
+      resourceLog: {
+        ownerId: 'uid_beh_1',
+        studentName: 'ด.ญ. อารียา ปลอดภัย',
+        gradeRoom: 'ป.6/1',
+        totalVisits: 4,
+        uniqueResourcesCount: 2,
+        visitedResources: ['module_1_safety', 'internet_search_lab'],
+        lastResourceTitle: 'แล็บสืบค้นข้อมูลปลอดภัย',
+        lastAccessDateText: '8 ก.ค. 70',
+      },
+    });
+    expect(act1Auto).not.toBeNull();
+    expect(act1Auto?.evaluatorRole).toBe('system');
+    expect(act1Auto?.safeUsage).toBe(4);
+    expect(act1Auto?.discussionReasoning).toBe(3);
+    expect(evaluateBehaviorRecord(act1Auto!).passedGoodOrAbove).toBe(true);
+
+    // Activity 3 has NO evidence -> returns null (never fabricates scores for unstarted activities)
+    const act3Auto = autoComputeBehaviorRecordForStudent({
+      student: activeStudent,
+      activityNo: 3,
+    });
+    expect(act3Auto).toBeNull();
+
+    // With deep reflection note on Showcase project, discussionReasoning can reach 4
+    const act1WithReflection = autoComputeBehaviorRecordForStudent({
+      student: activeStudent,
+      activityNo: 1,
+      studentProjects: [
+        {
+          id: 'p_ref_1',
+          title: 'เกมปลอดภัยไซเบอร์',
+          studentName: 'ด.ญ. อารียา ปลอดภัย',
+          grade: 'ป.6/1',
+          tool: 'Scratch',
+          description: 'อธิบายการป้องกันฟิชชิ่งและข้อมูลส่วนตัว PDPA',
+          thumbnailUrl: '',
+          codeHighlights: 'if-else',
+          reflectionNote: 'ฉันเรียนรู้วิธีตรวจสอบลิงก์ปลอมและไม่เปิดเผยข้อมูลส่วนตัวในอินเทอร์เน็ต',
+          likes: 3,
+          stage: 'final',
+          tags: ['PDPA'],
+        },
+      ],
+    });
+    expect(act1WithReflection?.discussionReasoning).toBe(4);
+
+    // resolveEffectiveBehaviorRecords: auto mode generates system records for Act 1 & Act 2;
+    // adding a teacher record for Act 1 (even without Thai prefix) replaces Act 1 system record without duplication
+    const teacherAct1 = {
+      id: 'beh_teacher_1',
+      studentName: 'อารียา ปลอดภัย',
+      gradeRoom: 'ป.6/1',
+      activityNo: 1 as const,
+      dateText: '9 ก.ค. 70',
+      evaluatorRole: 'teacher' as const,
+      evaluatorName: 'นายนุสรณ์ อ่อนทอง',
+      safeUsage: 4,
+      ethicsCopyright: 4,
+      mediaLiteracy: 4,
+      digitalEmpathy: 4,
+      discussionParticipation: 4,
+      discussionReasoning: 4,
+      notes: 'ครูสังเกตการอภิปรายหน้าชั้นเรียนดีเยี่ยม',
+    };
+
+    const resolved = resolveEffectiveBehaviorRecords({
+      roster: [activeStudent],
+      manualBehaviorRecords: [teacherAct1],
+      autoEvaluateBehavior: true,
+    });
+    expect(resolved).toHaveLength(2); // Act 1 (teacher) + Act 2 (system)
+    expect(resolved.filter((r) => r.evaluatorRole === 'teacher')).toHaveLength(1);
+    expect(resolved.filter((r) => r.evaluatorRole === 'system')).toHaveLength(1);
+
+    const summary = computeBehaviorSummary(resolved);
+    expect(summary.teacherCount).toBe(1);
+    expect(summary.systemCount).toBe(1);
+    expect(summary.passGoodPercent).toBe(100);
+
+    // computeProject2570Summary with autoEvaluateBehavior syncs KPI #3 cleanly
+    const projectSummary = computeProject2570Summary({
+      roster: [activeStudent],
+      examHistory: [],
+      sessions: INITIAL_PRACTICE_SESSIONS_2570,
+      behaviorRecords: [],
+      surveys: [],
+      contestEntries: [],
+      autoEvaluateBehavior: true,
+    });
+    const kpi3 = projectSummary.officialKpis.find((k) => k.kpiNo === 3);
+    expect(projectSummary.behaviorSummary.systemCount).toBe(2);
+    expect(kpi3?.achievedPercent).toBe(100);
+    expect(kpi3?.passed).toBe(true);
+  });
+
+  it('computes KPI #3 per unique student with teacher > system > student priority (no self-eval inflation or multi-activity double count)', () => {
+    const records = [
+      // Student A, Act 1: Teacher says NOT passed (12/24 = 50%)
+      {
+        ...INITIAL_BEHAVIOR_RECORDS_2570[0],
+        id: 'beh_a_act1_teacher',
+        studentName: 'ด.ช. ทดสอบ หนึ่ง',
+        gradeRoom: 'ป.5/1',
+        activityNo: 1 as const,
+        evaluatorRole: 'teacher' as const,
+        safeUsage: 2,
+        ethicsCopyright: 2,
+        mediaLiteracy: 2,
+        digitalEmpathy: 2,
+        discussionParticipation: 2,
+        discussionReasoning: 2,
+      },
+      // Student A, Act 1: Student self-eval claims 100% (must NOT override teacher eval)
+      {
+        ...INITIAL_BEHAVIOR_RECORDS_2570[0],
+        id: 'beh_a_act1_self',
+        studentName: 'ทดสอบ หนึ่ง',
+        gradeRoom: 'ป.5/1',
+        activityNo: 1 as const,
+        evaluatorRole: 'student' as const,
+        safeUsage: 4,
+        ethicsCopyright: 4,
+        mediaLiteracy: 4,
+        digitalEmpathy: 4,
+        discussionParticipation: 4,
+        discussionReasoning: 4,
+      },
+      // Student B, Act 1 + Act 2: Passed in BOTH activities (must count as 1 unique student, not 2)
+      {
+        ...INITIAL_BEHAVIOR_RECORDS_2570[0],
+        id: 'beh_b_act1_teacher',
+        studentName: 'ด.ญ. ทดสอบ สอง',
+        gradeRoom: 'ป.5/1',
+        activityNo: 1 as const,
+        evaluatorRole: 'teacher' as const,
+        safeUsage: 4,
+        ethicsCopyright: 4,
+        mediaLiteracy: 4,
+        digitalEmpathy: 4,
+        discussionParticipation: 4,
+        discussionReasoning: 4,
+      },
+      {
+        ...INITIAL_BEHAVIOR_RECORDS_2570[0],
+        id: 'beh_b_act2_system',
+        studentName: 'ด.ญ. ทดสอบ สอง',
+        gradeRoom: 'ป.5/1',
+        activityNo: 2 as const,
+        evaluatorRole: 'system' as const,
+        safeUsage: 4,
+        ethicsCopyright: 4,
+        mediaLiteracy: 4,
+        digitalEmpathy: 4,
+        discussionParticipation: 4,
+        discussionReasoning: 3,
+      },
+    ];
+
+    const summary = computeBehaviorSummary(records);
+    // Raw record passGoodPercent would be 3/4 = 75%, whereas unique students is 1/2 = 50%
+    expect(summary.count).toBe(4);
+    expect(summary.uniqueStudentsCount).toBe(2);
+    expect(summary.uniqueStudentsPassedCount).toBe(1);
+    expect(summary.uniqueStudentsPassedPercent).toBe(50);
+
+    const projSummary = computeProject2570Summary({
+      roster: [],
+      examHistory: [],
+      sessions: INITIAL_PRACTICE_SESSIONS_2570,
+      behaviorRecords: records,
+      surveys: [],
+      contestEntries: [],
+      autoEvaluateBehavior: false,
+    });
+    const kpi3 = projSummary.officialKpis.find((k) => k.kpiNo === 3);
+    expect(kpi3?.achievedPercent).toBe(50);
+  });
+
+  it('deduplicates KPI #4 resource skill evaluations to 1 authoritative result per unique student (teacher > system > student)', () => {
+    const skillEvals = [
+      {
+        id: 'sk_self_1',
+        studentName: 'ด.ช. เก่ง มาก',
+        gradeRoom: 'ป.6/1',
+        evaluatorRole: 'student' as const,
+        evaluatorName: 'ด.ช. เก่ง มาก',
+        dateText: '8 ก.ค. 70',
+        accessSafe: 4,
+        searchInfo: 4,
+        applyLearning: 4,
+        selfDirected: 4, // 16/16 passed self-eval
+        notes: '',
+      },
+      {
+        id: 'sk_teacher_1',
+        studentName: 'เก่ง มาก',
+        gradeRoom: 'ป.6/1',
+        evaluatorRole: 'teacher' as const,
+        evaluatorName: 'นายนุสรณ์ อ่อนทอง',
+        dateText: '8 ก.ค. 70',
+        accessSafe: 2,
+        searchInfo: 2,
+        applyLearning: 2,
+        selfDirected: 2, // 8/16 failed teacher eval (must win)
+        notes: '',
+      },
+    ];
+
+    const regSummary = computeDigitalResourceRegistrySummary({
+      logs: [],
+      skillEvals,
+      roster: [],
+      autoEvaluateFromRegistry: false,
+    });
+    expect(regSummary.skillEvalCount).toBe(2);
+    expect(regSummary.uniqueSkillStudentsCount).toBe(1);
+    expect(regSummary.skillPassedCount).toBe(0);
+    expect(regSummary.skillPassedPercent).toBe(0);
+    expect(regSummary.avgSkillScore16).toBe(8);
+    expect(regSummary.avgSkillPercent).toBe(50);
+  });
+
+  it('eliminates small-sample selection bias in KPI #1 and KPI #2 and unifies targetStudents denominator across all 4 activities', () => {
+    const makeStudent = (idx: number, passedCoding: boolean): PorPor5StudentRecord => ({
+      id: `st_bias_${idx}`,
+      studentId: `SB-${idx}`,
+      name: `ด.ช. นักเรียน ทดสอบ${idx}`,
+      nickname: `น้อง${idx}`,
+      gradeLevelTag: 'ป.6',
+      room: '6/1',
+      fullGradeText: 'ป.6/1',
+      school: 'โรงเรียนอนุบาลนราธิวาส',
+      avatarEmoji: '🦁',
+      email: '',
+      points: 100,
+      indicator1: 2,
+      indicator2: passedCoding ? 3 : 1,
+      indicator3: 1,
+      indicator4: 2,
+      pdpaScore: 10,
+      logicScore: 10,
+      codingScore: passedCoding ? 18 : 5,
+      showcaseScore: 0,
+      totalScore: passedCoding ? 38 : 25,
+      rubricAvg: 2,
+      gradeLevel: 'ผ่านเกณฑ์ (2)',
+      status: 'ผ่านเกณฑ์',
+      attendancePercent: 80,
+      notes: '',
+      isRealStudent: true,
+      isCurrentActiveUser: false,
+      sourceLabel: 'Cloud',
+      lastUpdated: '2027-07-01',
+    });
+
+    // 10 roster students: 5 passed coding (50%), 0 passed showcase/indicator3 (0%)
+    const roster10 = Array.from({ length: 10 }, (_, i) => makeStudent(i + 1, i < 5));
+
+    // Judging 1 passing contest project for student #1 out of 10 roster students -> 1/10 = 10% (NOT 100%)
+    const judgedProject: ShowcaseProject = {
+      id: 'p_bias_1',
+      title: 'โครงงานตัวอย่าง',
+      studentName: 'ด.ช. นักเรียน ทดสอบ1',
+      grade: 'ป.6/1',
+      tool: 'Scratch',
+      description: 'โครงงานนำเสนอข้อมูล',
+      thumbnailUrl: '',
+      codeHighlights: '',
+      reflectionNote: '',
+      likes: 5,
+      stage: 'final',
+      tags: [],
+    };
+    const judgedContestEntries = rankContestProjects(
+      [judgedProject],
+      {
+        p_bias_1: {
+          projectId: 'p_bias_1',
+          computationalThinking: 4,
+          codingQuality: 4,
+          creativityImpact: 4,
+          presentationEthics: 4,
+          judgeName: 'ครู',
+          judgeComment: '',
+          updatedAtIso: '2027-08-01T00:00:00.000Z',
+        },
+      },
+      {}
+    );
+
+    // Grading 1 artifact for an ALREADY-passed student (#1) must keep KPI #1 at 50% (NOT 75%)
+    const summarySameStudent = computeProject2570Summary({
+      roster: roster10,
+      examHistory: [],
+      sessions: INITIAL_PRACTICE_SESSIONS_2570,
+      behaviorRecords: [],
+      surveys: [],
+      contestEntries: judgedContestEntries,
+      codingArtifactEvals: [
+        {
+          id: 'ca_bias_1',
+          studentName: 'นักเรียน ทดสอบ1',
+          gradeRoom: 'ป.6/1',
+          tool: 'Scratch',
+          artifactTitle: 'เกมคณิต',
+          dateText: '1 ก.ค. 70',
+          evaluatorName: 'ครู',
+          problemSolving: 4,
+          blockLogic: 4,
+          debugging: 4,
+          realLifeUse: 4,
+          notes: '',
+        },
+      ],
+    });
+
+    const kpi1Same = summarySameStudent.officialKpis.find((k) => k.kpiNo === 1);
+    const kpi2Bias = summarySameStudent.officialKpis.find((k) => k.kpiNo === 2);
+    expect(kpi1Same?.achievedPercent).toBe(50);
+    expect(kpi2Bias?.achievedPercent).toBe(10);
+
+    // Grading 1 passing artifact for a previously UNPASSED student (#6) raises KPI #1 to 6/10 = 60%
+    const summaryUnpassedStudent = computeProject2570Summary({
+      roster: roster10,
+      examHistory: [],
+      sessions: INITIAL_PRACTICE_SESSIONS_2570,
+      behaviorRecords: [],
+      surveys: [],
+      contestEntries: [],
+      codingArtifactEvals: [
+        {
+          id: 'ca_bias_6',
+          studentName: 'นักเรียน ทดสอบ6',
+          gradeRoom: 'ป.6/1',
+          tool: 'Micro:bit',
+          artifactTitle: 'เซนเซอร์วัดแสง',
+          dateText: '2 ก.ค. 70',
+          evaluatorName: 'ครู',
+          problemSolving: 4,
+          blockLogic: 4,
+          debugging: 3,
+          realLifeUse: 3,
+          notes: '',
+        },
+      ],
+    });
+    expect(summaryUnpassedStudent.officialKpis.find((k) => k.kpiNo === 1)?.achievedPercent).toBe(60);
+
+    // Unified targetStudents denominator: 2 roster students + 1 external project author in Activity 4 => targetStudents === 3 across ALL 4 activities
+    const autoUnified = autoComputePracticeSessionsFromData({
+      sessions: getDefaultProject2570State().sessions,
+      roster: roster10.slice(0, 2),
+      projects: [
+        {
+          id: 'p_ext_1',
+          title: 'โครงงานภายนอก',
+          studentName: 'ด.ญ. นักเรียน นอกบัญชี',
+          grade: 'ป.6/2',
+          tool: 'Scratch',
+          description: 'โครงงานสร้างสรรค์',
+          thumbnailUrl: '',
+          codeHighlights: '',
+          reflectionNote: '',
+          likes: 1,
+          stage: 'final',
+          tags: [],
+        },
+      ],
+      behaviorRecords: [],
+      surveys: [],
+      examHistory: [],
+    });
+    expect(autoUnified.byActivity[1].targetStudents).toBe(3);
+    expect(autoUnified.byActivity[2].targetStudents).toBe(3);
+    expect(autoUnified.byActivity[3].targetStudents).toBe(3);
+    expect(autoUnified.byActivity[4].targetStudents).toBe(3);
+  });
 });
+
+
+
+

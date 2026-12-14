@@ -111,6 +111,14 @@ describe('studentSearchUtils', () => {
       expect(matchesFlexibleSearch('4/2', ['ด.ช. กิตติ'], ['ป.4 ห้อง 2'])).toBe(true);
       expect(matchesFlexibleSearch('ประถมศึกษาปีที่ 4/2', ['ด.ช. กิตติ'], ['ป.4/2'])).toBe(true);
     });
+
+    it('matches Thai student title aliases (ด.ช. <-> เด็กชาย, ด.ญ. <-> เด็กหญิง) and grades 1–6 rooms', () => {
+      expect(matchesFlexibleSearch('ด.ช. พร', ['เด็กชาย พรชัย ใจดี'], ['ป.6/2'])).toBe(true);
+      expect(matchesFlexibleSearch('ด.ช.พร', ['เด็กชาย พรชัย ใจดี'], ['ป.6/2'])).toBe(true);
+      expect(matchesFlexibleSearch('เด็กหญิง กานดา', ['ด.ญ. กานดา รักธรรมชาติ'], ['ชั้นประถมศึกษาปีที่ 2/1'])).toBe(true);
+      expect(matchesFlexibleSearch('2-1', ['ด.ญ. กานดา'], ['ชั้นประถมศึกษาปีที่ 2/1'])).toBe(true);
+      expect(matchesFlexibleSearch('ป.2/1', ['ด.ญ. กานดา'], ['ชั้นประถมศึกษาปีที่ 2/1'])).toBe(true);
+    });
   });
 
   describe('sortThaiRoomLabels', () => {

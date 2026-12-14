@@ -4,7 +4,7 @@ import type {
   UserProfile,
   VirtualClassroomRoom,
 } from '../types/index.ts';
-import { matchesFlexibleSearch } from './studentSearchUtils.ts';
+import { matchesFlexibleSearch, parseThaiGradeAndRoom } from './studentSearchUtils.ts';
 
 export const BUILT_IN_VIRTUAL_ROOM_CODES = ['COD-2026', 'CK-P4-02', 'CYBER-401'] as const;
 
@@ -101,6 +101,7 @@ export function mergeAssignmentsWithSubmissions(
 
 export type StudentHomeworkStatus = 'not_submitted' | 'submitted' | 'graded';
 export type StudentHomeworkFilterStatus = 'all' | StudentHomeworkStatus;
+export type StudentGradeLevelFilter = 'all' | 'p4' | 'p5' | 'p6';
 
 export interface VirtualClassroomMemberLike {
   memberId: string;
@@ -254,21 +255,28 @@ export function buildStudentHomeworkDirectory(
 }
 
 /**
- * Filters the unified student homework directory by search query and homework status.
- * When filtering by a specific homework status (not_submitted / submitted / graded),
- * teachers are automatically excluded so only students are shown.
+ * Filters the unified student homework directory by search query, homework status, and grade level.
+ * When filtering by a specific homework status or grade level (ป.4 / ป.5 / ป.6),
+ * teachers are automatically excluded so only matching students are shown.
  */
 export function filterStudentHomeworkDirectory(
   entries: readonly StudentHomeworkSummaryEntry[],
   options: {
     searchQuery?: string;
     statusFilter?: StudentHomeworkFilterStatus;
+    gradeFilter?: StudentGradeLevelFilter;
   }
 ): StudentHomeworkSummaryEntry[] {
   const q = (options.searchQuery || '').trim();
   const statusFilter = options.statusFilter || 'all';
+  const gradeFilter = options.gradeFilter || 'all';
 
   return entries.filter((entry) => {
+    if (gradeFilter !== 'all') {
+      if (entry.role !== 'student') return false;
+      if (parseThaiGradeAndRoom(entry.grade).gradeBucket !== gradeFilter) return false;
+    }
+
     if (statusFilter !== 'all') {
       if (entry.role !== 'student') return false;
       if (entry.homeworkStatus !== statusFilter) return false;

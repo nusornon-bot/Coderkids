@@ -2,6 +2,7 @@ import type { ShowcaseProject } from '../types/index.ts';
 import type { PorPor5StudentRecord } from './porPor5SyncStore.ts';
 import type { LocalExamAttemptRecord } from './examHistoryStore.ts';
 import type { CloudProject2570ResourceLog } from '../services/firestoreService.ts';
+import { getDigitalResourceTitle } from './digitalResourceTracker.ts';
 
 export type ProjectActivityNo = 1 | 2 | 3 | 4;
 
@@ -360,9 +361,12 @@ export interface PracticeHoursSummary {
   meets40HourPlanned: boolean;
   meets40HourCompleted: boolean;
   progressPercent: number;
+  plannedCompletionPercent: number;
   avgAttendancePercent: number;
+  conductedAvgAttendancePercent: number;
   totalSessions: number;
   completedSessions: number;
+  inProgressSessions: number;
   byActivity: Record<
     ProjectActivityNo,
     {
@@ -370,6 +374,7 @@ export interface PracticeHoursSummary {
       completedHours: number;
       sessionsCount: number;
       avgAttendancePercent: number;
+      conductedAvgAttendancePercent: number;
     }
   >;
 }
@@ -378,24 +383,27 @@ export function computePracticeHoursSummary(
   sessions: PracticeSessionRecord[]
 ): PracticeHoursSummary {
   const byActivity: PracticeHoursSummary['byActivity'] = {
-    1: { plannedHours: 0, completedHours: 0, sessionsCount: 0, avgAttendancePercent: 0 },
-    2: { plannedHours: 0, completedHours: 0, sessionsCount: 0, avgAttendancePercent: 0 },
-    3: { plannedHours: 0, completedHours: 0, sessionsCount: 0, avgAttendancePercent: 0 },
-    4: { plannedHours: 0, completedHours: 0, sessionsCount: 0, avgAttendancePercent: 0 },
+    1: { plannedHours: 0, completedHours: 0, sessionsCount: 0, avgAttendancePercent: 0, conductedAvgAttendancePercent: 0 },
+    2: { plannedHours: 0, completedHours: 0, sessionsCount: 0, avgAttendancePercent: 0, conductedAvgAttendancePercent: 0 },
+    3: { plannedHours: 0, completedHours: 0, sessionsCount: 0, avgAttendancePercent: 0, conductedAvgAttendancePercent: 0 },
+    4: { plannedHours: 0, completedHours: 0, sessionsCount: 0, avgAttendancePercent: 0, conductedAvgAttendancePercent: 0 },
   };
 
   let totalPlannedHours = 0;
   let totalCompletedHours = 0;
   let inProgressHours = 0;
   let completedSessions = 0;
+  let inProgressSessions = 0;
   let attendanceRatioSum = 0;
   let attendanceCount = 0;
+  let conductedRatioSum = 0;
+  let conductedCount = 0;
 
-  const actAttSum: Record<ProjectActivityNo, { sum: number; count: number }> = {
-    1: { sum: 0, count: 0 },
-    2: { sum: 0, count: 0 },
-    3: { sum: 0, count: 0 },
-    4: { sum: 0, count: 0 },
+  const actAttSum: Record<ProjectActivityNo, { sum: number; count: number; condSum: number; condCount: number }> = {
+    1: { sum: 0, count: 0, condSum: 0, condCount: 0 },
+    2: { sum: 0, count: 0, condSum: 0, condCount: 0 },
+    3: { sum: 0, count: 0, condSum: 0, condCount: 0 },
+    4: { sum: 0, count: 0, condSum: 0, condCount: 0 },
   };
 
   for (const s of sessions) {
@@ -412,6 +420,7 @@ export function computePracticeHoursSummary(
       if (act) act.completedHours += hrs;
     } else if (s.status === 'in_progress') {
       inProgressHours += hrs;
+      inProgressSessions += 1;
     }
     if (s.targetParticipants > 0) {
       const ratio = Math.min(100, Math.round((Math.max(0, s.participantCount) / s.targetParticipants) * 100));
@@ -419,16 +428,25 @@ export function computePracticeHoursSummary(
       attendanceCount += 1;
       actAttSum[s.activityNo].sum += ratio;
       actAttSum[s.activityNo].count += 1;
+      if (s.status !== 'planned' || s.participantCount > 0) {
+        conductedRatioSum += ratio;
+        conductedCount += 1;
+        actAttSum[s.activityNo].condSum += ratio;
+        actAttSum[s.activityNo].condCount += 1;
+      }
     }
   }
 
   ([1, 2, 3, 4] as ProjectActivityNo[]).forEach((k) => {
     const a = actAttSum[k];
     byActivity[k].avgAttendancePercent = a.count > 0 ? Math.round(a.sum / a.count) : 0;
+    byActivity[k].conductedAvgAttendancePercent = a.condCount > 0 ? Math.round(a.condSum / a.condCount) : 0;
   });
 
   const targetHours = CODER_KIDS_PROJECT_2570_META.targetHours;
   const progressPercent = Math.min(100, Math.round((totalCompletedHours / targetHours) * 100));
+  const plannedCompletionPercent =
+    totalPlannedHours > 0 ? Math.min(100, Math.round((totalCompletedHours / totalPlannedHours) * 100)) : 0;
 
   return {
     totalPlannedHours,
@@ -438,9 +456,12 @@ export function computePracticeHoursSummary(
     meets40HourPlanned: totalPlannedHours >= targetHours,
     meets40HourCompleted: totalCompletedHours >= targetHours,
     progressPercent,
+    plannedCompletionPercent,
     avgAttendancePercent: attendanceCount > 0 ? Math.round(attendanceRatioSum / attendanceCount) : 0,
+    conductedAvgAttendancePercent: conductedCount > 0 ? Math.round(conductedRatioSum / conductedCount) : 0,
     totalSessions: sessions.length,
     completedSessions,
+    inProgressSessions,
     byActivity,
   };
 }
@@ -463,11 +484,11 @@ export interface AutoPracticeCalcResult {
 
 /**
  * Automatically computes real participant counts, target participants (from real PorPor5 roster),
- * and completion statuses for all 40-hour practice sessions based on real synced student data:
+ * and completion statuses for all practice sessions based on real synced student data:
  * - Activity 1 (ICT ปลอดภัย): Module 1 / PDPA scores (pdpaScore, indicator4) & Activity 1 behavior evals
- * - Activity 2 (คิดอย่างนักโค้ดดิ้ง): Module 2 / CT Logic scores (logicScore, indicator1) & exams/evals
- * - Activity 3 (ชั่วโมงโปรแกรมเมอร์รุ่นจิ๋ว): Module 3 / Coding Lab scores (codingScore, indicator2) & evals
- * - Activity 4 (สุดยอดนักสร้างสรรค์ดิจิทัล): Module 4 / Showcase scores (showcaseScore, indicator3), submitted projects & satisfaction surveys
+ * - Activity 2 (คิดอย่างนักโค้ดดิ้ง): Module 2 / CT Logic scores (logicScore, indicator1), exams & evals
+ * - Activity 3 (ชั่วโมงโปรแกรมเมอร์รุ่นจิ๋ว): Module 3 / Coding Lab scores (codingScore, indicator2), coding artifacts & evals
+ * - Activity 4 (สุดยอดนักสร้างสรรค์ดิจิทัล): Module 4 / Showcase scores (showcaseScore, indicator3), submitted projects & surveys
  */
 export function autoComputePracticeSessionsFromData(params: {
   sessions: PracticeSessionRecord[];
@@ -476,98 +497,169 @@ export function autoComputePracticeSessionsFromData(params: {
   behaviorRecords: BehaviorDiscussionRecord[];
   surveys: SatisfactionSurveyRecord[];
   examHistory: LocalExamAttemptRecord[];
+  codingArtifactEvals?: CodingArtifactEvalRecord[];
 }): AutoPracticeCalcResult {
-  const { sessions, roster, projects, behaviorRecords, surveys, examHistory } = params;
-  const totalRealStudents = roster.length;
-  const targetStudents = totalRealStudents > 0 ? totalRealStudents : 0;
+  const {
+    sessions,
+    roster,
+    projects,
+    behaviorRecords,
+    surveys,
+    examHistory,
+    codingArtifactEvals = [],
+  } = params;
 
-  const uniqueNameCount = (names: string[]) => {
-    const set = new Set(names.map((n) => n.trim().toLowerCase()).filter(Boolean));
-    return set.size;
+  const studentKey = (name?: string, fallbackId?: string) =>
+    normalizeStudentNameForMatch(name || '') || (fallbackId || '').trim().toLowerCase();
+
+  const rosterKeys = new Set<string>();
+  for (const r of roster) {
+    const k = studentKey(r.name, r.id);
+    if (k) rosterKeys.add(k);
+  }
+  const totalRealStudents = rosterKeys.size;
+
+  const behaviorKeysByAct = (actNo: ProjectActivityNo, passedOnly = false) => {
+    const set = new Set<string>();
+    for (const b of behaviorRecords) {
+      if (b.activityNo !== actNo) continue;
+      if (passedOnly && !evaluateBehaviorRecord(b).passedGoodOrAbove) continue;
+      const k = studentKey(b.studentName, b.ownerId || b.id);
+      if (k) set.add(k);
+    }
+    return set;
   };
 
-  const countBehaviorByAct = (actNo: ProjectActivityNo) =>
-    uniqueNameCount(behaviorRecords.filter((b) => b.activityNo === actNo).map((b) => b.studentName));
-
   // Activity 1: PDPA / Digital Citizenship (Module 1 & Indicator 4)
-  const act1ActiveRoster = roster.filter(
-    (s) => (Number(s.pdpaScore) || 0) > 0 || (Number(s.indicator4) || 0) >= 2
-  ).length;
-  const act1CompletedRoster = roster.filter(
-    (s) => (Number(s.pdpaScore) || 0) >= 12 || (Number(s.indicator4) || 0) >= 3
-  ).length;
-  const act1BehaviorCount = countBehaviorByAct(1);
-  const act1Active = Math.max(act1ActiveRoster, act1BehaviorCount);
-  const act1Completed = Math.max(act1CompletedRoster, act1BehaviorCount);
+  const act1ActiveSet = new Set<string>();
+  const act1CompletedSet = new Set<string>();
+  let act1ActiveRosterCount = 0;
+  for (const s of roster) {
+    const k = studentKey(s.name, s.id);
+    if (!k) continue;
+    const isCompleted = Boolean(s.completedModules?.safety) || (Number(s.pdpaScore) || 0) >= 12 || (Number(s.indicator4) || 0) >= 3;
+    const isActive = isCompleted || (Number(s.pdpaScore) || 0) > 0 || (Number(s.indicator4) || 0) >= 2;
+    if (isActive) {
+      act1ActiveSet.add(k);
+      act1ActiveRosterCount += 1;
+    }
+    if (isCompleted) act1CompletedSet.add(k);
+  }
+  const act1BehaviorSet = behaviorKeysByAct(1);
+  act1BehaviorSet.forEach((k) => act1ActiveSet.add(k));
+  behaviorKeysByAct(1, true).forEach((k) => act1CompletedSet.add(k));
 
   // Activity 2: Computational Thinking & Flowchart (Module 2 & Indicator 1)
-  const act2ActiveRoster = roster.filter(
-    (s) => (Number(s.logicScore) || 0) > 0 || (Number(s.indicator1) || 0) >= 2
-  ).length;
-  const act2CompletedRoster = roster.filter(
-    (s) => (Number(s.logicScore) || 0) >= 12 || (Number(s.indicator1) || 0) >= 3
-  ).length;
-  const act2BehaviorCount = countBehaviorByAct(2);
-  const act2ExamBoost = examHistory.length > 0 ? 1 : 0;
-  const act2Active = Math.max(act2ActiveRoster, act2BehaviorCount, act2ExamBoost);
-  const act2Completed = Math.max(act2CompletedRoster, act2BehaviorCount);
+  const act2ActiveSet = new Set<string>();
+  const act2CompletedSet = new Set<string>();
+  let act2ActiveRosterCount = 0;
+  let rosterExamCount = 0;
+  for (const s of roster) {
+    const k = studentKey(s.name, s.id);
+    if (!k) continue;
+    const hasRosterExam = Boolean(s.examAttempts && s.examAttempts.length > 0);
+    if (hasRosterExam) rosterExamCount += s.examAttempts!.length;
+    const isCompleted = Boolean(s.completedModules?.thinking) || (Number(s.logicScore) || 0) >= 12 || (Number(s.indicator1) || 0) >= 3;
+    const isActive = isCompleted || (Number(s.logicScore) || 0) > 0 || (Number(s.indicator1) || 0) >= 2 || hasRosterExam;
+    if (isActive) {
+      act2ActiveSet.add(k);
+      act2ActiveRosterCount += 1;
+    }
+    if (isCompleted) act2CompletedSet.add(k);
+  }
+  const act2BehaviorSet = behaviorKeysByAct(2);
+  act2BehaviorSet.forEach((k) => act2ActiveSet.add(k));
+  behaviorKeysByAct(2, true).forEach((k) => act2CompletedSet.add(k));
+  if (roster.length === 0 && examHistory.length > 0 && act2ActiveSet.size === 0) {
+    act2ActiveSet.add('local_exam_learner');
+  }
 
-  // Activity 3: Coding Lab Scratch / Micro:bit (Module 3 & Indicator 2)
-  const act3ActiveRoster = roster.filter(
-    (s) => (Number(s.codingScore) || 0) > 0 || (Number(s.indicator2) || 0) >= 2
-  ).length;
-  const act3CompletedRoster = roster.filter(
-    (s) => (Number(s.codingScore) || 0) >= 15 || (Number(s.indicator2) || 0) >= 3
-  ).length;
-  const act3BehaviorCount = countBehaviorByAct(3);
-  const act3Active = Math.max(act3ActiveRoster, act3BehaviorCount);
-  const act3Completed = Math.max(act3CompletedRoster, act3BehaviorCount);
+  // Activity 3: Coding Lab Scratch / Micro:bit (Module 3 & Indicator 2 & Deliverable #10 Coding Artifacts)
+  const act3ActiveSet = new Set<string>();
+  const act3CompletedSet = new Set<string>();
+  let act3ActiveRosterCount = 0;
+  for (const s of roster) {
+    const k = studentKey(s.name, s.id);
+    if (!k) continue;
+    const isCompleted = Boolean(s.completedModules?.codingLab) || (Number(s.codingScore) || 0) >= 15 || (Number(s.indicator2) || 0) >= 3;
+    const isActive = isCompleted || (Number(s.codingScore) || 0) > 0 || (Number(s.indicator2) || 0) >= 2;
+    if (isActive) {
+      act3ActiveSet.add(k);
+      act3ActiveRosterCount += 1;
+    }
+    if (isCompleted) act3CompletedSet.add(k);
+  }
+  const act3BehaviorSet = behaviorKeysByAct(3);
+  act3BehaviorSet.forEach((k) => act3ActiveSet.add(k));
+  behaviorKeysByAct(3, true).forEach((k) => act3CompletedSet.add(k));
+  const act3ArtifactSet = new Set<string>();
+  for (const art of codingArtifactEvals) {
+    const k = studentKey(art.studentName, art.id);
+    if (!k) continue;
+    act3ArtifactSet.add(k);
+    act3ActiveSet.add(k);
+    if (evaluateCodingArtifact(art).passed) {
+      act3CompletedSet.add(k);
+    }
+  }
 
-  // Activity 4: Digital Creator Showcase / Contest / Satisfaction Survey (Module 4 & Indicator 3)
-  const act4ActiveRoster = roster.filter(
-    (s) => (Number(s.showcaseScore) || 0) > 0 || (Number(s.indicator3) || 0) >= 2
-  ).length;
-  const act4CompletedRoster = roster.filter(
-    (s) => (Number(s.showcaseScore) || 0) >= 10 || (Number(s.indicator3) || 0) >= 3
-  ).length;
-  const uniqueProjectAuthors = uniqueNameCount(projects.map((p) => p.studentName));
-  const uniqueSurveyRespondents = uniqueNameCount(surveys.map((s) => s.respondentName));
-  const act4BehaviorCount = countBehaviorByAct(4);
-  const act4Active = Math.max(
-    act4ActiveRoster,
-    uniqueProjectAuthors,
-    uniqueSurveyRespondents,
-    act4BehaviorCount
-  );
-  const act4Completed = Math.max(
-    act4CompletedRoster,
-    uniqueProjectAuthors,
-    act4BehaviorCount
-  );
+  // Activity 4: Digital Creator Showcase / Contest / Survey (Module 4 & Indicator 3)
+  const act4ActiveSet = new Set<string>();
+  const act4CompletedSet = new Set<string>();
+  let act4ActiveRosterCount = 0;
+  for (const s of roster) {
+    const k = studentKey(s.name, s.id);
+    if (!k) continue;
+    const isCompleted = Boolean(s.completedModules?.showcase) || (Number(s.showcaseScore) || 0) >= 10 || (Number(s.indicator3) || 0) >= 3;
+    const isActive = isCompleted || (Number(s.showcaseScore) || 0) > 0 || (Number(s.indicator3) || 0) >= 2;
+    if (isActive) {
+      act4ActiveSet.add(k);
+      act4ActiveRosterCount += 1;
+    }
+    if (isCompleted) act4CompletedSet.add(k);
+  }
+  const projectAuthorsSet = new Set<string>();
+  for (const p of projects) {
+    const k = studentKey(p.studentName, p.id);
+    if (!k) continue;
+    projectAuthorsSet.add(k);
+    act4ActiveSet.add(k);
+    act4CompletedSet.add(k);
+  }
+  const surveyRespondentsSet = new Set<string>();
+  for (const sv of surveys) {
+    const k = studentKey(sv.respondentName, sv.ownerId || sv.id);
+    if (!k) continue;
+    surveyRespondentsSet.add(k);
+    act4ActiveSet.add(k);
+  }
+  const act4BehaviorSet = behaviorKeysByAct(4);
+  act4BehaviorSet.forEach((k) => act4ActiveSet.add(k));
+  behaviorKeysByAct(4, true).forEach((k) => act4CompletedSet.add(k));
 
   const rawByAct: Record<
     ProjectActivityNo,
-    { active: number; completed: number; sourceSummary: string }
+    { activeSet: Set<string>; completedSet: Set<string>; sourceSummary: string }
   > = {
     1: {
-      active: act1Active,
-      completed: act1Completed,
-      sourceSummary: `โมดูล 1 PDPA/ตัวชี้วัด 4 (${act1ActiveRoster} คน) · ประเมินพฤติกรรม (${act1BehaviorCount} คน)`,
+      activeSet: act1ActiveSet,
+      completedSet: act1CompletedSet,
+      sourceSummary: `โมดูล 1 PDPA/ตัวชี้วัด 4 (${act1ActiveRosterCount} คน) · ประเมินพฤติกรรม (${act1BehaviorSet.size} คน)`,
     },
     2: {
-      active: act2Active,
-      completed: act2Completed,
-      sourceSummary: `โมดูล 2 การคิดเชิงคำนวณ/ตัวชี้วัด 1 (${act2ActiveRoster} คน) · ประวัติสอบ (${examHistory.length} ครั้ง)`,
+      activeSet: act2ActiveSet,
+      completedSet: act2CompletedSet,
+      sourceSummary: `โมดูล 2 การคิดเชิงคำนวณ/ตัวชี้วัด 1 (${act2ActiveRosterCount} คน) · ผลสอบผู้เรียน (${rosterExamCount || examHistory.length} ครั้ง)`,
     },
     3: {
-      active: act3Active,
-      completed: act3Completed,
-      sourceSummary: `โมดูล 3 Coding Lab/ตัวชี้วัด 2 (${act3ActiveRoster} คน) · ประเมินพฤติกรรม (${act3BehaviorCount} คน)`,
+      activeSet: act3ActiveSet,
+      completedSet: act3CompletedSet,
+      sourceSummary: `โมดูล 3 Coding Lab/ตัวชี้วัด 2 (${act3ActiveRosterCount} คน) · ชิ้นงานโค้ด (${act3ArtifactSet.size} คน) · พฤติกรรม (${act3BehaviorSet.size} คน)`,
     },
     4: {
-      active: act4Active,
-      completed: act4Completed,
-      sourceSummary: `โมดูล 4 Showcase (${act4ActiveRoster} คน) · โครงงาน (${uniqueProjectAuthors} คน) · พึงพอใจ (${uniqueSurveyRespondents} คน)`,
+      activeSet: act4ActiveSet,
+      completedSet: act4CompletedSet,
+      sourceSummary: `โมดูล 4 Showcase (${act4ActiveRosterCount} คน) · โครงงาน (${projectAuthorsSet.size} คน) · แบบสอบถาม (${surveyRespondentsSet.size} คน)`,
     },
   };
 
@@ -582,15 +674,28 @@ export function autoComputePracticeSessionsFromData(params: {
   const nextSessions = sessions.map((s) => ({ ...s }));
   const byActivity = {} as Record<ProjectActivityNo, AutoPracticeActivityBreakdown>;
 
+  const unifiedProjectKeys = new Set<string>([
+    ...rosterKeys,
+    ...act1ActiveSet,
+    ...act2ActiveSet,
+    ...act3ActiveSet,
+    ...act4ActiveSet,
+  ]);
+  const unifiedTargetFromReal = unifiedProjectKeys.size;
+
   ([1, 2, 3, 4] as ProjectActivityNo[]).forEach((actNo) => {
     const idxs = indicesByAct[actNo];
     const info = rawByAct[actNo];
     const effectiveTarget =
-      targetStudents > 0
-        ? Math.max(targetStudents, info.active)
-        : Math.max(info.active, idxs.length > 0 ? nextSessions[idxs[0]].targetParticipants : 120);
-    const activeClamped = Math.min(effectiveTarget, Math.max(0, info.active));
-    const completedClamped = Math.min(effectiveTarget, Math.max(0, info.completed));
+      totalRealStudents > 0
+        ? unifiedTargetFromReal
+        : Math.max(
+            unifiedProjectKeys.size,
+            info.activeSet.size,
+            idxs.length > 0 ? nextSessions[idxs[0]].targetParticipants : 120
+          );
+    const activeClamped = Math.min(effectiveTarget, info.activeSet.size);
+    const completedClamped = Math.min(activeClamped, info.completedSet.size);
 
     let completedSessionsTarget = 0;
     let hasInProgressTail = false;
@@ -614,7 +719,7 @@ export function autoComputePracticeSessionsFromData(params: {
     }
 
     idxs.forEach((sessionIdx, pos) => {
-      const targetForRow = targetStudents > 0 ? effectiveTarget : nextSessions[sessionIdx].targetParticipants;
+      const targetForRow = totalRealStudents > 0 ? effectiveTarget : nextSessions[sessionIdx].targetParticipants;
       let status: PracticeSessionRecord['status'] = 'planned';
       let participantCount = 0;
 
@@ -706,6 +811,7 @@ export function autoComputeStudentPracticeSessions(params: {
   behaviorRecords: BehaviorDiscussionRecord[];
   surveys: SatisfactionSurveyRecord[];
   examHistory: LocalExamAttemptRecord[];
+  codingArtifactEvals?: CodingArtifactEvalRecord[];
 }): AutoPracticeCalcResult {
   const {
     sessions,
@@ -717,6 +823,7 @@ export function autoComputeStudentPracticeSessions(params: {
     behaviorRecords,
     surveys,
     examHistory,
+    codingArtifactEvals = [],
   } = params;
 
   const targetIdentity = { uid: studentUid, name: studentName };
@@ -735,6 +842,9 @@ export function autoComputeStudentPracticeSessions(params: {
   );
   const mySurveys = surveys.filter((s) =>
     matchesStudentIdentity(s, targetIdentity)
+  );
+  const myCodingArtifacts = codingArtifactEvals.filter((a) =>
+    matchesStudentIdentity({ studentName: a.studentName }, targetIdentity)
   );
 
   const hasBehaviorAct = (actNo: ProjectActivityNo) =>
@@ -757,8 +867,13 @@ export function autoComputeStudentPracticeSessions(params: {
   const act2Started =
     act2Completed || logicScore > 0 || ind1 >= 2 || hasBehaviorAct(2) || examHistory.length > 0;
 
-  const act3Completed = Boolean(moduleProgress?.codingLab) || codingScore >= 15 || ind2 >= 3;
-  const act3Started = act3Completed || codingScore > 0 || ind2 >= 2 || hasBehaviorAct(3);
+  const act3Completed =
+    Boolean(moduleProgress?.codingLab) ||
+    codingScore >= 15 ||
+    ind2 >= 3 ||
+    myCodingArtifacts.some((a) => evaluateCodingArtifact(a).passed);
+  const act3Started =
+    act3Completed || codingScore > 0 || ind2 >= 2 || hasBehaviorAct(3) || myCodingArtifacts.length > 0;
 
   const act4Completed =
     Boolean(moduleProgress?.showcase) ||
@@ -798,7 +913,7 @@ export function autoComputeStudentPracticeSessions(params: {
       started: act3Started,
       completed: act3Completed,
       sourceSummary: act3Completed
-        ? 'ผ่านโมดูล 3 ห้องปฏิบัติการโค้ดดิ้งแล้ว'
+        ? `ผ่านโมดูล 3 ห้องปฏิบัติการโค้ดดิ้งแล้ว${myCodingArtifacts.length > 0 ? ` (ชิ้นงาน ${myCodingArtifacts.length} ชิ้น)` : ''}`
         : act3Started
         ? 'กำลังฝึกปฏิบัติ Scratch / Micro:bit / Debug Lab'
         : 'ยังไม่เริ่มเรียนโมดูล 3',
@@ -809,7 +924,7 @@ export function autoComputeStudentPracticeSessions(params: {
       sourceSummary: act4Completed
         ? `ผ่านโมดูล 4 Showcase แล้ว (ผลงาน ${myProjects.length} ชิ้น)`
         : act4Started
-        ? `กำลังดำเนินการกิจกรรมที่ 4 (ประเมินความพึงพอใจ ${mySurveys.length > 0 ? 'แล้ว' : 'ยังไม่ส่ง'})`
+        ? `กำลังดำเนินการกิจกรรมที่ 4 (แบบสอบถาม ${mySurveys.length > 0 ? 'ส่งแล้ว' : 'ยังไม่ส่ง'})`
         : 'ยังไม่เริ่มส่งโครงงานในโมดูล 4',
     },
   };
@@ -828,6 +943,7 @@ export function autoComputeStudentPracticeSessions(params: {
     const idxs = indicesByAct[actNo];
     const info = personalActState[actNo];
     const completedSessionsCount = info.completed ? idxs.length : 0;
+    let participatedSessions = 0;
 
     idxs.forEach((sessionIdx, pos) => {
       let status: PracticeSessionRecord['status'] = 'planned';
@@ -836,9 +952,11 @@ export function autoComputeStudentPracticeSessions(params: {
       if (info.completed) {
         status = 'completed';
         participantCount = 1;
+        participatedSessions += 1;
       } else if (info.started && pos === 0) {
         status = 'in_progress';
         participantCount = 1;
+        participatedSessions += 1;
       }
 
       nextSessions[sessionIdx] = {
@@ -853,7 +971,7 @@ export function autoComputeStudentPracticeSessions(params: {
       activeStudents: info.started ? 1 : 0,
       completedStudents: info.completed ? 1 : 0,
       targetStudents: 1,
-      attendancePercent: info.completed ? 100 : info.started ? 50 : 0,
+      attendancePercent: idxs.length > 0 ? Math.round((participatedSessions / idxs.length) * 100) : 0,
       completedSessionsCount,
       totalSessionsCount: idxs.length,
       sourceSummary: info.sourceSummary,
@@ -870,7 +988,7 @@ export function autoComputeStudentPracticeSessions(params: {
 // ---------------------------------------------------------------------------
 // 2. Technology Usage Behavior & Classroom Discussion Evaluation (KPI #3)
 // ---------------------------------------------------------------------------
-export type BehaviorEvaluatorRole = 'teacher' | 'student';
+export type BehaviorEvaluatorRole = 'teacher' | 'student' | 'system';
 
 export type BehaviorCriterionKey =
   | 'safeUsage'
@@ -1054,7 +1172,7 @@ export interface BehaviorDiscussionRecord {
   gradeRoom: string;
   activityNo: ProjectActivityNo;
   dateText: string;
-  evaluatorRole?: BehaviorEvaluatorRole; // 'teacher' = ครูประเมินนักเรียน, 'student' = นักเรียนประเมินตนเอง
+  evaluatorRole?: BehaviorEvaluatorRole; // 'teacher' = ครูประเมินนักเรียน, 'student' = นักเรียนประเมินตนเอง, 'system' = ระบบประเมินอัตโนมัติ
   evaluatorName?: string;
   ownerId?: string;
   // แบบบันทึกพฤติกรรมการใช้งานเทคโนโลยี (1–4)
@@ -1166,10 +1284,15 @@ export interface BehaviorSummary {
   discussionAvg4: number;
   passGoodCount: number;
   passGoodPercent: number;
+  uniqueStudentsCount: number;
+  uniqueStudentsPassedCount: number;
+  uniqueStudentsPassedPercent: number;
   teacherCount: number;
   studentSelfCount: number;
+  systemCount: number;
   teacherAvgPercent: number;
   studentSelfAvgPercent: number;
+  systemAvgPercent: number;
 }
 
 export function computeBehaviorSummary(records: BehaviorDiscussionRecord[]): BehaviorSummary {
@@ -1182,10 +1305,15 @@ export function computeBehaviorSummary(records: BehaviorDiscussionRecord[]): Beh
       discussionAvg4: 0,
       passGoodCount: 0,
       passGoodPercent: 0,
+      uniqueStudentsCount: 0,
+      uniqueStudentsPassedCount: 0,
+      uniqueStudentsPassedPercent: 0,
       teacherCount: 0,
       studentSelfCount: 0,
+      systemCount: 0,
       teacherAvgPercent: 0,
       studentSelfAvgPercent: 0,
+      systemAvgPercent: 0,
     };
   }
   let sum24 = 0;
@@ -1193,9 +1321,19 @@ export function computeBehaviorSummary(records: BehaviorDiscussionRecord[]): Beh
   let sumDisc = 0;
   let passGoodCount = 0;
   let teacherCount = 0;
-  let teacherPctSum = 0;
+  let teacherSum24 = 0;
   let studentSelfCount = 0;
-  let studentSelfPctSum = 0;
+  let studentSelfSum24 = 0;
+  let systemCount = 0;
+  let systemSum24 = 0;
+
+  // Per-student authoritative resolution for KPI #3 (priority: teacher > system > student per activity)
+  const rolePriority = (role?: BehaviorEvaluatorRole) =>
+    role === 'student' ? 1 : role === 'system' ? 2 : 3;
+  const studentActivityBest = new Map<
+    string,
+    Map<ProjectActivityNo, { priority: number; totalSum: number; count: number }>
+  >();
 
   for (const r of records) {
     const c = evaluateBehaviorRecord(r);
@@ -1205,12 +1343,53 @@ export function computeBehaviorSummary(records: BehaviorDiscussionRecord[]): Beh
     if (c.passedGoodOrAbove) passGoodCount += 1;
     if (r.evaluatorRole === 'student') {
       studentSelfCount += 1;
-      studentSelfPctSum += c.percent;
+      studentSelfSum24 += c.totalScore24;
+    } else if (r.evaluatorRole === 'system') {
+      systemCount += 1;
+      systemSum24 += c.totalScore24;
     } else {
       teacherCount += 1;
-      teacherPctSum += c.percent;
+      teacherSum24 += c.totalScore24;
+    }
+
+    const stuKey =
+      normalizeStudentNameForMatch(r.studentName || '') ||
+      (r.ownerId || r.id || '').trim().toLowerCase();
+    if (stuKey) {
+      let actMap = studentActivityBest.get(stuKey);
+      if (!actMap) {
+        actMap = new Map();
+        studentActivityBest.set(stuKey, actMap);
+      }
+      const prio = rolePriority(r.evaluatorRole);
+      const existing = actMap.get(r.activityNo);
+      if (!existing || prio > existing.priority) {
+        actMap.set(r.activityNo, { priority: prio, totalSum: c.totalScore24, count: 1 });
+      } else if (prio === existing.priority) {
+        existing.totalSum += c.totalScore24;
+        existing.count += 1;
+      }
     }
   }
+
+  let uniqueStudentsPassedCount = 0;
+  studentActivityBest.forEach((actMap) => {
+    let stuActScoreSum = 0;
+    let actCount = 0;
+    actMap.forEach((entry) => {
+      stuActScoreSum += entry.totalSum / Math.max(1, entry.count);
+      actCount += 1;
+    });
+    const avg24 = actCount > 0 ? stuActScoreSum / actCount : 0;
+    if (Math.round((avg24 / 24) * 100) >= 70) {
+      uniqueStudentsPassedCount += 1;
+    }
+  });
+  const uniqueStudentsCount = studentActivityBest.size;
+  const uniqueStudentsPassedPercent =
+    uniqueStudentsCount > 0
+      ? Math.round((uniqueStudentsPassedCount / uniqueStudentsCount) * 100)
+      : 0;
 
   const n = records.length;
   return {
@@ -1221,11 +1400,442 @@ export function computeBehaviorSummary(records: BehaviorDiscussionRecord[]): Beh
     discussionAvg4: Number((sumDisc / n).toFixed(2)),
     passGoodCount,
     passGoodPercent: Math.round((passGoodCount / n) * 100),
+    uniqueStudentsCount,
+    uniqueStudentsPassedCount,
+    uniqueStudentsPassedPercent,
     teacherCount,
     studentSelfCount,
-    teacherAvgPercent: teacherCount > 0 ? Math.round(teacherPctSum / teacherCount) : 0,
-    studentSelfAvgPercent: studentSelfCount > 0 ? Math.round(studentSelfPctSum / studentSelfCount) : 0,
+    systemCount,
+    teacherAvgPercent:
+      teacherCount > 0 ? Math.round(((teacherSum24 / teacherCount) / 24) * 100) : 0,
+    studentSelfAvgPercent:
+      studentSelfCount > 0 ? Math.round(((studentSelfSum24 / studentSelfCount) / 24) * 100) : 0,
+    systemAvgPercent:
+      systemCount > 0 ? Math.round(((systemSum24 / systemCount) / 24) * 100) : 0,
   };
+}
+
+/**
+ * Automatically evaluates a student's ICT behavior (4 items, 16 pts) and
+ * classroom discussion baseline (2 items, 8 pts) for a given activity (1–4)
+ * from real learning signals in PorPor5 roster, Digital Resource Registry,
+ * Coding Artifacts, Showcase Projects (including reflection notes), exams, and surveys.
+ * Returns null if the student has not yet shown learning evidence for that activity.
+ */
+export function autoComputeBehaviorRecordForStudent(params: {
+  student: PorPor5StudentRecord;
+  activityNo: ProjectActivityNo;
+  resourceLog?: CloudProject2570ResourceLog;
+  studentProjects?: ShowcaseProject[];
+  studentCodingArtifacts?: CodingArtifactEvalRecord[];
+  studentSelfEval?: BehaviorDiscussionRecord;
+  studentSurveys?: SatisfactionSurveyRecord[];
+}): BehaviorDiscussionRecord | null {
+  const {
+    student,
+    activityNo,
+    resourceLog,
+    studentProjects = [],
+    studentCodingArtifacts = [],
+    studentSelfEval,
+    studentSurveys = [],
+  } = params;
+
+  const visited = new Set(resourceLog?.visitedResources || []);
+  const totalVisits = Number(resourceLog?.totalVisits || 0);
+  const uniqueRes = Number(resourceLog?.uniqueResourcesCount || visited.size);
+  const attendance = Number(student.attendancePercent || 0);
+  const pdpaScore = Number(student.pdpaScore || 0);
+  const logicScore = Number(student.logicScore || 0);
+  const codingScore = Number(student.codingScore || 0);
+  const showcaseScore = Number(student.showcaseScore || 0);
+  const ind1 = Number(student.indicator1 || 0);
+  const ind2 = Number(student.indicator2 || 0);
+  const ind3 = Number(student.indicator3 || 0);
+  const ind4 = Number(student.indicator4 || 0);
+  const exams = student.examAttempts || [];
+  const avgExamPercent =
+    exams.length > 0
+      ? Math.round(exams.reduce((sum, e) => sum + (Number(e.percent) || 0), 0) / exams.length)
+      : 0;
+  const gradedHwCount = student.gradedHomework?.length || 0;
+  const reflectionLengths = studentProjects.map((p) => (p.reflectionNote || '').trim().length);
+  const maxReflectionLen = reflectionLengths.length > 0 ? Math.max(...reflectionLengths) : 0;
+  const hasReflection = maxReflectionLen >= 12;
+  const hasDeepReflection = maxReflectionLen >= 25;
+  const hasSelfEval = Boolean(studentSelfEval);
+  const hasSurvey = studentSurveys.length > 0;
+
+  const clamp4 = (v: number) => Math.max(1, Math.min(4, Math.round(v)));
+  const scoreTo4 = (score: number, maxScore: number, indicatorFallback: number) => {
+    if (score > 0 && maxScore > 0) {
+      const ratio = score / maxScore;
+      if (ratio >= 0.8) return 4;
+      if (ratio >= 0.6) return 3;
+      if (ratio >= 0.35) return 2;
+      return 1;
+    }
+    return clamp4(indicatorFallback || 1);
+  };
+
+  let safeUsage = 2;
+  let ethicsCopyright = 2;
+  let mediaLiteracy = 2;
+  let digitalEmpathy = 2;
+  let moduleCompleted = false;
+  let primaryIndicator = 1;
+  const evidenceParts: string[] = [];
+
+  if (activityNo === 1) {
+    const hasSafetyRes =
+      visited.has('module_1_safety') ||
+      visited.has('internet_search_lab') ||
+      visited.has('digital_library_ebook') ||
+      visited.has('virtual_classroom');
+    const hasEvidence =
+      Boolean(student.completedModules?.safety) ||
+      pdpaScore > 0 ||
+      ind4 >= 2 ||
+      hasSafetyRes ||
+      hasSelfEval;
+    if (!hasEvidence) return null;
+
+    moduleCompleted = Boolean(student.completedModules?.safety) || pdpaScore >= 15 || ind4 >= 3;
+    primaryIndicator = ind4;
+    const baseLevel = Math.max(scoreTo4(pdpaScore, 25, ind4), ind4 >= 3 ? ind4 : 1);
+
+    safeUsage = clamp4(baseLevel);
+    ethicsCopyright = clamp4(
+      pdpaScore >= 20 || (ind4 >= 4 && (visited.has('digital_library_ebook') || visited.has('module_1_safety')))
+        ? 4
+        : pdpaScore >= 14 || ind4 >= 3 || visited.has('module_1_safety')
+        ? 3
+        : 2
+    );
+    mediaLiteracy = clamp4(
+      (visited.has('internet_search_lab') && baseLevel >= 3) || pdpaScore >= 21 || ind4 >= 4
+        ? 4
+        : visited.has('internet_search_lab') || visited.has('module_1_safety') || baseLevel >= 3
+        ? 3
+        : 2
+    );
+    digitalEmpathy = clamp4(
+      moduleCompleted && (attendance >= 85 || visited.has('virtual_classroom') || (student.streakDays || 0) >= 3 || ind4 >= 4)
+        ? 4
+        : moduleCompleted || attendance >= 70 || ind4 >= 3
+        ? 3
+        : 2
+    );
+    if (pdpaScore > 0) evidenceParts.push(`PDPA ${pdpaScore}/25`);
+    if (ind4 > 0) evidenceParts.push(`ว 4.2 ข้อ 4 ระดับ ${ind4}`);
+    if (hasSafetyRes) evidenceParts.push(`เข้าใช้แหล่งเรียนรู้ปลอดภัย`);
+  } else if (activityNo === 2) {
+    const hasCtRes =
+      visited.has('module_2_thinking') ||
+      visited.has('unplugged_worksheets') ||
+      visited.has('exam_arena');
+    const hasEvidence =
+      Boolean(student.completedModules?.thinking) ||
+      logicScore > 0 ||
+      ind1 >= 2 ||
+      exams.length > 0 ||
+      hasCtRes ||
+      hasSelfEval;
+    if (!hasEvidence) return null;
+
+    moduleCompleted = Boolean(student.completedModules?.thinking) || logicScore >= 15 || ind1 >= 3;
+    primaryIndicator = ind1;
+    const baseLevel = Math.max(scoreTo4(logicScore, 25, ind1), ind1 >= 3 ? ind1 : 1);
+
+    safeUsage = clamp4(baseLevel);
+    ethicsCopyright = clamp4(
+      avgExamPercent >= 80 || logicScore >= 20 || ind1 >= 4
+        ? 4
+        : avgExamPercent >= 60 || logicScore >= 14 || ind1 >= 3
+        ? 3
+        : 2
+    );
+    mediaLiteracy = clamp4(
+      (visited.has('module_2_thinking') || visited.has('unplugged_worksheets')) && baseLevel >= 3
+        ? Math.min(4, baseLevel + (visited.has('unplugged_worksheets') ? 1 : 0))
+        : baseLevel
+    );
+    digitalEmpathy = clamp4(
+      moduleCompleted && (attendance >= 85 || uniqueRes >= 2 || exams.length > 0)
+        ? 4
+        : moduleCompleted || attendance >= 70 || hasCtRes
+        ? 3
+        : 2
+    );
+    if (logicScore > 0) evidenceParts.push(`ตรรกะ ${logicScore}/25`);
+    if (ind1 > 0) evidenceParts.push(`ว 4.2 ข้อ 1 ระดับ ${ind1}`);
+    if (exams.length > 0) evidenceParts.push(`ทำข้อสอบ ${exams.length} ครั้ง (${avgExamPercent}%)`);
+  } else if (activityNo === 3) {
+    const hasCodeRes =
+      visited.has('module_3_coding') ||
+      visited.has('junior_playground') ||
+      visited.has('digital_library_3d') ||
+      visited.has('stem_projects');
+    const hasArtifacts = studentCodingArtifacts.length > 0;
+    const hasEvidence =
+      Boolean(student.completedModules?.codingLab) ||
+      codingScore > 0 ||
+      ind2 >= 2 ||
+      hasArtifacts ||
+      hasCodeRes ||
+      hasSelfEval;
+    if (!hasEvidence) return null;
+
+    moduleCompleted =
+      Boolean(student.completedModules?.codingLab) || codingScore >= 18 || ind2 >= 3 || hasArtifacts;
+    primaryIndicator = ind2;
+    const baseLevel = Math.max(scoreTo4(codingScore, 30, ind2), ind2 >= 3 ? ind2 : 1);
+
+    const avgArtBlock = hasArtifacts
+      ? studentCodingArtifacts.reduce((s, a) => s + a.blockLogic, 0) / studentCodingArtifacts.length
+      : 0;
+    const avgArtDebug = hasArtifacts
+      ? studentCodingArtifacts.reduce((s, a) => s + a.debugging, 0) / studentCodingArtifacts.length
+      : 0;
+    const avgArtReal = hasArtifacts
+      ? studentCodingArtifacts.reduce((s, a) => s + a.realLifeUse, 0) / studentCodingArtifacts.length
+      : 0;
+
+    safeUsage = clamp4(hasArtifacts ? Math.max(baseLevel, Math.round(avgArtBlock)) : baseLevel);
+    ethicsCopyright = clamp4(
+      hasArtifacts
+        ? Math.round(avgArtDebug)
+        : codingScore >= 24 || ind2 >= 4
+        ? 4
+        : codingScore >= 16 || ind2 >= 3 || moduleCompleted
+        ? 3
+        : 2
+    );
+    mediaLiteracy = clamp4(
+      hasArtifacts
+        ? Math.round(avgArtReal)
+        : (visited.has('module_3_coding') || visited.has('digital_library_3d')) && baseLevel >= 3
+        ? Math.min(4, baseLevel)
+        : Math.max(2, baseLevel - (hasCodeRes ? 0 : 1))
+    );
+    digitalEmpathy = clamp4(
+      moduleCompleted && (attendance >= 85 || hasArtifacts || uniqueRes >= 2)
+        ? 4
+        : moduleCompleted || attendance >= 70 || hasCodeRes
+        ? 3
+        : 2
+    );
+    if (codingScore > 0) evidenceParts.push(`โค้ดดิ้ง ${codingScore}/30`);
+    if (ind2 > 0) evidenceParts.push(`ว 4.2 ข้อ 2 ระดับ ${ind2}`);
+    if (hasArtifacts) evidenceParts.push(`ชิ้นงานโค้ด ${studentCodingArtifacts.length} ชิ้น`);
+  } else {
+    const hasShowRes = visited.has('module_4_showcase') || visited.has('data_processing_lab');
+    const hasProjects = studentProjects.length > 0;
+    const hasEvidence =
+      Boolean(student.completedModules?.showcase) ||
+      showcaseScore > 0 ||
+      ind3 >= 2 ||
+      hasProjects ||
+      hasShowRes ||
+      hasSelfEval;
+    if (!hasEvidence) return null;
+
+    moduleCompleted =
+      Boolean(student.completedModules?.showcase) || showcaseScore >= 12 || ind3 >= 3 || hasProjects;
+    primaryIndicator = ind3;
+    const baseLevel = Math.max(scoreTo4(showcaseScore, 20, ind3), ind3 >= 3 ? ind3 : 1);
+    const hasCreditOrDesc = studentProjects.some(
+      (p) => (p.description || '').trim().length >= 15 || (p.codeHighlights || '').trim().length >= 6
+    );
+
+    safeUsage = clamp4(hasProjects ? Math.max(3, baseLevel) : baseLevel);
+    ethicsCopyright = clamp4(
+      (hasCreditOrDesc && ind4 >= 3) || (showcaseScore >= 16 && ind4 >= 4)
+        ? 4
+        : hasProjects || showcaseScore >= 12 || ind3 >= 3
+        ? 3
+        : 2
+    );
+    mediaLiteracy = clamp4(
+      (hasProjects && (visited.has('data_processing_lab') || showcaseScore >= 16 || ind3 >= 4))
+        ? 4
+        : hasProjects || visited.has('data_processing_lab') || baseLevel >= 3
+        ? 3
+        : 2
+    );
+    digitalEmpathy = clamp4(
+      moduleCompleted && (hasReflection || hasSurvey || attendance >= 85)
+        ? 4
+        : moduleCompleted || hasProjects || attendance >= 70
+        ? 3
+        : 2
+    );
+    if (showcaseScore > 0) evidenceParts.push(`โครงงาน ${showcaseScore}/20`);
+    if (ind3 > 0) evidenceParts.push(`ว 4.2 ข้อ 3 ระดับ ${ind3}`);
+    if (hasProjects) evidenceParts.push(`ส่งผลงาน Showcase ${studentProjects.length} ชิ้น`);
+  }
+
+  // Classroom Discussion (2 items) — Honest evidence-based baseline; teacher can verify/adjust
+  const participationSignals =
+    (hasReflection ? 1 : 0) +
+    (hasSelfEval ? 1 : 0) +
+    (hasSurvey ? 1 : 0) +
+    (attendance >= 85 ? 1 : 0) +
+    (totalVisits >= 3 ? 1 : 0) +
+    (gradedHwCount > 0 ? 1 : 0);
+
+  let discussionParticipation = 2;
+  if (moduleCompleted && participationSignals >= 2) {
+    discussionParticipation = 4;
+  } else if (moduleCompleted || participationSignals >= 1 || attendance >= 70 || totalVisits >= 2) {
+    discussionParticipation = 3;
+  }
+
+  // Reasoning is conservatively capped at 3 unless concrete written/analytical reasoning evidence exists
+  const hasReasoningArtifact = studentCodingArtifacts.some((a) => a.problemSolving >= 4);
+  let discussionReasoning = 2;
+  if (
+    moduleCompleted &&
+    (hasDeepReflection ||
+      hasReasoningArtifact ||
+      (avgExamPercent >= 80 && primaryIndicator >= 4))
+  ) {
+    discussionReasoning = 4;
+  } else if (moduleCompleted || hasReflection || hasSelfEval || primaryIndicator >= 3 || avgExamPercent >= 60) {
+    discussionReasoning = 3;
+  }
+
+  if (hasReflection) evidenceParts.push('มีบันทึกสะท้อนคิด');
+  if (totalVisits > 0) evidenceParts.push(`เข้าใช้แหล่งเรียนรู้ ${totalVisits} ครั้ง`);
+  if (hasSelfEval) evidenceParts.push('ส่งประเมินตนเองแล้ว');
+
+  const safeKey =
+    normalizeStudentNameForMatch(student.name || '') || (student.id || 'student').trim().toLowerCase();
+
+  return {
+    id: `auto_beh_${activityNo}_${safeKey}`,
+    ownerId: student.id,
+    studentName: student.name,
+    gradeRoom: student.fullGradeText || `${student.gradeLevelTag}/${student.room || '1'}`,
+    activityNo,
+    dateText: student.lastUpdated || resourceLog?.lastAccessDateText || 'อัตโนมัติ',
+    evaluatorRole: 'system',
+    evaluatorName: 'ระบบประเมินอัตโนมัติ (จากข้อมูลการเรียนรู้จริง)',
+    safeUsage,
+    ethicsCopyright,
+    mediaLiteracy,
+    digitalEmpathy,
+    discussionParticipation,
+    discussionReasoning,
+    notes: `ประเมินเบื้องต้นอัตโนมัติจาก ${evidenceParts.join(' · ') || 'ข้อมูลความคืบหน้าในระบบ'} (ครูสามารถปรับคะแนนหลังสังเกตการอภิปรายหน้าชั้นเรียนได้)`,
+  };
+}
+
+/**
+ * Resolves effective Behavior & Discussion evaluations for Tab 3, KPI #3, and A4 Reports.
+ * - Always keeps manual teacher & student self-evaluations.
+ * - When autoEvaluateBehavior === true, synthesizes 'system' records for students with real
+ *   learning evidence in each activity who do not yet have a manual 'teacher' evaluation
+ *   for that same (student, activityNo) pair, ensuring teacher evaluations always override
+ *   system records without duplication.
+ */
+export function resolveEffectiveBehaviorRecords(params: {
+  roster: PorPor5StudentRecord[];
+  manualBehaviorRecords: BehaviorDiscussionRecord[];
+  autoEvaluateBehavior: boolean;
+  effectiveResourceLogs?: CloudProject2570ResourceLog[];
+  projects?: ShowcaseProject[];
+  codingArtifactEvals?: CodingArtifactEvalRecord[];
+  surveys?: SatisfactionSurveyRecord[];
+}): BehaviorDiscussionRecord[] {
+  const {
+    roster,
+    manualBehaviorRecords,
+    autoEvaluateBehavior,
+    effectiveResourceLogs = [],
+    projects = [],
+    codingArtifactEvals = [],
+    surveys = [],
+  } = params;
+
+  const baseRecords = [...manualBehaviorRecords];
+  if (!autoEvaluateBehavior || roster.length === 0) {
+    return baseRecords;
+  }
+
+  const pairKey = (studentName: string | undefined, ownerId: string | undefined, activityNo: ProjectActivityNo) => {
+    const norm = normalizeStudentNameForMatch(studentName || '');
+    const idPart = (ownerId || '').trim().toLowerCase();
+    return `${norm || idPart}::${activityNo}`;
+  };
+
+  const teacherEvaluatedKeys = new Set<string>();
+  const studentSelfByKey = new Map<string, BehaviorDiscussionRecord>();
+
+  for (const r of manualBehaviorRecords) {
+    const norm = normalizeStudentNameForMatch(r.studentName || '');
+    const idKey = (r.ownerId || '').trim().toLowerCase();
+    if (r.evaluatorRole === 'student') {
+      if (norm) studentSelfByKey.set(`${norm}::${r.activityNo}`, r);
+      if (idKey) studentSelfByKey.set(`${idKey}::${r.activityNo}`, r);
+    } else if (r.evaluatorRole !== 'system') {
+      if (norm) teacherEvaluatedKeys.add(`${norm}::${r.activityNo}`);
+      if (idKey) teacherEvaluatedKeys.add(`${idKey}::${r.activityNo}`);
+    }
+  }
+
+  const autoRecords: BehaviorDiscussionRecord[] = [];
+  const seenAutoKeys = new Set<string>();
+
+  for (const student of roster) {
+    const stuNorm = normalizeStudentNameForMatch(student.name || '');
+    const stuId = (student.id || '').trim().toLowerCase();
+    if (!stuNorm && !stuId) continue;
+
+    const identity = { uid: student.id, name: student.name };
+    const matchedLog = effectiveResourceLogs.find((l) =>
+      matchesStudentIdentity({ ownerId: l.ownerId, studentName: l.studentName }, identity)
+    );
+    const matchedProjects = projects.filter((p) =>
+      matchesStudentIdentity({ studentName: p.studentName }, identity)
+    );
+    const matchedArtifacts = codingArtifactEvals.filter((a) =>
+      matchesStudentIdentity({ studentName: a.studentName }, identity)
+    );
+    const matchedSurveys = surveys.filter((s) =>
+      matchesStudentIdentity({ ownerId: s.ownerId, respondentName: s.respondentName }, identity)
+    );
+
+    ([1, 2, 3, 4] as ProjectActivityNo[]).forEach((activityNo) => {
+      const kName = stuNorm ? `${stuNorm}::${activityNo}` : '';
+      const kId = stuId ? `${stuId}::${activityNo}` : '';
+      if ((kName && teacherEvaluatedKeys.has(kName)) || (kId && teacherEvaluatedKeys.has(kId))) {
+        return;
+      }
+      const dedupKey = pairKey(student.name, student.id, activityNo);
+      if (seenAutoKeys.has(dedupKey)) return;
+
+      const selfEval =
+        (kName ? studentSelfByKey.get(kName) : undefined) ||
+        (kId ? studentSelfByKey.get(kId) : undefined);
+
+      const autoRec = autoComputeBehaviorRecordForStudent({
+        student,
+        activityNo,
+        resourceLog: matchedLog,
+        studentProjects: matchedProjects,
+        studentCodingArtifacts: matchedArtifacts,
+        studentSelfEval: selfEval,
+        studentSurveys: matchedSurveys,
+      });
+      if (autoRec) {
+        seenAutoKeys.add(dedupKey);
+        autoRecords.push(autoRec);
+      }
+    });
+  }
+
+  return [...baseRecords, ...autoRecords];
 }
 
 // ---------------------------------------------------------------------------
@@ -1582,11 +2192,13 @@ export function computeCodingArtifactSummary(
 // ---------------------------------------------------------------------------
 // 3C. Digital Learning Resource Access Registry & Skill Assessment (Deliverable #9 & KPI #4)
 // ---------------------------------------------------------------------------
+export type ResourceSkillEvaluatorRole = 'teacher' | 'student' | 'system';
+
 export interface ResourceSkillEvalRecord {
   id: string;
   studentName: string;
   gradeRoom: string;
-  evaluatorRole: 'teacher' | 'student';
+  evaluatorRole: ResourceSkillEvaluatorRole;
   evaluatorName?: string;
   ownerId?: string;
   dateText: string;
@@ -1646,79 +2258,272 @@ export interface DigitalResourceRegistrySummary {
   totalVisits: number;
   avgUniqueResources: number;
   skillEvalCount: number;
+  uniqueSkillStudentsCount: number;
   skillPassedCount: number;
   skillPassedPercent: number;
   avgSkillPercent: number;
+  avgSkillScore16: number;
   meetsAccess85: boolean;
   topResources: Array<{ resourceId: string; count: number }>;
 }
 
-export function computeDigitalResourceRegistrySummary(params: {
-  logs: CloudProject2570ResourceLog[];
-  skillEvals: ResourceSkillEvalRecord[];
-  roster: PorPor5StudentRecord[];
-}): DigitalResourceRegistrySummary {
-  const { logs, skillEvals, roster } = params;
-  const accessedKeys = new Set<string>();
-  const resourceFreq = new Map<string, number>();
-  let totalVisits = 0;
-  let uniqueSum = 0;
+/**
+ * Combines explicit digital resource access logs with real PorPor5 platform-activity records
+ * so that KPI #4 stats, total visits, unique resource averages, and the Deliverable #9 Registry Table
+ * are always 100% mathematically synchronized without double-counting or contradicting each other.
+ */
+export function buildEffectiveDigitalResourceLogs(
+  logs: CloudProject2570ResourceLog[],
+  roster: PorPor5StudentRecord[]
+): CloudProject2570ResourceLog[] {
+  const byKey = new Map<string, CloudProject2570ResourceLog>();
+  const keyOf = (name?: string, id?: string) =>
+    normalizeStudentNameForMatch(name || '') || (id || '').trim().toLowerCase();
 
   for (const log of logs) {
-    const key = normalizeStudentNameForMatch(log.studentName) || (log.ownerId || '').trim().toLowerCase();
-    if (key) accessedKeys.add(key);
-    totalVisits += Math.max(1, Number(log.totalVisits) || 1);
-    const uniq = Array.from(new Set(log.visitedResources || []));
-    uniqueSum += Math.max(1, uniq.length);
-    for (const rid of uniq) {
-      resourceFreq.set(rid, (resourceFreq.get(rid) || 0) + 1);
+    const k = keyOf(log.studentName, log.ownerId);
+    if (!k) continue;
+    const uniq = Array.from(new Set(log.visitedResources || [])).slice(0, 20);
+    const visits = Math.max(1, Number(log.totalVisits) || 1, uniq.length);
+    const prev = byKey.get(k);
+    if (!prev) {
+      byKey.set(k, {
+        ...log,
+        visitedResources: uniq,
+        uniqueResourcesCount: uniq.length,
+        totalVisits: visits,
+      });
+    } else {
+      const mergedRes = Array.from(new Set([...(prev.visitedResources || []), ...uniq])).slice(0, 20);
+      const preferredOwner =
+        log.ownerId && !log.ownerId.startsWith('local_')
+          ? log.ownerId
+          : prev.ownerId || log.ownerId;
+      byKey.set(k, {
+        ...prev,
+        ...log,
+        ownerId: preferredOwner,
+        studentName: log.studentName?.trim() || prev.studentName,
+        gradeRoom: log.gradeRoom?.trim() || prev.gradeRoom,
+        visitedResources: mergedRes,
+        uniqueResourcesCount: mergedRes.length,
+        totalVisits: Math.max(prev.totalVisits || 1, visits, mergedRes.length),
+        selfSkillAccess: log.selfSkillAccess ?? prev.selfSkillAccess,
+        selfSkillSearch: log.selfSkillSearch ?? prev.selfSkillSearch,
+        selfSkillApply: log.selfSkillApply ?? prev.selfSkillApply,
+        selfSkillSelfLearn: log.selfSkillSelfLearn ?? prev.selfSkillSelfLearn,
+      });
     }
   }
 
-  // Also count real PorPor5 roster students who have active digital module progress in the platform
   for (const r of roster) {
+    const derivedResources: string[] = [];
+    if ((Number(r.pdpaScore) || 0) > 0 || r.completedModules?.safety) {
+      derivedResources.push('module_1_safety');
+    }
+    if ((Number(r.logicScore) || 0) > 0 || r.completedModules?.thinking) {
+      derivedResources.push('module_2_thinking');
+    }
+    if ((Number(r.codingScore) || 0) > 0 || r.completedModules?.codingLab) {
+      derivedResources.push('module_3_coding');
+    }
+    if ((Number(r.showcaseScore) || 0) > 0 || r.completedModules?.showcase) {
+      derivedResources.push('module_4_showcase');
+    }
+    if (r.examAttempts && r.examAttempts.length > 0) {
+      derivedResources.push('exam_arena');
+    }
+
     const hasPlatformActivity =
+      derivedResources.length > 0 ||
       (Number(r.totalScore) || 0) > 0 ||
-      (Number(r.points) || 0) > 0 ||
-      Boolean(
-        r.completedModules &&
-          (r.completedModules.safety ||
-            r.completedModules.thinking ||
-            r.completedModules.codingLab ||
-            r.completedModules.showcase)
-      );
-    if (hasPlatformActivity) {
-      const key = normalizeStudentNameForMatch(r.name);
-      if (key) accessedKeys.add(key);
+      (Number(r.points) || 0) > 0;
+    if (!hasPlatformActivity) continue;
+
+    if (derivedResources.length === 0) {
+      derivedResources.push('digital_library_ebook');
+    }
+
+    const k = keyOf(r.name, r.id);
+    if (!k) continue;
+    const prev = byKey.get(k);
+    if (prev) {
+      const mergedRes = Array.from(new Set([...(prev.visitedResources || []), ...derivedResources])).slice(0, 20);
+      byKey.set(k, {
+        ...prev,
+        visitedResources: mergedRes,
+        uniqueResourcesCount: mergedRes.length,
+        totalVisits: Math.max(prev.totalVisits || 1, mergedRes.length),
+      });
+    } else {
+      const lastResId = derivedResources[derivedResources.length - 1];
+      byKey.set(k, {
+        ownerId: r.id || `roster_${k}`,
+        studentName: r.name,
+        gradeRoom: r.fullGradeText || r.gradeLevelTag || 'ป.5/1',
+        totalVisits: Math.max(derivedResources.length, (r.examAttempts?.length || 0) + derivedResources.length),
+        uniqueResourcesCount: derivedResources.length,
+        visitedResources: derivedResources,
+        lastResourceTitle: getDigitalResourceTitle(lastResId),
+        lastAccessDateText: r.lastUpdated || 'ซิงก์จากระบบ',
+      });
     }
   }
 
-  const targetStudents = Math.max(roster.length, accessedKeys.size);
-  const accessedStudentsCount = accessedKeys.size;
-  const accessPercent =
-    targetStudents > 0 ? Math.min(100, Math.round((accessedStudentsCount / targetStudents) * 100)) : 0;
+  return Array.from(byKey.values()).sort((a, b) => (b.totalVisits || 0) - (a.totalVisits || 0));
+}
 
-  // Combine standalone skillEvals + inline self-assessments embedded on logs
-  const combinedEvals: ResourceSkillEvalRecord[] = [...skillEvals];
-  for (const log of logs) {
+const SAFETY_CORE_RESOURCE_IDS = new Set([
+  'module_1_safety',
+  'virtual_classroom',
+  'digital_library_ebook',
+]);
+
+const SEARCH_LIBRARY_RESOURCE_IDS = new Set([
+  'internet_search_lab',
+  'digital_library_ebook',
+  'digital_library_3d',
+  'module_2_thinking',
+  'unplugged_worksheets',
+  'data_processing_lab',
+]);
+
+const APPLIED_LAB_RESOURCE_IDS = new Set([
+  'module_3_coding',
+  'junior_playground',
+  'module_4_showcase',
+  'stem_projects',
+  'data_processing_lab',
+  'digital_library_3d',
+  'module_2_thinking',
+  'exam_arena',
+]);
+
+const SELF_DIRECTED_BONUS_IDS = new Set([
+  'exam_arena',
+  'junior_playground',
+  'digital_library_ebook',
+  'stem_projects',
+]);
+
+/**
+ * Automatically evaluates a student's 4 Digital Resource Skill criteria (1–4 each)
+ * strictly from their record in the School Digital Learning Resource Access Registry.
+ */
+export function autoComputeResourceSkillFromLog(
+  log: CloudProject2570ResourceLog
+): ResourceSkillEvalRecord {
+  const uniqueIds = Array.from(new Set(log.visitedResources || []));
+  const uniqueCount = Math.max(uniqueIds.length, Number(log.uniqueResourcesCount) || 0);
+  const totalVisits = Math.max(
+    uniqueCount > 0 ? 1 : 0,
+    Number(log.totalVisits) || 0,
+    uniqueCount
+  );
+
+  const hasSafetyOrCore = uniqueIds.some((id) => SAFETY_CORE_RESOURCE_IDS.has(id));
+  const hasSearchOrLibrary = uniqueIds.some((id) => SEARCH_LIBRARY_RESOURCE_IDS.has(id));
+  const appliedCount = uniqueIds.filter((id) => APPLIED_LAB_RESOURCE_IDS.has(id)).length;
+  const hasSelfBonus = uniqueIds.some((id) => SELF_DIRECTED_BONUS_IDS.has(id));
+
+  // 1. เข้าถึงและใช้งานแหล่งเรียนรู้ดิจิทัลอย่างถูกต้องและปลอดภัย (1–4)
+  const accessSafe =
+    totalVisits === 0
+      ? 1
+      : (hasSafetyOrCore && (totalVisits >= 3 || uniqueCount >= 3)) || (uniqueCount >= 4 && totalVisits >= 4)
+      ? 4
+      : hasSafetyOrCore || totalVisits >= 2 || uniqueCount >= 2
+      ? 3
+      : 2;
+
+  // 2. สืบค้น คัดกรอง และเลือกใช้สื่อดิจิทัลตรงตามเรื่องที่เรียนรู้ (1–4)
+  const searchInfo =
+    uniqueCount === 0
+      ? 1
+      : uniqueCount >= 4 || (uniqueCount >= 3 && hasSearchOrLibrary)
+      ? 4
+      : uniqueCount >= 2 || (hasSearchOrLibrary && totalVisits >= 2)
+      ? 3
+      : 2;
+
+  // 3. นำความรู้จากแหล่งเรียนรู้ดิจิทัลไปประยุกต์แก้ปัญหาและสร้างชิ้นงานได้จริง (1–4)
+  const applyLearning =
+    uniqueCount === 0
+      ? 1
+      : appliedCount >= 2 || (appliedCount >= 1 && totalVisits >= 4)
+      ? 4
+      : appliedCount >= 1 || uniqueCount >= 3
+      ? 3
+      : 2;
+
+  // 4. ใช้แหล่งเรียนรู้ดิจิทัลต่อยอดการเรียนรู้ด้วยตนเองอย่างต่อเนื่อง (Lifelong Learning) (1–4)
+  const selfDirected =
+    totalVisits === 0
+      ? 1
+      : totalVisits >= 5 || uniqueCount >= 4 || (uniqueCount >= 3 && hasSelfBonus)
+      ? 4
+      : totalVisits >= 3 || uniqueCount >= 2
+      ? 3
+      : 2;
+
+  const stableKey = (
+    normalizeStudentNameForMatch(log.studentName) ||
+    log.ownerId ||
+    'student'
+  ).replace(/[^a-zA-Z0-9ก-๙_-]/g, '_');
+
+  return {
+    id: `auto_res_skill_${stableKey}`,
+    ownerId: log.ownerId,
+    studentName: log.studentName,
+    gradeRoom: log.gradeRoom || 'ป.5/1',
+    evaluatorRole: 'system',
+    evaluatorName: 'ระบบประเมินอัตโนมัติ (จากทะเบียนข้อ 9)',
+    dateText: log.lastAccessDateText || 'ซิงก์อัตโนมัติ',
+    accessSafe,
+    searchInfo,
+    applyLearning,
+    selfDirected,
+    notes: `ประเมินอัตโนมัติจากทะเบียน: เข้าใช้ ${totalVisits} ครั้ง · ${uniqueCount} แหล่งเรียนรู้`,
+  };
+}
+
+/**
+ * Resolves the effective list of Digital Resource Skill Evaluations by combining:
+ * 1) Explicit teacher & student evaluations (`manualSkillEvals`)
+ * 2) Inline student self-assessments embedded on `effectiveLogs`
+ * 3) Optional automatic system evaluations derived from `effectiveLogs` (only for students
+ *    who do not yet have an explicit teacher evaluation, so teacher overrides always take precedence).
+ */
+export function resolveEffectiveResourceSkillEvals(params: {
+  effectiveLogs: CloudProject2570ResourceLog[];
+  manualSkillEvals: ResourceSkillEvalRecord[];
+  autoEvaluateFromRegistry: boolean;
+}): ResourceSkillEvalRecord[] {
+  const { effectiveLogs, manualSkillEvals, autoEvaluateFromRegistry } = params;
+  const combined: ResourceSkillEvalRecord[] = [...manualSkillEvals];
+
+  // Include inline student self-evaluations embedded on logs if not already present
+  for (const log of effectiveLogs) {
     if (
       typeof log.selfSkillAccess === 'number' &&
       typeof log.selfSkillSearch === 'number' &&
       typeof log.selfSkillApply === 'number' &&
       typeof log.selfSkillSelfLearn === 'number'
     ) {
-      const alreadyExists = combinedEvals.some(
+      const alreadyExists = combined.some(
         (e) =>
           e.evaluatorRole === 'student' &&
           matchesStudentIdentity(e, { uid: log.ownerId, name: log.studentName })
       );
       if (!alreadyExists) {
-        combinedEvals.push({
+        combined.push({
           id: `log_self_${log.ownerId}`,
           ownerId: log.ownerId,
           studentName: log.studentName,
           gradeRoom: log.gradeRoom,
           evaluatorRole: 'student',
+          evaluatorName: log.studentName,
           dateText: log.lastAccessDateText || '',
           accessSafe: log.selfSkillAccess,
           searchInfo: log.selfSkillSearch,
@@ -1730,19 +2535,113 @@ export function computeDigitalResourceRegistrySummary(params: {
     }
   }
 
-  let skillPctSum = 0;
-  let skillPassedCount = 0;
-  for (const ev of combinedEvals) {
-    const c = evaluateResourceSkillRecord(ev);
-    skillPctSum += c.percent;
-    if (c.passed) skillPassedCount += 1;
+  if (!autoEvaluateFromRegistry) {
+    return combined;
   }
 
+  // Add automatic system evaluations for every student in the Registry who does not yet
+  // have a manual teacher evaluation (teacher evaluations always override system auto-evals).
+  for (const log of effectiveLogs) {
+    const hasTeacherEval = combined.some(
+      (e) =>
+        e.evaluatorRole === 'teacher' &&
+        matchesStudentIdentity(e, { uid: log.ownerId, name: log.studentName })
+    );
+    if (!hasTeacherEval) {
+      combined.push(autoComputeResourceSkillFromLog(log));
+    }
+  }
+
+  return combined;
+}
+
+export function computeDigitalResourceRegistrySummary(params: {
+  logs: CloudProject2570ResourceLog[];
+  skillEvals: ResourceSkillEvalRecord[];
+  roster: PorPor5StudentRecord[];
+  autoEvaluateFromRegistry?: boolean;
+}): DigitalResourceRegistrySummary {
+  const { logs, skillEvals, roster, autoEvaluateFromRegistry = false } = params;
+  const effectiveLogs = buildEffectiveDigitalResourceLogs(logs, roster);
+  const accessedKeys = new Set<string>();
+  const resourceFreq = new Map<string, number>();
+  let totalVisits = 0;
+  let uniqueSum = 0;
+
+  for (const log of effectiveLogs) {
+    const key = normalizeStudentNameForMatch(log.studentName) || (log.ownerId || '').trim().toLowerCase();
+    if (key) accessedKeys.add(key);
+    totalVisits += Math.max(1, Number(log.totalVisits) || 1);
+    const uniq = Array.from(new Set(log.visitedResources || []));
+    uniqueSum += Math.max(1, uniq.length);
+    for (const rid of uniq) {
+      resourceFreq.set(rid, (resourceFreq.get(rid) || 0) + 1);
+    }
+  }
+
+  const rosterKeys = new Set<string>();
+  for (const r of roster) {
+    const key = normalizeStudentNameForMatch(r.name) || (r.id || '').trim().toLowerCase();
+    if (key) rosterKeys.add(key);
+  }
+
+  const targetStudents = new Set<string>([...rosterKeys, ...accessedKeys]).size;
+  const accessedStudentsCount = accessedKeys.size;
+  const accessPercent =
+    targetStudents > 0 ? Math.min(100, Math.round((accessedStudentsCount / targetStudents) * 100)) : 0;
+
+  const combinedEvals = resolveEffectiveResourceSkillEvals({
+    effectiveLogs,
+    manualSkillEvals: skillEvals,
+    autoEvaluateFromRegistry,
+  });
+
+  // Deduplicate skill evaluations to 1 authoritative evaluation per unique student
+  // Priority: teacher (3) > system (2) > student self-eval (1)
+  const skillRolePriority = (role: ResourceSkillEvaluatorRole) =>
+    role === 'teacher' ? 3 : role === 'system' ? 2 : 1;
+  const authoritativeByStudent = new Map<
+    string,
+    { priority: number; total16: number; passed: boolean }
+  >();
+  for (const ev of combinedEvals) {
+    const c = evaluateResourceSkillRecord(ev);
+    const stuKey =
+      normalizeStudentNameForMatch(ev.studentName || '') ||
+      (ev.ownerId || ev.id || '').trim().toLowerCase();
+    if (!stuKey) continue;
+    const prio = skillRolePriority(ev.evaluatorRole);
+    const prev = authoritativeByStudent.get(stuKey);
+    if (!prev || prio > prev.priority) {
+      authoritativeByStudent.set(stuKey, {
+        priority: prio,
+        total16: c.total16,
+        passed: c.passed,
+      });
+    }
+  }
+
+  let skillSum16 = 0;
+  let skillPassedCount = 0;
+  authoritativeByStudent.forEach((entry) => {
+    skillSum16 += entry.total16;
+    if (entry.passed) skillPassedCount += 1;
+  });
+
   const skillEvalCount = combinedEvals.length;
+  const uniqueSkillStudentsCount = authoritativeByStudent.size;
   const skillPassedPercent =
-    skillEvalCount > 0 ? Math.round((skillPassedCount / skillEvalCount) * 100) : 0;
+    uniqueSkillStudentsCount > 0
+      ? Math.round((skillPassedCount / uniqueSkillStudentsCount) * 100)
+      : 0;
   const avgSkillPercent =
-    skillEvalCount > 0 ? Math.round(skillPctSum / skillEvalCount) : 0;
+    uniqueSkillStudentsCount > 0
+      ? Math.round(((skillSum16 / uniqueSkillStudentsCount) / 16) * 100)
+      : 0;
+  const avgSkillScore16 =
+    uniqueSkillStudentsCount > 0
+      ? Number((skillSum16 / uniqueSkillStudentsCount).toFixed(2))
+      : 0;
 
   const topResources = Array.from(resourceFreq.entries())
     .map(([resourceId, count]) => ({ resourceId, count }))
@@ -1750,16 +2649,19 @@ export function computeDigitalResourceRegistrySummary(params: {
     .slice(0, 6);
 
   return {
-    totalLogsStudents: logs.length,
+    totalLogsStudents: effectiveLogs.length,
     targetStudents,
     accessedStudentsCount,
     accessPercent,
     totalVisits,
-    avgUniqueResources: logs.length > 0 ? Number((uniqueSum / logs.length).toFixed(1)) : 0,
+    avgUniqueResources:
+      effectiveLogs.length > 0 ? Number((uniqueSum / effectiveLogs.length).toFixed(1)) : 0,
     skillEvalCount,
+    uniqueSkillStudentsCount,
     skillPassedCount,
     skillPassedPercent,
     avgSkillPercent,
+    avgSkillScore16,
     meetsAccess85: targetStudents > 0 && accessPercent >= CODER_KIDS_PROJECT_2570_META.targetPassPercent,
     topResources,
   };
@@ -1789,6 +2691,7 @@ export type ContestAwardTier =
 export interface RankedContestEntry {
   project: ShowcaseProject;
   rubric: ContestJudgeRubric;
+  isJudged: boolean;
   rubricTotal16: number;
   rubricWeighted70: number;
   popularVotes: number;
@@ -1844,6 +2747,7 @@ export function rankContestProjects(
 
   const scored = projects.map((project, idx) => {
     const existing = rubrics[project.id];
+    const isJudged = Boolean(existing);
     const rubric: ContestJudgeRubric = existing
       ? {
           ...existing,
@@ -1876,6 +2780,7 @@ export function rankContestProjects(
     return {
       project,
       rubric,
+      isJudged,
       rubricTotal16,
       rubricWeighted70,
       popularVotes,
@@ -1951,6 +2856,9 @@ export function computeProject2570Summary(params: {
   codingArtifactEvals?: CodingArtifactEvalRecord[];
   digitalResourceLogs?: CloudProject2570ResourceLog[];
   resourceSkillEvals?: ResourceSkillEvalRecord[];
+  autoEvaluateResourceSkill?: boolean;
+  autoEvaluateBehavior?: boolean;
+  projects?: ShowcaseProject[];
 }): Project2570KpiSummary {
   const {
     roster,
@@ -1962,6 +2870,9 @@ export function computeProject2570Summary(params: {
     codingArtifactEvals = [],
     digitalResourceLogs = [],
     resourceSkillEvals = [],
+    autoEvaluateResourceSkill = false,
+    autoEvaluateBehavior = false,
+    projects = [],
   } = params;
 
   const totalStudentsAssessed = roster.length;
@@ -1985,13 +2896,26 @@ export function computeProject2570Summary(params: {
     totalStudentsAssessed > 0 ? Math.round((ctGoodCount / totalStudentsAssessed) * 100) : 0;
 
   const hoursSummary = computePracticeHoursSummary(sessions);
-  const behaviorSummary = computeBehaviorSummary(behaviorRecords);
+  const effectiveResourceLogs = buildEffectiveDigitalResourceLogs(digitalResourceLogs, roster);
+  const effectiveBehaviorRecords = autoEvaluateBehavior
+    ? resolveEffectiveBehaviorRecords({
+        roster,
+        manualBehaviorRecords: behaviorRecords,
+        autoEvaluateBehavior: true,
+        effectiveResourceLogs,
+        projects,
+        codingArtifactEvals,
+        surveys,
+      })
+    : behaviorRecords;
+  const behaviorSummary = computeBehaviorSummary(effectiveBehaviorRecords);
   const satisfactionSummary = computeSatisfactionSummary(surveys);
   const codingArtifactSummary = computeCodingArtifactSummary(codingArtifactEvals);
   const digitalResourceSummary = computeDigitalResourceRegistrySummary({
     logs: digitalResourceLogs,
     skillEvals: resourceSkillEvals,
     roster,
+    autoEvaluateFromRegistry: autoEvaluateResourceSkill,
   });
 
   const avgExamPercent =
@@ -2005,69 +2929,148 @@ export function computeProject2570Summary(params: {
       : false;
   const meetsCtGoodTarget = totalStudentsAssessed > 0 && ctAvg4 >= 3.0;
 
+  const keyOfStudent = (name?: string, fallbackId?: string) =>
+    normalizeStudentNameForMatch(name || '') || (fallbackId || '').trim().toLowerCase();
+
   // --- Official KPI #1 (Page 5): ผู้เรียนร้อยละ 85 ได้รับการพัฒนาทักษะการเขียนโปรแกรมอย่างง่ายเพื่อแก้ปัญหาฯ ---
-  const rosterCodingPassedCount = roster.filter(
-    (r) =>
+  // Harmonized with Activity 3 pass criteria and evaluated per unique student (prevents small-sample artifact selection bias)
+  const kpi1StudentStatus = new Map<string, boolean>();
+  let rosterCodingPassedCount = 0;
+  for (const r of roster) {
+    const k = keyOfStudent(r.name, r.id);
+    if (!k) continue;
+    const passed =
+      Boolean(r.completedModules?.codingLab) ||
       (Number(r.codingScore) || 0) >= 15 ||
-      (Number(r.indicator2) || 0) >= 3 ||
-      (r.status === 'ผ่านเกณฑ์' && (Number(r.logicScore) || 0) >= 12)
-  ).length;
-  const rosterCodingPercent =
-    totalStudentsAssessed > 0
-      ? Math.round((rosterCodingPassedCount / totalStudentsAssessed) * 100)
-      : 0;
+      (Number(r.indicator2) || 0) >= 3;
+    kpi1StudentStatus.set(k, passed);
+    if (passed) rosterCodingPassedCount += 1;
+  }
+  // Aggregate coding artifacts per unique student (direct teacher artifact evaluation verifies/updates that student)
+  const artifactByStudent = new Map<string, { sum16: number; count: number }>();
+  for (const art of codingArtifactEvals) {
+    const k = keyOfStudent(art.studentName, art.id);
+    if (!k) continue;
+    const sc = evaluateCodingArtifact(art);
+    const prev = artifactByStudent.get(k);
+    if (prev) {
+      prev.sum16 += sc.total16;
+      prev.count += 1;
+    } else {
+      artifactByStudent.set(k, { sum16: sc.total16, count: 1 });
+    }
+  }
+  artifactByStudent.forEach((agg, k) => {
+    const avg16 = agg.sum16 / Math.max(1, agg.count);
+    const passedArt = Math.round((avg16 / 16) * 100) >= 70;
+    kpi1StudentStatus.set(k, passedArt);
+  });
+
+  const kpi1Denominator = kpi1StudentStatus.size;
+  let kpi1PassedStudents = 0;
+  kpi1StudentStatus.forEach((passed) => {
+    if (passed) kpi1PassedStudents += 1;
+  });
   const kpi1Percent =
-    codingArtifactSummary.count > 0 && totalStudentsAssessed > 0
-      ? Math.round((codingArtifactSummary.passedPercent + rosterCodingPercent) / 2)
-      : codingArtifactSummary.count > 0
-      ? codingArtifactSummary.passedPercent
-      : rosterCodingPercent;
+    kpi1Denominator > 0 ? Math.round((kpi1PassedStudents / kpi1Denominator) * 100) : 0;
+  const kpi1ConductedAtt =
+    hoursSummary.completedSessions + hoursSummary.inProgressSessions > 0
+      ? hoursSummary.conductedAvgAttendancePercent
+      : hoursSummary.avgAttendancePercent;
   const kpi1Detail =
     codingArtifactSummary.count > 0
-      ? `ผ่านเกณฑ์ชิ้นงาน ${codingArtifactSummary.passedCount}/${codingArtifactSummary.count} ชิ้น (${codingArtifactSummary.passedPercent}%) · พัฒนาโค้ดดิ้ง ${rosterCodingPassedCount}/${totalStudentsAssessed} คน`
-      : `ผู้เรียนพัฒนาทักษะโค้ดดิ้ง ${rosterCodingPassedCount}/${totalStudentsAssessed} คน · เข้าร่วมปฏิบัติเฉลี่ย ${hoursSummary.avgAttendancePercent}%`;
+      ? `ผู้เรียนผ่านเกณฑ์โค้ดดิ้ง ${kpi1PassedStudents}/${kpi1Denominator} คน (${kpi1Percent}%) · ตรวจชิ้นงานข้อ 10 แล้ว ${codingArtifactSummary.count} ชิ้น (ผ่าน ${codingArtifactSummary.passedCount} ชิ้น)`
+      : `ผู้เรียนพัฒนาทักษะโค้ดดิ้ง ${rosterCodingPassedCount}/${totalStudentsAssessed} คน (${kpi1Percent}%) · เข้าร่วมปฏิบัติเฉลี่ย ${kpi1ConductedAtt}%`;
 
   // --- Official KPI #2 (Page 5): ผู้เรียนร้อยละ 85 ได้รับส่งเสริมการใช้เทคโนโลยีเพื่อการสืบค้นและนำเสนอข้อมูล ---
-  const rosterSearchPresentCount = roster.filter(
-    (r) => (Number(r.showcaseScore) || 0) >= 10 || (Number(r.indicator3) || 0) >= 3
-  ).length;
-  const rosterSearchPresentPercent =
-    totalStudentsAssessed > 0
-      ? Math.round((rosterSearchPresentCount / totalStudentsAssessed) * 100)
-      : 0;
-  const contestPassedCount = contestEntries.filter((c) => c.rubricTotal16 >= 12).length;
+  // Strictly uses the 2 official tools on PDF Page 5: (1) Work Rubric (per-student merge of PorPor5 Indicator 3 + judged Contest Rubrics without small-sample selection bias) + (2) Questionnaire (q6)
+  const kpi2WorkByStudent = new Map<string, boolean>();
+  let rosterSearchPresentCount = 0;
+  for (const r of roster) {
+    const k = keyOfStudent(r.name, r.id);
+    if (!k) continue;
+    const passed =
+      Boolean(r.completedModules?.showcase) ||
+      (Number(r.showcaseScore) || 0) >= 10 ||
+      (Number(r.indicator3) || 0) >= 3;
+    kpi2WorkByStudent.set(k, passed);
+    if (passed) rosterSearchPresentCount += 1;
+  }
+  const judgedContestEntries = contestEntries.filter((c) => c.isJudged !== false);
+  const contestPassedCount = judgedContestEntries.filter((c) => c.rubricTotal16 >= 12).length;
   const contestPassedPercent =
-    contestEntries.length > 0 ? Math.round((contestPassedCount / contestEntries.length) * 100) : 0;
+    judgedContestEntries.length > 0
+      ? Math.round((contestPassedCount / judgedContestEntries.length) * 100)
+      : 0;
+
+  const judgedByStudent = new Map<string, number>();
+  for (const entry of judgedContestEntries) {
+    const k = keyOfStudent(entry.project.studentName, entry.project.id);
+    if (!k) continue;
+    const prevBest = judgedByStudent.get(k) ?? -1;
+    if (entry.rubricTotal16 > prevBest) {
+      judgedByStudent.set(k, entry.rubricTotal16);
+    }
+  }
+  judgedByStudent.forEach((bestRubric16, k) => {
+    kpi2WorkByStudent.set(k, bestRubric16 >= 12);
+  });
+
+  const kpi2WorkDenominator = kpi2WorkByStudent.size;
+  let kpi2WorkPassedStudents = 0;
+  kpi2WorkByStudent.forEach((passed) => {
+    if (passed) kpi2WorkPassedStudents += 1;
+  });
+  const kpi2WorkPercent =
+    kpi2WorkDenominator > 0 ? Math.round((kpi2WorkPassedStudents / kpi2WorkDenominator) * 100) : 0;
 
   const kpi2Signals: number[] = [];
-  if (contestEntries.length > 0) kpi2Signals.push(contestPassedPercent);
-  if (surveys.length > 0) kpi2Signals.push(satisfactionSummary.searchPresentGoodPercent);
-  if (totalStudentsAssessed > 0 && rosterSearchPresentCount > 0) kpi2Signals.push(rosterSearchPresentPercent);
+  if (kpi2WorkDenominator > 0) {
+    kpi2Signals.push(kpi2WorkPercent);
+  }
+  if (surveys.length > 0) {
+    kpi2Signals.push(satisfactionSummary.searchPresentGoodPercent);
+  }
   const kpi2Percent =
     kpi2Signals.length > 0
       ? Math.round(kpi2Signals.reduce((a, b) => a + b, 0) / kpi2Signals.length)
-      : rosterSearchPresentPercent;
+      : 0;
+  const rubricSummaryText =
+    judgedContestEntries.length > 0 && totalStudentsAssessed > 0
+      ? `ผลงานสืบค้น/นำเสนอผ่านเกณฑ์ ${kpi2WorkPassedStudents}/${kpi2WorkDenominator} คน (${kpi2WorkPercent}% · กรรมการตรวจ Rubric แล้ว ${judgedContestEntries.length} ชิ้น)`
+      : judgedContestEntries.length > 0
+      ? `Rubric ผลงานที่ประเมินแล้ว ${contestPassedCount}/${judgedContestEntries.length} ชิ้น (${contestPassedPercent}%)`
+      : totalStudentsAssessed > 0
+      ? `ผลงานสืบค้น/นำเสนอ ปพ.5 ผ่านเกณฑ์ ${rosterSearchPresentCount}/${totalStudentsAssessed} คน (${kpi2WorkPercent}%)`
+      : `รอคณะกรรมการประเมิน Rubric (${contestEntries.length} โครงงาน)`;
   const kpi2Detail =
-    `Rubric ผลงาน ${contestPassedCount}/${contestEntries.length} ชิ้น · แบบสอบถามสืบค้น/นำเสนอ ${satisfactionSummary.searchPresentGoodPercent}% (${satisfactionSummary.searchPresentAvg5.toFixed(2)}/5)`;
+    surveys.length > 0
+      ? `${rubricSummaryText} · แบบสอบถามสืบค้น/นำเสนอ ${satisfactionSummary.searchPresentGoodPercent}% (${satisfactionSummary.searchPresentAvg5.toFixed(2)}/5)`
+      : `${rubricSummaryText} · ยังไม่มีผู้ตอบแบบสอบถาม`;
 
   // --- Official KPI #3 (Page 5): ผู้เรียนร้อยละ 85 ได้รับการปลูกฝังการใช้งานเทคโนโลยีอย่างมีจริยธรรมและปลอดภัย ---
+  // Evaluated per unique student with priority: teacher > system > student self-eval
   const rosterSafetyCount = roster.filter(
-    (r) => (Number(r.pdpaScore) || 0) >= 12 || (Number(r.indicator4) || 0) >= 3
+    (r) =>
+      Boolean(r.completedModules?.safety) ||
+      (Number(r.pdpaScore) || 0) >= 12 ||
+      (Number(r.indicator4) || 0) >= 3
   ).length;
   const rosterSafetyPercent =
     totalStudentsAssessed > 0 ? Math.round((rosterSafetyCount / totalStudentsAssessed) * 100) : 0;
   const kpi3Percent =
-    behaviorSummary.count > 0
-      ? behaviorSummary.passGoodPercent
+    behaviorSummary.uniqueStudentsCount > 0
+      ? behaviorSummary.uniqueStudentsPassedPercent
       : rosterSafetyPercent;
   const kpi3Detail =
-    behaviorSummary.count > 0
-      ? `ผ่านระดับดีขึ้นไป ${behaviorSummary.passGoodCount}/${behaviorSummary.count} รายการ (เฉลี่ย ${behaviorSummary.avgPercent}%)`
-      : `ผ่านเกณฑ์ PDPA & ICT ปลอดภัย ${rosterSafetyCount}/${totalStudentsAssessed} คน`;
+    behaviorSummary.uniqueStudentsCount > 0
+      ? `ผู้เรียนผ่านระดับดีขึ้นไป ${behaviorSummary.uniqueStudentsPassedCount}/${behaviorSummary.uniqueStudentsCount} คน (${behaviorSummary.uniqueStudentsPassedPercent}% · จาก ${behaviorSummary.count} รายการ · พฤติกรรม ${behaviorSummary.behaviorAvg4.toFixed(2)}/4 · อภิปราย ${behaviorSummary.discussionAvg4.toFixed(2)}/4)`
+      : `ผ่านเกณฑ์ PDPA & ICT ปลอดภัย ${rosterSafetyCount}/${totalStudentsAssessed} คน (${rosterSafetyPercent}%)`;
 
   // --- Official KPI #4 (Page 5): ผู้เรียนร้อยละ 85 สามารถเข้าถึงและใช้แหล่งเรียนรู้ดิจิทัลของโรงเรียน ---
+  // Uses deduplicated 1-per-student authoritative resource skill evaluation (teacher > system > student)
   const kpi4Percent =
-    digitalResourceSummary.skillEvalCount > 0 && digitalResourceSummary.targetStudents > 0
+    digitalResourceSummary.uniqueSkillStudentsCount > 0 && digitalResourceSummary.targetStudents > 0
       ? Math.round((digitalResourceSummary.accessPercent + digitalResourceSummary.skillPassedPercent) / 2)
       : digitalResourceSummary.targetStudents > 0
       ? digitalResourceSummary.accessPercent
@@ -2076,8 +3079,8 @@ export function computeProject2570Summary(params: {
       : 0;
   const kpi4Detail =
     `เข้าถึง ${digitalResourceSummary.accessedStudentsCount}/${digitalResourceSummary.targetStudents} คน (${digitalResourceSummary.accessPercent}% · ${digitalResourceSummary.totalVisits} ครั้ง)` +
-    (digitalResourceSummary.skillEvalCount > 0
-      ? ` · ประเมินทักษะผ่าน ${digitalResourceSummary.skillPassedPercent}%`
+    (digitalResourceSummary.uniqueSkillStudentsCount > 0
+      ? ` · ประเมินทักษะผ่าน ${digitalResourceSummary.skillPassedCount}/${digitalResourceSummary.uniqueSkillStudentsCount} คน (${digitalResourceSummary.skillPassedPercent}%)`
       : '');
 
   const officialKpis: OfficialProjectKpiItem[] = [
@@ -2159,6 +3162,8 @@ export interface Project2570LocalState {
   votedProjectIds: string[];
   budgetSpentByActivity: Record<ProjectActivityNo, number>;
   autoSyncHours?: boolean;
+  autoSyncResourceSkill?: boolean;
+  autoSyncBehavior?: boolean;
 }
 
 const STORAGE_KEY = 'coderkids_project_2570_hub_v2';
@@ -2180,6 +3185,8 @@ export function getDefaultProject2570State(): Project2570LocalState {
     votedProjectIds: [],
     budgetSpentByActivity: { 1: 0, 2: 0, 3: 0, 4: 0 },
     autoSyncHours: true,
+    autoSyncResourceSkill: true,
+    autoSyncBehavior: true,
   };
 }
 
@@ -2221,6 +3228,10 @@ export function loadProject2570LocalState(): Project2570LocalState {
             }
           : fallback.budgetSpentByActivity,
       autoSyncHours: typeof parsed.autoSyncHours === 'boolean' ? parsed.autoSyncHours : allUntouched,
+      autoSyncResourceSkill:
+        typeof parsed.autoSyncResourceSkill === 'boolean' ? parsed.autoSyncResourceSkill : true,
+      autoSyncBehavior:
+        typeof parsed.autoSyncBehavior === 'boolean' ? parsed.autoSyncBehavior : true,
     };
   } catch {
     return fallback;

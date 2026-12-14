@@ -110,12 +110,40 @@ export function parseThaiGradeAndRoom(rawGrade?: string | null): ParsedGradeAndR
  * Builds canonical searchable tokens for any grade string so queries like
  * "4/2", "ป.4/2", "4-2", "ห้อง 2", "ป.4", "ประถมศึกษาปีที่ 4/2" all match reliably.
  */
+function expandThaiTitleVariants(text: string): string {
+  const norm = normalizeThaiSearchText(text);
+  if (!norm) return '';
+  const canonical = norm
+    .replace(/เด็กชาย\s*/g, 'ด.ช. ')
+    .replace(/ด\s*\.\s*ช\s*\.\s*/g, 'ด.ช. ')
+    .replace(/เด็กหญิง\s*/g, 'ด.ญ. ')
+    .replace(/ด\s*\.\s*ญ\s*\.\s*/g, 'ด.ญ. ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const compact = canonical.replace(/(ด\.ช\.|ด\.ญ\.)\s+/g, '$1');
+  return canonical === norm ? norm : `${norm} ${canonical} ${compact}`;
+}
+
 export function buildGradeSearchVariants(rawGrade?: string | null): string {
   const raw = String(rawGrade || '').trim();
   if (!raw) return '';
   const norm = normalizeThaiSearchText(raw);
   const parsed = parseThaiGradeAndRoom(raw);
   if (parsed.gradeBucket === 'other') {
+    const anyGradePair = norm.match(/(?:ป\.?|p\.?\s*)?([1-6])\s*(?:\/|-|ห้อง\s*)(\d{1,2})/);
+    if (anyGradePair) {
+      const gNum = anyGradePair[1];
+      const rNum = String(parseInt(anyGradePair[2], 10) || 1);
+      return [
+        norm,
+        `ป.${gNum}/${rNum}`,
+        `${gNum}/${rNum}`,
+        `${gNum}-${rNum}`,
+        `ป.${gNum}-${rNum}`,
+        `ห้อง ${rNum}`,
+        `ห้อง${rNum}`,
+      ].join(' ');
+    }
     return norm;
   }
   const [gNum, rNum] = parsed.room.split('/');
@@ -136,7 +164,8 @@ export function buildGradeSearchVariants(rawGrade?: string | null): string {
 /**
  * Multi-token Thai-aware search matcher.
  * Every whitespace-separated token in `query` must match somewhere in the combined fields
- * (supporting Thai digits, flexible room notation like "4/2" / "ป.4/2" / "4-2" / "ห้อง 2").
+ * (supporting Thai digits, flexible room notation like "4/2" / "ป.4/2" / "4-2" / "ห้อง 2",
+ * and Thai student title aliases like "ด.ช." <-> "เด็กชาย", "ด.ญ." <-> "เด็กหญิง").
  */
 export function matchesFlexibleSearch(
   query: string,
@@ -149,7 +178,7 @@ export function matchesFlexibleSearch(
   const haystackParts: string[] = [];
   for (const f of fields) {
     if (f !== null && f !== undefined && String(f).trim() !== '') {
-      haystackParts.push(normalizeThaiSearchText(f));
+      haystackParts.push(expandThaiTitleVariants(String(f)));
     }
   }
   for (const gf of gradeFields) {
@@ -159,11 +188,19 @@ export function matchesFlexibleSearch(
   }
 
   const haystack = haystackParts.join(' ');
-  const tokens = normQuery.split(/\s+/).filter(Boolean);
+  const normalizedQueryWithTitles = normQuery
+    .replace(/เด็กชาย\s*/g, 'ด.ช. ')
+    .replace(/ด\s*\.\s*ช\s*\.\s*/g, 'ด.ช. ')
+    .replace(/เด็กหญิง\s*/g, 'ด.ญ. ')
+    .replace(/ด\s*\.\s*ญ\s*\.\s*/g, 'ด.ญ. ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const tokens = normalizedQueryWithTitles.split(/\s+/).filter(Boolean);
   return tokens.every((token) => {
     if (haystack.includes(token)) return true;
-    // Also allow hyphenated room query like "4-2" to match "4/2"
-    if (/^[456]-\d{1,2}$/.test(token)) {
+    // Also allow hyphenated room query like "4-2" or "2-1" to match "4/2" or "2/1"
+    if (/^[1-6]-\d{1,2}$/.test(token)) {
       return haystack.includes(token.replace('-', '/'));
     }
     return false;

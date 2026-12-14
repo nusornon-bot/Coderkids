@@ -173,37 +173,58 @@ export function saveLocalDigitalResourceLogs(logs: CloudProject2570ResourceLog[]
   }
 }
 
+function normalizeTrackerStudentName(name?: string): string {
+  return (name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^(ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง)\s*/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isLocalSyntheticOwnerId(ownerId?: string): boolean {
+  return !ownerId || ownerId.startsWith('local_');
+}
+
 export function mergeDigitalResourceLogs(
   localLogs: CloudProject2570ResourceLog[],
   cloudLogs: CloudProject2570ResourceLog[]
 ): CloudProject2570ResourceLog[] {
   const map = new Map<string, CloudProject2570ResourceLog>();
   const keyOf = (item: CloudProject2570ResourceLog) =>
-    (item.ownerId || item.studentName || '').trim().toLowerCase();
+    normalizeTrackerStudentName(item.studentName) || (item.ownerId || '').trim().toLowerCase();
 
   for (const item of [...localLogs, ...cloudLogs]) {
     if (!item || (!item.ownerId && !item.studentName)) continue;
     const key = keyOf(item);
+    if (!key) continue;
     const prev = map.get(key);
     if (!prev) {
+      const uniqueRes = Array.from(new Set(item.visitedResources || [])).slice(0, 20);
       map.set(key, {
         ...item,
-        visitedResources: Array.from(new Set(item.visitedResources || [])).slice(0, 20),
+        visitedResources: uniqueRes,
+        uniqueResourcesCount: Math.max(uniqueRes.length, item.uniqueResourcesCount || 0),
+        totalVisits: Math.max(1, item.totalVisits || 1, uniqueRes.length),
       });
     } else {
       const mergedResources = Array.from(
         new Set([...(prev.visitedResources || []), ...(item.visitedResources || [])])
       ).slice(0, 20);
+      const preferredOwnerId = !isLocalSyntheticOwnerId(item.ownerId)
+        ? item.ownerId
+        : !isLocalSyntheticOwnerId(prev.ownerId)
+        ? prev.ownerId
+        : item.ownerId || prev.ownerId;
       map.set(key, {
         ...prev,
         ...item,
-        totalVisits: Math.max(prev.totalVisits || 1, item.totalVisits || 1),
+        ownerId: preferredOwnerId,
+        studentName: item.studentName?.trim() || prev.studentName,
+        gradeRoom: item.gradeRoom?.trim() || prev.gradeRoom,
+        totalVisits: Math.max(prev.totalVisits || 1, item.totalVisits || 1, mergedResources.length),
         visitedResources: mergedResources,
-        uniqueResourcesCount: Math.max(
-          prev.uniqueResourcesCount || 1,
-          item.uniqueResourcesCount || 1,
-          mergedResources.length
-        ),
+        uniqueResourcesCount: mergedResources.length,
         selfSkillAccess: item.selfSkillAccess ?? prev.selfSkillAccess,
         selfSkillSearch: item.selfSkillSearch ?? prev.selfSkillSearch,
         selfSkillApply: item.selfSkillApply ?? prev.selfSkillApply,
@@ -241,10 +262,11 @@ export function recordDigitalResourceAccess(params: {
   const dateText = formatThaiShortDate();
 
   const existingLogs = loadLocalDigitalResourceLogs();
+  const cleanNorm = normalizeTrackerStudentName(cleanName);
   const idx = existingLogs.findIndex(
     (l) =>
       l.ownerId === uid ||
-      l.studentName.trim().toLowerCase() === cleanName.toLowerCase()
+      (cleanNorm && normalizeTrackerStudentName(l.studentName) === cleanNorm)
   );
 
   let updatedEntry: CloudProject2570ResourceLog;
@@ -255,10 +277,10 @@ export function recordDigitalResourceAccess(params: {
     ).slice(0, 20);
     updatedEntry = {
       ...prev,
-      ownerId: uid,
+      ownerId: !isLocalSyntheticOwnerId(uid) ? uid : prev.ownerId || uid,
       studentName: cleanName,
       gradeRoom,
-      totalVisits: Math.min(100000, (prev.totalVisits || 0) + 1),
+      totalVisits: Math.min(100000, Math.max((prev.totalVisits || 0) + 1, visitedResources.length)),
       visitedResources,
       uniqueResourcesCount: visitedResources.length,
       lastResourceTitle: title,
