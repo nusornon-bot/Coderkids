@@ -1200,6 +1200,28 @@ export const Header: React.FC<HeaderProps> = ({
                       </div>
                     </button>
 
+                    {onOpenProject2570 && (
+                      <button
+                        onClick={() => handleAction(() => onOpenProject2570('schedule'))}
+                        className="w-full flex items-center gap-3 p-2 rounded-xl text-left hover:bg-amber-50 dark:hover:bg-amber-950/50 text-slate-700 dark:text-slate-200 transition-all cursor-pointer"
+                      >
+                        <div className="w-7 h-7 rounded-lg bg-amber-100 dark:bg-amber-900/60 flex items-center justify-center shrink-0">
+                          <Trophy className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-amber-700 dark:text-amber-300">
+                            <span className="truncate">ศูนย์บริหารโครงการ Coder Kids โปรแกรมเมอร์รุ่นจิ๋ว</span>
+                            <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 shrink-0">4 ตัวชี้วัด</span>
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                            {viewRoleMode === 'teacher' || isAdmin
+                              ? '4 กิจกรรม · แหล่งเรียนรู้ · พฤติกรรม · แบบสอบถาม · ประกวด · A4'
+                              : '4 กิจกรรม · แหล่งเรียนรู้ · ประเมินพฤติกรรม · แบบสอบถาม · ประกวด'}
+                          </div>
+                        </div>
+                      </button>
+                    )}
+
                     {/* หมวดย่อยที่ 3: เครื่องมือคุณครู & เอกสารชั้นเรียน (Progressive Disclosure) */}
                     {viewRoleMode === 'teacher' || isAdmin || isTeacherAuthorized ? (
                       <>
@@ -1302,24 +1324,6 @@ export const Header: React.FC<HeaderProps> = ({
                                 <span className="text-[10px] font-mono text-purple-600 dark:text-purple-400 shrink-0">ส่งออก</span>
                               </div>
                               <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">สรุปคะแนนรายบุคคลและส่งออกไฟล์ตาราง</div>
-                            </div>
-                          </button>
-                        )}
-
-                        {onOpenProject2570 && (
-                          <button
-                            onClick={() => handleAction(() => onOpenProject2570('schedule'))}
-                            className="w-full flex items-center gap-3 p-2 rounded-xl text-left hover:bg-amber-50 dark:hover:bg-amber-950/50 text-slate-700 dark:text-slate-200 transition-all cursor-pointer"
-                          >
-                            <div className="w-7 h-7 rounded-lg bg-amber-100 dark:bg-amber-900/60 flex items-center justify-center shrink-0">
-                              <Trophy className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-amber-700 dark:text-amber-300">
-                                <span className="truncate">โครงการ Coder Kids 2570 (4 ตัวชี้วัด / A4)</span>
-                                <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 shrink-0">2570</span>
-                              </div>
-                              <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">ตารางปฏิบัติ · แหล่งเรียนรู้ · พฤติกรรม · แบบสอบถาม · ประกวด · A4</div>
                             </div>
                           </button>
                         )}
@@ -2216,6 +2220,14 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   <span>12. 👤 จัดการโปรไฟล์ผู้เรียน</span>
                 </button>
+                {onOpenProject2570 && (
+                  <button
+                    onClick={() => handleAction(() => onOpenProject2570('schedule'))}
+                    className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-100/60 flex items-center justify-between"
+                  >
+                    <span>🏆 ศูนย์บริหารโครงการ Coder Kids (4 กิจกรรม · 4 ตัวชี้วัด)</span>
+                  </button>
+                )}
                 {(viewRoleMode === 'teacher' || isAdmin || isTeacherAuthorized) ? (
                   <>
                     {onOpenLuckyWheel && (
@@ -2256,14 +2268,6 @@ export const Header: React.FC<HeaderProps> = ({
                         className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-purple-700 dark:text-purple-300 hover:bg-purple-100/60 flex items-center justify-between"
                       >
                         <span>16. 📈 รายงานผลสัมฤทธิ์ ปพ.5 (CSV)</span>
-                      </button>
-                    )}
-                    {onOpenProject2570 && (
-                      <button
-                        onClick={() => handleAction(() => onOpenProject2570('schedule'))}
-                        className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-100/60 flex items-center justify-between"
-                      >
-                        <span>🏆 โครงการ Coder Kids 2570 (4 ตัวชี้วัด · แหล่งเรียนรู้ · A4)</span>
                       </button>
                     )}
                     {onOpenTeacherPlans && (

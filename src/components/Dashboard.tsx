@@ -3557,6 +3557,58 @@ export const Dashboard: React.FC<DashboardProps> = ({
             onNavigate={onNavigate}
           />
 
+          {onOpenProject2570 && (
+            <div className="rounded-3xl bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-900/60 p-5 sm:p-6 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                  <Trophy className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                    โครงการประจำปีงบประมาณ 2570 · 4 กิจกรรม · 4 ตัวชี้วัด
+                  </div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white mt-0.5">
+                    ศูนย์บริหารโครงการ Coder Kids โปรแกรมเมอร์รุ่นจิ๋ว
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    เช็กชั่วโมงฝึกปฏิบัติของฉัน ทะเบียนแหล่งเรียนรู้ดิจิทัล ประเมินพฤติกรรม ICT ตอบแบบสอบถาม และส่งโครงงานประกวด
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onOpenProject2570('schedule')}
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  เปิดศูนย์โครงการ 2570
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenProject2570('resources')}
+                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  แหล่งเรียนรู้ดิจิทัล
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenProject2570('behavior')}
+                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  ประเมินพฤติกรรม
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenProject2570('contest')}
+                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  ประกวดโครงงาน
+                </button>
+              </div>
+            </div>
+          )}
+
           {(activeCategory === 'progress' || showFullCatalogInAll) && (
             <>
               <DailyLearningActivityStreakChart

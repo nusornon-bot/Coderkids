@@ -194,10 +194,10 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
         ? [
             {
               id: 'feature_project_2570_hub',
-              title: 'ศูนย์บริหารโครงการ Coder Kids 2570 (4 ตัวชี้วัด / รายงานผล A4)',
-              category: 'teacher' as const,
-              categoryLabel: 'บริหารโครงการ 2570',
-              desc: 'ตารางฝึกปฏิบัติ & ชิ้นงานโค้ด, ทะเบียนแหล่งเรียนรู้ดิจิทัล, พฤติกรรม ICT, แบบสอบถาม และรายงานผลกิจกรรม 1–4 พิมพ์ A4',
+              title: 'ศูนย์บริหารโครงการ Coder Kids โปรแกรมเมอร์รุ่นจิ๋ว (4 กิจกรรม · 4 ตัวชี้วัด)',
+              category: 'modules' as const,
+              categoryLabel: 'โครงการ 2570',
+              desc: 'ตารางฝึกปฏิบัติ & ชิ้นงานโค้ด, ทะเบียนแหล่งเรียนรู้ดิจิทัล, พฤติกรรม ICT, แบบสอบถาม และเวทีประกวดโครงงาน',
               keywords: ['2570', 'โครงการ', 'ตารางฝึกปฏิบัติ', 'ชิ้นงาน', 'แหล่งเรียนรู้ดิจิทัล', 'พฤติกรรม', 'อภิปราย', 'รายงานผล', 'a4', 'อนุบาลนราธิวาส'],
               icon: FileText,
               action: () => onOpenProject2570('schedule'),

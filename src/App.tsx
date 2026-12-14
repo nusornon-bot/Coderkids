@@ -2837,46 +2837,61 @@ export default function App() {
         {/* ----------------- VIEW 2: COMPUTATIONAL THINKING & FLOWCHART ----------------- */}
         {activeTab === 'thinking' && (
           <div className="space-y-6">
-            <div className="flex flex-wrap items-center gap-2 p-1.5 bg-slate-200/70 rounded-2xl max-w-5xl">
+            <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-200/70 dark:bg-slate-800 rounded-2xl">
               <button
+                type="button"
                 onClick={() => setThinkingSubTab('pillars')}
-                className={`flex-1 min-w-[140px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
-                  thinkingSubTab === 'pillars' ? 'bg-white text-sky-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  thinkingSubTab === 'pillars'
+                    ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-400 shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 1. 4 เสาหลักการคิด
               </button>
               <button
+                type="button"
                 onClick={() => setThinkingSubTab('flowchart')}
-                className={`flex-1 min-w-[160px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer flex items-center justify-center gap-1.5 ${
-                  thinkingSubTab === 'flowchart' ? 'bg-white text-indigo-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer flex items-center justify-center gap-1.5 ${
+                  thinkingSubTab === 'flowchart'
+                    ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-400 shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <span>2. ผังงาน Flowchart</span>
-                <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-bold">
+                <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold">
                   ป.4–ป.6
                 </span>
               </button>
               <button
+                type="button"
                 onClick={() => setThinkingSubTab('controls')}
-                className={`flex-1 min-w-[150px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
-                  thinkingSubTab === 'controls' ? 'bg-white text-sky-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  thinkingSubTab === 'controls'
+                    ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-400 shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 3. โครงสร้างควบคุม 3 แบบ
               </button>
               <button
+                type="button"
                 onClick={() => setThinkingSubTab('puzzle')}
-                className={`flex-1 min-w-[150px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
-                  thinkingSubTab === 'puzzle' ? 'bg-white text-sky-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  thinkingSubTab === 'puzzle'
+                    ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-400 shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 4. เกมเขาวงกต (5 ด่าน)
               </button>
               <button
+                type="button"
                 onClick={() => setThinkingSubTab('logicLab')}
-                className={`flex-1 min-w-[170px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
-                  thinkingSubTab === 'logicLab' ? 'bg-white text-sky-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  thinkingSubTab === 'logicLab'
+                    ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-400 shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 🧠 5. ตรรกะ · OX/Sudoku · สตอรีบอร์ด
@@ -2961,46 +2976,61 @@ export default function App() {
         {/* ----------------- VIEW 3: HANDS-ON CODING LAB ----------------- */}
         {activeTab === 'codingLab' && (
           <div className="space-y-6">
-            <div className="flex flex-wrap items-center gap-2 p-1.5 bg-slate-200/70 rounded-2xl max-w-5xl">
+            <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-200/70 dark:bg-slate-800 rounded-2xl">
               <button
+                type="button"
                 onClick={() => setCodingSubTab('scratch')}
-                className={`flex-1 min-w-[130px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
-                  codingSubTab === 'scratch' ? 'bg-white text-indigo-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  codingSubTab === 'scratch'
+                    ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-400 shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 🐱 1. Scratch Visual Studio
               </button>
               <button
+                type="button"
                 onClick={() => setCodingSubTab('microbit')}
-                className={`flex-1 min-w-[140px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
-                  codingSubTab === 'microbit' ? 'bg-white text-indigo-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  codingSubTab === 'microbit'
+                    ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-400 shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 📟 2. Micro:bit V2 Simulator
               </button>
               <button
+                type="button"
                 onClick={() => setCodingSubTab('musicLab')}
-                className={`flex-1 min-w-[150px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap flex items-center justify-center gap-1.5 ${
-                  codingSubTab === 'musicLab' ? 'bg-white text-purple-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${
+                  codingSubTab === 'musicLab'
+                    ? 'bg-white dark:bg-slate-900 text-purple-700 dark:text-purple-400 shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <span>🎵 3. Micro:bit Music Lab</span>
-                <span className="px-1.5 py-0.2 rounded bg-pink-100 dark:bg-pink-900/60 text-pink-700 dark:text-pink-300 text-[10px] font-bold">
+                <span className="px-1.5 py-0.5 rounded bg-pink-100 dark:bg-pink-900/60 text-pink-700 dark:text-pink-300 text-[10px] font-bold">
                   Synth
                 </span>
               </button>
               <button
+                type="button"
                 onClick={() => setCodingSubTab('examplesGallery')}
-                className={`flex-1 min-w-[160px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap flex items-center justify-center gap-1.5 ${
-                  codingSubTab === 'examplesGallery' ? 'bg-white text-indigo-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${
+                  codingSubTab === 'examplesGallery'
+                    ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-400 shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <span>📚 4. คลังโจทย์ตัวอย่างโค้ด</span>
               </button>
               <button
+                type="button"
                 onClick={() => setCodingSubTab('debugLab')}
-                className={`flex-1 min-w-[170px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap flex items-center justify-center gap-1.5 ${
-                  codingSubTab === 'debugLab' ? 'bg-white text-rose-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${
+                  codingSubTab === 'debugLab'
+                    ? 'bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-400 shadow-sm font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <span>🐞 5. ห้องจับผิด &amp; แก้บั๊กโค้ด</span>
@@ -3118,65 +3148,95 @@ export default function App() {
         {/* ----------------- VIEW 4: SHOWCASE, DATA PROCESSING & REFLECTION ----------------- */}
         {activeTab === 'showcase' && (
           <div className="space-y-6">
-            <div className="flex flex-wrap items-center gap-2 p-1.5 bg-slate-200/70 rounded-2xl max-w-5xl">
-              <button
-                onClick={() => setShowcaseSubTab('gallery')}
-                className={`flex-1 min-w-[130px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
-                  showcaseSubTab === 'gallery' ? 'bg-white text-purple-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                1. คลังแสดงผลงาน ({projects.length})
-              </button>
-              <button
-                onClick={() => setShowcaseSubTab('reviews')}
-                className={`flex-1 min-w-[130px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
-                  showcaseSubTab === 'reviews' ? 'bg-white text-purple-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                2. กำแพง 2 Stars &amp; Wish
-              </button>
-              <button
-                onClick={() => setShowcaseSubTab('reflection')}
-                className={`flex-1 min-w-[130px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
-                  showcaseSubTab === 'reflection' ? 'bg-white text-purple-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                3. สมุดสะท้อนคิด 3-2-1
-              </button>
-              <button
-                onClick={() => setShowcaseSubTab('dailyJournal')}
-                className={`flex-1 min-w-[150px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap flex items-center justify-center gap-1.5 ${
-                  showcaseSubTab === 'dailyJournal' ? 'bg-white text-orange-600 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <span>🔥 4. บันทึกประจำวัน (Streak {profile.streakDays || 4} วัน)</span>
-              </button>
-              <button
-                onClick={() => setShowcaseSubTab('dataLab')}
-                className={`flex-1 min-w-[175px] py-2 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap flex items-center justify-center gap-1.5 ${
-                  showcaseSubTab === 'dataLab' ? 'bg-white text-purple-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <span>📊 5. จัดการข้อมูล &amp; Blog (ป.4/4, ป.5/4)</span>
-              </button>
-              <button
-                onClick={() => setProject2570Hub({ open: true, tab: 'contest' })}
-                className="flex-1 min-w-[165px] py-2 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap bg-amber-500 hover:bg-amber-600 text-white shadow-sm cursor-pointer"
-              >
-                🏆 ประกวดโครงงาน 2570
-              </button>
-              <button
-                onClick={() => setProject2570Hub({ open: true, tab: 'behavior' })}
-                className="flex-1 min-w-[165px] py-2 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm cursor-pointer"
-              >
-                🛡️ ประเมินพฤติกรรมตนเอง
-              </button>
-              <button
-                onClick={() => setProject2570Hub({ open: true, tab: 'satisfaction' })}
-                className="flex-1 min-w-[155px] py-2 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm cursor-pointer"
-              >
-                ⭐ ประเมินความพึงพอใจ
-              </button>
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-200/70 dark:bg-slate-800 rounded-2xl">
+                <button
+                  type="button"
+                  onClick={() => setShowcaseSubTab('gallery')}
+                  className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                    showcaseSubTab === 'gallery'
+                      ? 'bg-white dark:bg-slate-900 text-purple-700 dark:text-purple-400 shadow-sm font-bold'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  1. คลังแสดงผลงาน ({projects.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowcaseSubTab('reviews')}
+                  className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                    showcaseSubTab === 'reviews'
+                      ? 'bg-white dark:bg-slate-900 text-purple-700 dark:text-purple-400 shadow-sm font-bold'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  2. กำแพง 2 Stars &amp; Wish
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowcaseSubTab('reflection')}
+                  className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                    showcaseSubTab === 'reflection'
+                      ? 'bg-white dark:bg-slate-900 text-purple-700 dark:text-purple-400 shadow-sm font-bold'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  3. สมุดสะท้อนคิด 3-2-1
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowcaseSubTab('dailyJournal')}
+                  className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${
+                    showcaseSubTab === 'dailyJournal'
+                      ? 'bg-white dark:bg-slate-900 text-orange-600 dark:text-orange-400 shadow-sm font-bold'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <span>🔥 4. บันทึกประจำวัน (Streak {profile.streakDays || 4} วัน)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowcaseSubTab('dataLab')}
+                  className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${
+                    showcaseSubTab === 'dataLab'
+                      ? 'bg-white dark:bg-slate-900 text-purple-700 dark:text-purple-400 shadow-sm font-bold'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <span>📊 5. จัดการข้อมูล &amp; Blog (ป.4/4, ป.5/4)</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setProject2570Hub({ open: true, tab: 'schedule' })}
+                  className="py-2 px-3.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white shadow-sm cursor-pointer"
+                >
+                  📋 ศูนย์โครงการ Coder Kids 2570
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProject2570Hub({ open: true, tab: 'contest' })}
+                  className="py-2 px-3.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 bg-amber-500 hover:bg-amber-600 text-white shadow-sm cursor-pointer"
+                >
+                  🏆 ประกวดโครงงาน 2570
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProject2570Hub({ open: true, tab: 'behavior' })}
+                  className="py-2 px-3.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm cursor-pointer"
+                >
+                  🛡️ ประเมินพฤติกรรมตนเอง
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProject2570Hub({ open: true, tab: 'satisfaction' })}
+                  className="py-2 px-3.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm cursor-pointer"
+                >
+                  ⭐ ประเมินความพึงพอใจ
+                </button>
+              </div>
             </div>
 
             {/* Daily repeatable activity policy & status bar (Module 4) */}
