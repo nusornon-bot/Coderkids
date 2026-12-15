@@ -1131,19 +1131,30 @@ export async function syncPorPor5RosterWithCloud(options: {
         }));
 
         const mappedHomework = Array.isArray(stu.gradedHomework) ? stu.gradedHomework : [];
+        const hasPositiveCloudSkills = Boolean(
+          stu.skillScores &&
+            (stu.skillScores.safety > 0 ||
+              stu.skillScores.thinking > 0 ||
+              stu.skillScores.codingLab > 0 ||
+              stu.skillScores.showcase > 0)
+        );
+        const usableCloudSkillScores =
+          hasPositiveCloudSkills || (stu.completedModulesCount || 0) === 0
+            ? stu.skillScores
+            : undefined;
         const derivedModuleProgress =
           stu.moduleProgress ??
           (stu.completedModulesCount === 4
             ? { safety: true, thinking: true, codingLab: true, showcase: true }
-            : stu.skillScores
+            : usableCloudSkillScores
             ? {
-                safety: stu.skillScores.safety >= 75,
-                thinking: stu.skillScores.thinking >= 75,
-                codingLab: stu.skillScores.codingLab >= 75,
-                showcase: stu.skillScores.showcase >= 75,
+                safety: usableCloudSkillScores.safety >= 75,
+                thinking: usableCloudSkillScores.thinking >= 75,
+                codingLab: usableCloudSkillScores.codingLab >= 75,
+                showcase: usableCloudSkillScores.showcase >= 75,
               }
             : undefined);
-        const fallbackSkillScores = !stu.moduleProgress ? stu.skillScores : undefined;
+        const fallbackSkillScores = !stu.moduleProgress ? usableCloudSkillScores : undefined;
         const hasLiveTelemetry = Boolean(
           derivedModuleProgress ||
             fallbackSkillScores ||

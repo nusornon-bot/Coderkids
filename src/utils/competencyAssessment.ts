@@ -367,12 +367,19 @@ export function computeLeaderboardCompetencies(params: {
     });
   }
 
+  const completedCount = Math.max(0, Math.min(4, Math.round(entry.completedModules || 0)));
+
   // 2. Manual teacher override in PorPor 5 takes precedence over auto telemetry
+  // Guard: an untouched 0/0/0/0 saved record must not mask a student who has already completed modules
   if (porPor5Record && porPor5Record.isManualOverride) {
-    return porPor5ToCompetencies(porPor5Record, matchedCount);
+    const manualEvaluated = porPor5ToCompetencies(porPor5Record, matchedCount);
+    if (manualEvaluated.average > 0 || completedCount === 0) {
+      return manualEvaluated;
+    }
   }
 
   // 3. Real per-domain skillScores published by the student to Cloud Firestore
+  // Guard: stale all-zero skillScores published before module hydration must not mask completedModules > 0
   if (entry.skillScores) {
     const safety = clampPct(entry.skillScores.safety);
     const thinking = clampPct(entry.skillScores.thinking);
@@ -383,26 +390,31 @@ export function computeLeaderboardCompetencies(params: {
       showcase = clampPct(0.4 * showcaseWorkPct);
     }
 
-    return {
-      safety,
-      thinking,
-      codingLab,
-      showcase,
-      average: computeCompetencyAverage({ safety, thinking, codingLab, showcase }),
-      source: 'cloud',
-      sourceLabel: 'ซิงก์สมรรถนะ 4 ด้านจากข้อมูลจริงบน Cloud Firestore',
-      isEstimated: false,
-      matchedShowcaseCount: matchedCount,
-    };
+    const hasPositiveCloudScore = safety > 0 || thinking > 0 || codingLab > 0 || showcase > 0;
+    if (hasPositiveCloudScore || completedCount === 0) {
+      return {
+        safety,
+        thinking,
+        codingLab,
+        showcase,
+        average: computeCompetencyAverage({ safety, thinking, codingLab, showcase }),
+        source: 'cloud',
+        sourceLabel: 'ซิงก์สมรรถนะ 4 ด้านจากข้อมูลจริงบน Cloud Firestore',
+        isEstimated: false,
+        matchedShowcaseCount: matchedCount,
+      };
+    }
   }
 
   // 4. PorPor 5 record backed by authentic telemetry
   if (porPor5Record && porPor5HasAuthenticEvidence(porPor5Record)) {
-    return porPor5ToCompetencies(porPor5Record, matchedCount);
+    const porPor5Evaluated = porPor5ToCompetencies(porPor5Record, matchedCount);
+    if (porPor5Evaluated.average > 0 || completedCount === 0) {
+      return porPor5Evaluated;
+    }
   }
 
   // 5. Honest summary fallback (strictly bounded by completedModules 0..4 and real Showcase Gallery works; never hashed)
-  const completedCount = Math.max(0, Math.min(4, Math.round(entry.completedModules || 0)));
   const xpRatio = Math.min(1, Math.max(0, Number(entry.points) || 0) / 1500);
   const completedDomainQuality = Math.round(80 + xpRatio * 15); // 80..95% per completed domain when exact exam split isn't synced yet
   const showcaseWorkPartial =

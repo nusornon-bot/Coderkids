@@ -7,6 +7,8 @@ import {
 import { normalizeStudentMatchName } from './competencyAssessment.ts';
 
 export type LeaderboardSortBy = 'points' | 'streak' | 'modules';
+export type LeaderboardTableSortField = 'points' | 'skills' | 'grade' | 'modules' | 'streak';
+export type LeaderboardSortDirection = 'asc' | 'desc';
 export type LeaderboardGradeFilter = 'all' | 'p4' | 'p5' | 'p6';
 export type LeaderboardPeriodFilter = 'all' | 'weekly' | 'school';
 
@@ -179,6 +181,12 @@ export function buildMergedLeaderboardEntries(params: {
 
     if (existingKey) {
       const existing = mergedMap.get(existingKey)!;
+      const mergedCompleted = Math.max(existing.completedModules, normalizedCloud.completedModules);
+      const mergedSkillScores = resolveMergedSkillScores(
+        normalizedCloud.skillScores,
+        existing.skillScores,
+        mergedCompleted
+      );
       mergedMap.set(existingKey, {
         ...existing,
         ...normalizedCloud,
@@ -187,8 +195,9 @@ export function buildMergedLeaderboardEntries(params: {
             ? existing.studentId
             : normalizedCloud.studentId,
         points: Math.max(existing.points, normalizedCloud.points),
-        completedModules: Math.max(existing.completedModules, normalizedCloud.completedModules),
+        completedModules: mergedCompleted,
         streakDays: Math.max(existing.streakDays || 1, normalizedCloud.streakDays || 1),
+        skillScores: mergedSkillScores,
       });
     } else {
       const key = normalizeIdentityKey({
@@ -196,7 +205,14 @@ export function buildMergedLeaderboardEntries(params: {
         studentId: entry.studentId,
         studentName: entry.studentName,
       });
-      mergedMap.set(key, normalizedCloud);
+      mergedMap.set(key, {
+        ...normalizedCloud,
+        skillScores: resolveMergedSkillScores(
+          normalizedCloud.skillScores,
+          undefined,
+          normalizedCloud.completedModules
+        ),
+      });
     }
   }
 
@@ -257,13 +273,20 @@ export function buildMergedLeaderboardEntries(params: {
     });
     if (existingKey && existingKey !== key) {
       const existing = mergedMap.get(existingKey)!;
+      const mergedCompleted = Math.max(existing.completedModules, sheetEntry.completedModules);
+      const mergedSkillScores = resolveMergedSkillScores(
+        existing.skillScores,
+        sheetEntry.skillScores,
+        mergedCompleted
+      );
       mergedMap.set(existingKey, {
         ...existing,
         ...sheetEntry,
         id: existing.id,
         points: Math.max(existing.points, sheetEntry.points),
-        completedModules: Math.max(existing.completedModules, sheetEntry.completedModules),
+        completedModules: mergedCompleted,
         streakDays: Math.max(existing.streakDays || 1, sheetEntry.streakDays || 1),
+        skillScores: mergedSkillScores,
       });
     } else {
       mergedMap.set(key, sheetEntry);
@@ -399,3 +422,186 @@ export function computePointsGapToTop3(params: {
   if (diff < 0) return null;
   return diff + 1;
 }
+
+function hasPositiveSkillScores(skillScores?: LeaderboardEntry['skillScores']): boolean {
+  if (!skillScores) return false;
+  return (
+    skillScores.safety > 0 ||
+    skillScores.thinking > 0 ||
+    skillScores.codingLab > 0 ||
+    skillScores.showcase > 0
+  );
+}
+
+function resolveMergedSkillScores(
+  primary: LeaderboardEntry['skillScores'],
+  secondary: LeaderboardEntry['skillScores'],
+  mergedCompletedModules: number
+): LeaderboardEntry['skillScores'] {
+  if (hasPositiveSkillScores(primary)) return primary;
+  if (hasPositiveSkillScores(secondary)) return secondary;
+  if (mergedCompletedModules > 0) return undefined;
+  return primary ?? secondary;
+}
+
+export const LEADERBOARD_PAGE_SIZE = 20;
+
+export interface PaginatedLeaderboardResult<T> {
+  items: T[];
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+  startIndex: number;
+  endIndex: number;
+}
+
+export function paginateLeaderboardEntries<T>(
+  entries: readonly T[],
+  requestedPage: number,
+  pageSize = LEADERBOARD_PAGE_SIZE
+): PaginatedLeaderboardResult<T> {
+  const safePageSize = Math.max(1, Math.round(pageSize));
+  const totalItems = entries.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / safePageSize));
+  const page = Math.max(1, Math.min(totalPages, Math.round(requestedPage || 1)));
+  const startOffset = (page - 1) * safePageSize;
+  const items = entries.slice(startOffset, startOffset + safePageSize);
+  const startIndex = totalItems === 0 ? 0 : startOffset + 1;
+  const endIndex = totalItems === 0 ? 0 : Math.min(totalItems, startOffset + items.length);
+
+  return {
+    items,
+    page,
+    pageSize: safePageSize,
+    totalItems,
+    totalPages,
+    startIndex,
+    endIndex,
+  };
+}
+
+export function buildPaginationItems(
+  currentPage: number,
+  totalPages: number
+): Array<number | 'ellipsis'> {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, idx) => idx + 1);
+  }
+
+  const safeCurrent = Math.max(1, Math.min(totalPages, currentPage));
+  const pages: Array<number | 'ellipsis'> = [1];
+
+  let windowStart = Math.max(2, safeCurrent - 1);
+  let windowEnd = Math.min(totalPages - 1, safeCurrent + 1);
+
+  if (safeCurrent <= 3) {
+    windowStart = 2;
+    windowEnd = 4;
+  } else if (safeCurrent >= totalPages - 2) {
+    windowStart = totalPages - 3;
+    windowEnd = totalPages - 1;
+  }
+
+  if (windowStart > 2) {
+    pages.push('ellipsis');
+  }
+
+  for (let p = windowStart; p <= windowEnd; p++) {
+    pages.push(p);
+  }
+
+  if (windowEnd < totalPages - 1) {
+    pages.push('ellipsis');
+  }
+
+  pages.push(totalPages);
+  return pages;
+}
+
+export function parseGradeSortKey(grade: string | undefined | null): number {
+  const parsed = parseThaiGradeAndRoom(grade);
+  if (parsed.gradeBucket === 'other') {
+    return 9999;
+  }
+  const gradeNum =
+    parsed.gradeBucket === 'p4' ? 4 : parsed.gradeBucket === 'p5' ? 5 : 6;
+  const roomPart = parsed.room.split('/')[1];
+  const roomNum = Number.parseInt(roomPart || '1', 10);
+  const safeRoom = Number.isFinite(roomNum) && roomNum > 0 ? roomNum : 1;
+  return gradeNum * 100 + safeRoom;
+}
+
+export interface TableSkillSortMetrics {
+  average: number;
+  strongestScore: number;
+}
+
+export function sortLeaderboardTableEntries<T extends LeaderboardEntry>(
+  entries: readonly T[],
+  options: {
+    field: LeaderboardTableSortField;
+    direction: LeaderboardSortDirection;
+    getSkillMetrics?: (entry: T) => TableSkillSortMetrics;
+  }
+): T[] {
+  const { field, direction, getSkillMetrics } = options;
+  const dir = direction === 'asc' ? 1 : -1;
+
+  return [...entries].sort((a, b) => {
+    if (field === 'skills') {
+      const aMetrics = getSkillMetrics?.(a) ?? { average: 0, strongestScore: 0 };
+      const bMetrics = getSkillMetrics?.(b) ?? { average: 0, strongestScore: 0 };
+      const avgDiff = (aMetrics.average - bMetrics.average) * dir;
+      if (avgDiff !== 0) return avgDiff;
+      const strongestDiff = (aMetrics.strongestScore - bMetrics.strongestScore) * dir;
+      if (strongestDiff !== 0) return strongestDiff;
+      return (
+        b.completedModules - a.completedModules ||
+        b.points - a.points ||
+        a.studentName.localeCompare(b.studentName, 'th')
+      );
+    }
+
+    if (field === 'grade') {
+      const gradeDiff = (parseGradeSortKey(a.grade) - parseGradeSortKey(b.grade)) * dir;
+      if (gradeDiff !== 0) return gradeDiff;
+      return (
+        b.points - a.points ||
+        b.completedModules - a.completedModules ||
+        a.studentName.localeCompare(b.studentName, 'th')
+      );
+    }
+
+    if (field === 'modules') {
+      const modDiff = (a.completedModules - b.completedModules) * dir;
+      if (modDiff !== 0) return modDiff;
+      return (
+        b.points - a.points ||
+        (b.streakDays || 0) - (a.streakDays || 0) ||
+        a.studentName.localeCompare(b.studentName, 'th')
+      );
+    }
+
+    if (field === 'streak') {
+      const streakDiff = ((a.streakDays || 0) - (b.streakDays || 0)) * dir;
+      if (streakDiff !== 0) return streakDiff;
+      return (
+        b.points - a.points ||
+        b.completedModules - a.completedModules ||
+        a.studentName.localeCompare(b.studentName, 'th')
+      );
+    }
+
+    // Default: points
+    const ptsDiff = (a.points - b.points) * dir;
+    if (ptsDiff !== 0) return ptsDiff;
+    return (
+      b.completedModules - a.completedModules ||
+      (b.streakDays || 0) - (a.streakDays || 0) ||
+      a.studentName.localeCompare(b.studentName, 'th')
+    );
+  });
+}
+
+

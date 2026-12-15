@@ -56,7 +56,6 @@ import { AudioNarratorButton } from './AudioNarratorButton.tsx';
 import { DailyLearningActivityStreakChart } from './DailyLearningActivityStreakChart.tsx';
 import { VisualSyllabusOverview } from './VisualSyllabusOverview.tsx';
 import { PointsSummaryCard } from './PointsSummaryCard.tsx';
-import { OverallModuleProgressBar } from './OverallModuleProgressBar.tsx';
 import { TeacherRealtimeNotificationPanel } from './TeacherRealtimeNotificationPanel.tsx';
 import { STEM_PROJECTS } from './StemProjectHub.tsx';
 import { STEM_PACKS } from './StemPacksModal.tsx';
@@ -507,40 +506,71 @@ export const Dashboard: React.FC<DashboardProps> = ({
     };
   }, [moduleProgress]);
 
-  const learningStepsSummary = [
+  const moduleStepMeta: Record<
+    'safety' | 'thinking' | 'codingLab' | 'showcase',
     {
-      num: '01',
-      key: 'safety',
-      label: 'ความปลอดภัย & PDPA',
-      shortSub: 'ปูพื้นฐานพลเมืองดิจิทัล',
-      done: moduleProgress.safety,
-      isCurrent: nextRecommended.activeStepIndex === 1,
+      stepNum: string;
+      stepIndex: number;
+      topics: string[];
+      primaryDoneLabel: string;
+      primaryStartLabel: string;
+      secondaryLabel: string;
+      onSecondaryClick: () => void;
+    }
+  > = {
+    safety: {
+      stepNum: 'ก้าวที่ 01',
+      stepIndex: 1,
+      topics: [
+        '1. ข้อมูลส่วนบุคคล & สิทธิ PDPA (ป.6/4)',
+        '2. สืบค้นข้อมูล Operators & กรองข่าวจริง (ป.6/3)',
+        '3. แบบทดสอบ PDPA & เลือกตอบเชิงซ้อน',
+      ],
+      primaryDoneLabel: 'ทบทวนก้าวที่ 1',
+      primaryStartLabel: 'เริ่มเรียนก้าวที่ 1',
+      secondaryLabel: 'ฝึกสร้างใบยินยอม PDPA',
+      onSecondaryClick: () => onNavigate('safety', 'pdpaGenerator'),
     },
-    {
-      num: '02',
-      key: 'thinking',
-      label: 'คิดเชิงคำนวณ & ผังงาน',
-      shortSub: 'ฝึกตรรกะและอัลกอริทึม',
-      done: moduleProgress.thinking,
-      isCurrent: nextRecommended.activeStepIndex === 2,
+    thinking: {
+      stepNum: 'ก้าวที่ 02',
+      stepIndex: 2,
+      topics: [
+        '1. 4 เสาหลัก CT & ออกแบบ Flowchart',
+        '2. Binary Search · เกม OX & Sudoku (ป.4/1–ป.6/1)',
+        '3. ออกแบบสตอรีบอร์ด & เขาวงกตอัลกอริทึม',
+      ],
+      primaryDoneLabel: 'ทบทวนก้าวที่ 2',
+      primaryStartLabel: 'เข้าเรียนก้าวที่ 2',
+      secondaryLabel: 'ฝึกแก้โจทย์เขาวงกต 3 ด่าน',
+      onSecondaryClick: () => onNavigate('thinking', 'puzzle'),
     },
-    {
-      num: '03',
-      key: 'codingLab',
-      label: 'Scratch & Micro:bit',
-      shortSub: 'ลงมือเขียนโปรแกรมจริง',
-      done: moduleProgress.codingLab,
-      isCurrent: nextRecommended.activeStepIndex === 3,
+    codingLab: {
+      stepNum: 'ก้าวที่ 03',
+      stepIndex: 3,
+      topics: [
+        '1. ต่อบล็อก Scratch ตัวแปร เงื่อนไข ลูป & Broadcast',
+        '2. ห้องฝึกดีบักโค้ดผู้อื่นทีละบรรทัด (ป.4/2–ป.6/2)',
+        '3. บอร์ดจำลอง Micro:bit V2 & เซนเซอร์',
+      ],
+      primaryDoneLabel: 'ทบทวนก้าวที่ 3',
+      primaryStartLabel: 'เข้าห้องแล็บก้าวที่ 3',
+      secondaryLabel: 'ดูคลังตัวอย่างโจทย์โค้ด',
+      onSecondaryClick: () => onNavigate('codingLab', 'examplesGallery'),
     },
-    {
-      num: '04',
-      key: 'showcase',
-      label: 'โครงงาน & เกียรติบัตร',
-      shortSub: 'สรุปผลงานและรับรางวัล',
-      done: moduleProgress.showcase,
-      isCurrent: nextRecommended.activeStepIndex === 4,
+    showcase: {
+      stepNum: 'ก้าวที่ 04',
+      stepIndex: 4,
+      topics: [
+        '1. ประมวลผลข้อมูล & ตารางอาหาร 5 วัน (ป.4/4)',
+        '2. โพลสำรวจ แผนที่พื้นที่ & Blog/Web (ป.5/4)',
+        '3. ส่งผลงาน รีวิวเพื่อน & พิมพ์เกียรติบัตร',
+      ],
+      primaryDoneLabel: 'ดูผลงานและเกียรติบัตร',
+      primaryStartLabel: 'เข้าสู่ก้าวที่ 4',
+      secondaryLabel: 'ตรวจสอบสิทธิ์รับเกียรติบัตร',
+      onSecondaryClick: onOpenCertificate,
     },
-  ];
+  };
 
   return (
     <div className="space-y-8 pb-20">
@@ -705,21 +735,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
       </div>
 
-      {/* ----------------- แถบความคืบหน้ารวมทั้ง 4 โมดูลหลัก ----------------- */}
-      <OverallModuleProgressBar
-        moduleProgress={moduleProgress}
-        onNavigate={onNavigate}
-        onOpenCertificate={onOpenCertificate}
-      />
-
       {/* ----------------- แถบตั้งค่าเส้นทางเรียนสำหรับผู้เริ่มต้น (Non-Blocking Onboarding Strip) ----------------- */}
       {!onboardingDone && onOpenOnboarding && (
         <section className="rounded-3xl bg-gradient-to-r from-indigo-50 via-white to-emerald-50 dark:from-indigo-950/50 dark:via-slate-900 dark:to-emerald-950/40 border border-indigo-200 dark:border-indigo-900/70 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
           <div className="flex items-start gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
               <Compass className="w-5 h-5" />
             </div>
-            <div className="space-y-1">
+            <div className="space-y-0.5">
               <div className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
                 แนะนำสำหรับผู้เริ่มใช้งาน · ปรับเส้นทางตามระดับชั้น
               </div>
@@ -754,7 +777,590 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </section>
       )}
 
-      {/* ----------------- แผงภารกิจห้องเรียนจากคุณครู + คลังข้อผิด O-NET / สอบจำลอง / สรุปผู้ปกครอง ----------------- */}
+      {/* ----------------- ส่วนที่ 1: ภาพรวมการเรียนรู้ปัจจุบัน & ภารกิจแนะนำวันนี้ ----------------- */}
+      {(activeCategory === 'all' || activeCategory === 'curriculum') && (
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          {/* กล่องซ้าย (Col 7): ต้อนรับ + ความก้าวหน้ารวมหนึ่งเดียว + ขั้นตอนที่ควรเรียนต่อ */}
+          <div className="lg:col-span-7 rounded-3xl bg-slate-900 text-white border border-slate-800 p-6 sm:p-7 flex flex-col justify-between relative overflow-hidden shadow-sm">
+            <div className="space-y-5 relative z-10">
+              <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-indigo-400">หลักสูตรวิทยาการคำนวณ สพฐ. / สสวท. ว 4.2</span>
+                  <span aria-hidden="true">·</span>
+                  <span>ระดับชั้น {profile.grade || 'ป.4 – ป.6'}</span>
+                </div>
+                <AudioNarratorButton
+                  textToRead="ยินดีต้อนรับสู่ห้องเรียนวิทยาการคำนวณ เริ่มต้นเรียนรู้ตามลำดับ 4 ก้าวหลัก ตั้งแต่วิธีดูแลความปลอดภัยดิจิทัล การคิดเชิงคำนวณ การเขียนโค้ด ไปจนถึงการสร้างโครงงานและสอบวัดผล O-NET"
+                  label="ฟังคำแนะนำการเรียน"
+                />
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                <div>
+                  <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white leading-snug">
+                    สวัสดี, {profile.name || 'โปรแกรมเมอร์รุ่นเยาว์'}
+                  </h1>
+                  <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">
+                    เรียนตามลำดับ: <span className="text-white font-semibold">1. เนื้อหา 4 ก้าว</span> ➔{' '}
+                    <span className="text-white font-semibold">2. ฝึกแล็บ</span> ➔{' '}
+                    <span className="text-white font-semibold">3. สอบ O-NET</span>
+                  </p>
+                </div>
+
+                <div className="flex items-baseline gap-3 sm:text-right shrink-0">
+                  <span className="text-3xl sm:text-4xl font-black text-white font-mono tabular-nums leading-none">
+                    {progressPercent}%
+                  </span>
+                  <span className="text-xs text-slate-400 font-mono tabular-nums">
+                    ผ่านแล้ว {completedCount}/4 โมดูล
+                  </span>
+                </div>
+              </div>
+
+              {/* แถบความก้าวหน้ารวมทั้ง 4 โมดูล + ค่าสถิติสำคัญแบบกระชับ */}
+              <div className="space-y-2">
+                <div
+                  className="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden"
+                  role="progressbar"
+                  aria-valuenow={progressPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="ความคืบหน้ารวมหลักสูตร 4 โมดูล"
+                >
+                  <div
+                    className="h-full bg-gradient-to-r from-emerald-400 via-indigo-400 to-purple-400 rounded-full transition-all duration-500 ease-out"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 font-mono tabular-nums">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="text-amber-300 font-bold">{points.toLocaleString()} XP</span>
+                    <span aria-hidden="true" className="text-slate-600">·</span>
+                    <span>Streak {profile.streakDays || 1} วัน</span>
+                    <span aria-hidden="true" className="text-slate-600">·</span>
+                    <span>{profile.unlockedRewardIds?.length || 0} รางวัล</span>
+                  </div>
+                  <span className="text-slate-400 font-sans">
+                    {completedCount === 4 ? 'ปลดล็อกเกียรติบัตรแล้ว' : `อีก ${4 - completedCount} โมดูลรับเกียรติบัตร`}
+                  </span>
+                </div>
+              </div>
+
+              {/* กล่องภารกิจแนะนำในขั้นตอนปัจจุบัน */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-slate-800/90 border border-slate-700/80 space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-amber-400 flex items-center gap-1.5">
+                    <Target className="w-3.5 h-3.5 shrink-0" />
+                    <span>ขั้นตอนที่ควรเรียนต่อตอนนี้ · {nextRecommended.badge}</span>
+                  </span>
+                  <span className="font-mono text-slate-400 tabular-nums">{nextRecommended.stepNum}</span>
+                </div>
+                <div className="text-base sm:text-lg font-bold text-white">{nextRecommended.title}</div>
+                <p className="text-xs text-slate-300 leading-relaxed">{nextRecommended.desc}</p>
+              </div>
+            </div>
+
+            {/* ปุ่มดำเนินการหลัก (กระชับ ไม่ซ้ำซ้อน) */}
+            <div className="pt-5 mt-5 border-t border-slate-800 flex flex-wrap items-center gap-2.5 relative z-10">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEffects.play('click');
+                  if (nextRecommended.key === 'certificate') {
+                    onOpenCertificate();
+                  } else {
+                    onNavigate(nextRecommended.key);
+                  }
+                }}
+                className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r ${nextRecommended.gradient} hover:brightness-110 text-white text-xs sm:text-sm font-bold shadow-md transition-all active:scale-95 cursor-pointer whitespace-nowrap`}
+              >
+                <span>{nextRecommended.btnText}</span>
+                <ArrowRight className="w-4 h-4 shrink-0" />
+              </button>
+
+              {(onOpenExamBattleHub || onOpenExamArena) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEffects.play('click');
+                    if (onOpenExamBattleHub) {
+                      onOpenExamBattleHub('practice');
+                    } else {
+                      onOpenExamArena?.();
+                    }
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs sm:text-sm font-bold border border-slate-700 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                >
+                  <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>ศูนย์สอบ O-NET &amp; ประลองสด</span>
+                </button>
+              )}
+
+              {onOpenAITutor && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEffects.play('click');
+                    onOpenAITutor();
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-semibold border border-slate-700 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                >
+                  <Bot className="w-4 h-4 text-purple-400 shrink-0" />
+                  <span>ถามครูพี่โค้ด AI</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* กล่องขวา (Col 5): เป้าหมายการเรียนรู้วันนี้ & ลิงก์ด่วนผู้เรียน */}
+          <div className="lg:col-span-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-7 flex flex-col justify-between shadow-sm">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
+                  <span>ภารกิจแนะนำวันนี้</span>
+                </h2>
+                {onSetTodayGoal && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEffects.play('click');
+                      setShowGoalPicker((prev) => !prev);
+                    }}
+                    className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    {showGoalPicker ? 'ปิดตัวเลือก' : 'เปลี่ยนเป้าหมาย'}
+                  </button>
+                )}
+              </div>
+
+              {todayGoal ? (() => {
+                const destination = getGoalDestination(todayGoal.goal, todayGoal.category);
+                const isDone = Boolean(todayGoal.completed);
+                return (
+                  <div
+                    className={`p-4 rounded-2xl border transition-all space-y-3 ${
+                      isDone
+                        ? 'border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/60 dark:bg-emerald-950/30'
+                        : 'border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/50 dark:bg-indigo-950/30'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                          isDone ? 'bg-emerald-600 text-white' : 'bg-indigo-600 text-white'
+                        }`}
+                      >
+                        {isDone ? <CheckCircle2 className="w-4 h-4" /> : <BookOpen className="w-4 h-4" />}
+                      </div>
+                      <div className="space-y-1 flex-1 min-w-0">
+                        <div className="text-xs font-semibold">
+                          <span className={isDone ? 'text-emerald-700 dark:text-emerald-300' : 'text-indigo-700 dark:text-indigo-300'}>
+                            {destination.badge} · {isDone ? 'ทำสำเร็จแล้ววันนี้' : 'รับโบนัส +20 XP'}
+                          </span>
+                        </div>
+                        <div className={`text-xs sm:text-sm font-bold leading-snug ${isDone ? 'text-emerald-950 dark:text-emerald-100' : 'text-slate-900 dark:text-white'}`}>
+                          {todayGoal.goal}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {onToggleTodayGoal && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleTodayGoal()}
+                          className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                            isDone
+                              ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-200 dark:hover:bg-emerald-900'
+                              : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs'
+                          }`}
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>{isDone ? 'ทำภารกิจเสร็จแล้ว (+20 XP)' : 'ทำเสร็จแล้ว · รับ +20 XP'}</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEffects.play('click');
+                          onNavigate(destination.moduleKey, destination.subSection);
+                        }}
+                        className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <span>เข้าเรียน</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })() : null}
+
+              {(!todayGoal || showGoalPicker) && (
+                <div className="space-y-2">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    เลือกเป้าหมายด่วนประจำวัน:
+                  </p>
+                  <div className="grid grid-cols-1 gap-2">
+                    {QUICK_GOAL_SUGGESTIONS.slice(0, 3).map((item, idx) => {
+                      const dest = getGoalDestination(item.goal, item.category);
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            soundEffects.play('click');
+                            if (onSetTodayGoal) onSetTodayGoal(item.goal, item.category);
+                            setShowGoalPicker(false);
+                            if (!todayGoal) {
+                              onNavigate(dest.moduleKey, dest.subSection);
+                            }
+                          }}
+                          className="p-3 rounded-xl text-left text-xs bg-slate-50 dark:bg-slate-800/80 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 border border-slate-200 dark:border-slate-700 hover:border-indigo-300 transition-all cursor-pointer flex items-center justify-between group"
+                        >
+                          <div className="min-w-0 pr-2">
+                            <div className="text-slate-900 dark:text-white font-semibold truncate group-hover:text-indigo-700 dark:group-hover:text-indigo-300">
+                              {item.goal}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {dest.label}
+                            </div>
+                          </div>
+                          <span className="shrink-0 text-xs font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1 whitespace-nowrap">
+                            <span>เลือก</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* ลิงก์ด่วนสำหรับผู้เรียน (รวมไว้จุดเดียว ไม่ซ้ำกับการ์ดอื่น) */}
+            <div className="pt-4 mt-5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+                <button
+                  type="button"
+                  onClick={onOpenProfile}
+                  className="font-bold text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer whitespace-nowrap"
+                >
+                  โปรไฟล์ของฉัน
+                </button>
+                {onOpenParentSummary && (
+                  <>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEffects.play('click');
+                        onOpenParentSummary();
+                      }}
+                      className="inline-flex items-center gap-1 font-bold text-teal-700 dark:text-teal-300 hover:text-teal-600 dark:hover:text-teal-200 cursor-pointer whitespace-nowrap"
+                    >
+                      <HeartHandshake className="w-3.5 h-3.5 shrink-0" />
+                      <span>สรุปผู้ปกครอง</span>
+                    </button>
+                  </>
+                )}
+                {onOpenDigitalPassport && (
+                  <>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                    <button
+                      type="button"
+                      onClick={onOpenDigitalPassport}
+                      className="font-bold text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer whitespace-nowrap"
+                    >
+                      พาสปอร์ตดิจิทัล
+                    </button>
+                  </>
+                )}
+                {onOpenOnboarding && (
+                  <>
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEffects.play('click');
+                        onOpenOnboarding();
+                      }}
+                      className="font-bold text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer whitespace-nowrap"
+                    >
+                      ตั้งค่าเส้นทาง
+                    </button>
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={onOpenCertificate}
+                className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer whitespace-nowrap"
+              >
+                เกียรติบัตรทางการ ➔
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ----------------- ส่วนที่ 2: 4 ก้าวหลักการเรียนรู้วิทยาการคำนวณ (รวมสถิติ + เนื้อหาไว้ในชุดเดียว) ----------------- */}
+      {(activeCategory === 'all' || activeCategory === 'curriculum') && (
+        <section aria-label="4 ก้าวหลักการเรียนรู้วิทยาการคำนวณและสถิติรายโมดูล" className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+            <div>
+              <div className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                ขั้นตอนที่ 1 ของการเรียนรู้ · ตัวชี้วัด ว 4.2 ป.4–ป.6 (สพฐ. &amp; สสวท.)
+              </div>
+              <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5">
+                4 ก้าวหลักการเรียนรู้วิทยาการคำนวณ (01 ➔ 04)
+              </h2>
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+              {gradeFocusFilter === 'All'
+                ? `ผ่านแล้ว ${completedCount}/4 โมดูล (${progressPercent}%) · เลือกระดับชั้น ป.4–ป.6 จากแถบด้านบนได้`
+                : `กำลังกรองเส้นทางแนะนำชั้น ${gradeFocusFilter}`}
+            </div>
+          </div>
+
+          {/* แถบเส้นทางเรียนแนะนำเฉพาะระดับชั้น (แสดงเมื่อผู้ใช้เลือกระดับชั้น ป.4 / ป.5 / ป.6 จากแถบด้านบน) */}
+          {gradeFocusFilter !== 'All' && (
+            <div className="p-4 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-indigo-950 dark:text-indigo-100">
+                  <span className="font-extrabold text-indigo-700 dark:text-indigo-300">
+                    เส้นทางแนะนำชั้น {gradeFocusFilter}
+                  </span>
+                  <span aria-hidden="true" className="text-indigo-300 dark:text-indigo-700">·</span>
+                  <span className="text-indigo-800 dark:text-indigo-200">
+                    {gradeFocusFilter === 'ป.4' &&
+                      'เน้น ว 4.2 ป.4/1–ป.4/5: เหตุผลเชิงตรรกะ อัลกอริทึมเบื้องต้น Scratch พื้นฐาน ตารางข้อมูล 5 วัน และความปลอดภัยข้อมูล'}
+                    {gradeFocusFilter === 'ป.5' &&
+                      'เน้น ว 4.2 ป.5/1–ป.5/5: อัลกอริทึมแบบมีเงื่อนไข-วนซ้ำ ผังงาน Flowchart ตรวจหาข้อผิดพลาด โพลสำรวจ และมารยาทดิจิทัล'}
+                    {gradeFocusFilter === 'ป.6' &&
+                      'เน้น ว 4.2 ป.6/1–ป.6/4: แก้ปัญหาชีวิตจริง Nested Loop การสืบค้น Operators กฎหมาย PDPA และเตรียมสอบ O-NET ป.6'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleSelectGradeFocus('All')}
+                  className="text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  แสดงทุกระดับชั้น
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {(gradeFocusFilter === 'ป.4'
+                  ? [
+                      { step: '1', label: 'เกมเหตุผลเชิงตรรกะ OX', badge: 'ว 4.2 ป.4/1', tab: 'thinking', sub: 'logicLab' },
+                      { step: '2', label: 'เขียนโค้ด Scratch พื้นฐาน', badge: 'ว 4.2 ป.4/2', tab: 'codingLab', sub: 'scratch' },
+                      { step: '3', label: 'ความปลอดภัย & รหัสผ่าน', badge: 'ว 4.2 ป.4/5', tab: 'safety', sub: 'password' },
+                      { step: '4', label: 'ตารางข้อมูล & แผนภูมิ 5 วัน', badge: 'ว 4.2 ป.4/4', tab: 'showcase', sub: 'dataLab' },
+                    ]
+                  : gradeFocusFilter === 'ป.5'
+                  ? [
+                      { step: '1', label: 'ผังงาน Flowchart & เงื่อนไข', badge: 'ว 4.2 ป.5/1', tab: 'thinking', sub: 'flowchart' },
+                      { step: '2', label: 'ฝึกแก้โค้ด Debug Lab', badge: 'ว 4.2 ป.5/2', tab: 'codingLab', sub: 'debugLab' },
+                      { step: '3', label: 'Mini Sudoku & อัลกอริทึม', badge: 'ว 4.2 ป.5/1', tab: 'thinking', sub: 'logicLab' },
+                      { step: '4', label: 'มารยาทดิจิทัล & Netiquette', badge: 'ว 4.2 ป.5/5', tab: 'safety', sub: 'netiquette' },
+                    ]
+                  : [
+                      { step: '1', label: 'สืบค้นขั้นสูง & กฎหมาย PDPA', badge: 'ว 4.2 ป.6/3–4', tab: 'safety', sub: 'searchLab' },
+                      { step: '2', label: 'Binary Search & โจทย์ O-NET', badge: 'ว 4.2 ป.6/1', tab: 'thinking', sub: 'logicLab' },
+                      { step: '3', label: 'Micro:bit & Python Playground', badge: 'ว 4.2 ป.6/2', tab: 'juniorPlayground', sub: undefined },
+                      { step: '4', label: 'ห้องปฏิบัติการ AI & Machine Learning Lab', badge: 'ท้าทาย ป.6', tab: 'kidsAILab', sub: undefined },
+                    ]
+                ).map((item) => (
+                  <button
+                    key={`${gradeFocusFilter}-${item.step}`}
+                    type="button"
+                    onClick={() => onNavigate(item.tab, item.sub)}
+                    className="group text-left p-3 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200/80 dark:border-indigo-800/80 hover:border-indigo-500 hover:shadow-sm transition-all cursor-pointer flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 mb-0.5 text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
+                        <span className="font-mono">{item.step}.</span>
+                        <span>{item.badge}</span>
+                      </div>
+                      <div className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-300">
+                        {item.label}
+                      </div>
+                    </div>
+                    <ArrowRight className="w-3.5 h-3.5 text-indigo-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition-all shrink-0" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* การ์ด 4 โมดูลหลักแบบรวมศูนย์ (ความก้าวหน้า + XP + กิจกรรม + หัวข้อเรียน + ปุ่มเข้าเรียน/ฝึกแล็บ) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+            {moduleCardStats.map((stat) => {
+              const meta = moduleStepMeta[stat.key];
+              const isCurrent = nextRecommended.activeStepIndex === meta.stepIndex;
+              const theme =
+                stat.key === 'safety'
+                  ? {
+                      iconBg: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400',
+                      accentText: 'text-emerald-700 dark:text-emerald-400',
+                      barFill: 'bg-emerald-500',
+                      primaryBtn: 'bg-emerald-600 hover:bg-emerald-700',
+                      secondaryHover: 'hover:bg-emerald-50 dark:hover:bg-emerald-950/40',
+                      cardStyle: stat.done
+                        ? 'bg-emerald-50/35 dark:bg-emerald-950/20 border-emerald-300 dark:border-emerald-800'
+                        : isCurrent
+                        ? 'bg-white dark:bg-slate-900 border-emerald-500 ring-2 ring-emerald-500/15'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-700',
+                      Icon: ShieldCheck,
+                    }
+                  : stat.key === 'thinking'
+                  ? {
+                      iconBg: 'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400',
+                      accentText: 'text-sky-700 dark:text-sky-400',
+                      barFill: 'bg-sky-500',
+                      primaryBtn: 'bg-sky-600 hover:bg-sky-700',
+                      secondaryHover: 'hover:bg-sky-50 dark:hover:bg-sky-950/40',
+                      cardStyle: stat.done
+                        ? 'bg-sky-50/35 dark:bg-sky-950/20 border-sky-300 dark:border-sky-800'
+                        : isCurrent
+                        ? 'bg-white dark:bg-slate-900 border-sky-500 ring-2 ring-sky-500/15'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-sky-300 dark:hover:border-sky-700',
+                      Icon: Brain,
+                    }
+                  : stat.key === 'codingLab'
+                  ? {
+                      iconBg: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
+                      accentText: 'text-indigo-700 dark:text-indigo-400',
+                      barFill: 'bg-indigo-500',
+                      primaryBtn: 'bg-indigo-600 hover:bg-indigo-700',
+                      secondaryHover: 'hover:bg-indigo-50 dark:hover:bg-indigo-950/40',
+                      cardStyle: stat.done
+                        ? 'bg-indigo-50/35 dark:bg-indigo-950/20 border-indigo-300 dark:border-indigo-800'
+                        : isCurrent
+                        ? 'bg-white dark:bg-slate-900 border-indigo-500 ring-2 ring-indigo-500/15'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700',
+                      Icon: Code2,
+                    }
+                  : {
+                      iconBg: 'bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400',
+                      accentText: 'text-purple-700 dark:text-purple-400',
+                      barFill: 'bg-purple-500',
+                      primaryBtn: 'bg-purple-600 hover:bg-purple-700',
+                      secondaryHover: 'hover:bg-purple-50 dark:hover:bg-purple-950/40',
+                      cardStyle: stat.done
+                        ? 'bg-purple-50/35 dark:bg-purple-950/20 border-purple-300 dark:border-purple-800'
+                        : isCurrent
+                        ? 'bg-white dark:bg-slate-900 border-purple-500 ring-2 ring-purple-500/15'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-purple-300 dark:hover:border-purple-700',
+                      Icon: Award,
+                    };
+
+              const IconComp = theme.Icon;
+              const StatusIcon = stat.done
+                ? CheckCircle2
+                : stat.activityCount > 0
+                ? TrendingUp
+                : stat.isNextUp
+                ? Compass
+                : Clock;
+
+              return (
+                <div
+                  key={stat.key}
+                  className={`p-5 rounded-3xl border shadow-sm flex flex-col justify-between transition-all duration-200 ${theme.cardStyle}`}
+                >
+                  <div className="space-y-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${theme.iconBg}`}>
+                        <IconComp className="w-5 h-5" />
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1 text-xs font-bold ${
+                          stat.done
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : stat.activityCount > 0 || stat.isNextUp
+                            ? theme.accentText
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        <StatusIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{stat.statusText}</span>
+                      </span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 font-mono">
+                        {meta.stepNum} · {stat.standardCode}
+                      </div>
+                      <h3 className="text-base font-extrabold text-slate-900 dark:text-white leading-snug">
+                        {stat.title}
+                      </h3>
+                    </div>
+
+                    {/* ความก้าวหน้ารายโมดูล + XP + จำนวนกิจกรรม */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-mono tabular-nums">
+                        <span className={`font-black ${theme.accentText}`}>{stat.completionPercent}%</span>
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {stat.xpEarned.toLocaleString()} XP · {stat.activityCount} กิจกรรม
+                        </span>
+                      </div>
+                      <div
+                        className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"
+                        role="progressbar"
+                        aria-valuenow={stat.completionPercent}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={`ความก้าวหน้า ${stat.title}`}
+                      >
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${theme.barFill}`}
+                          style={{ width: `${stat.completionPercent}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="pt-2.5 space-y-1.5 text-xs text-slate-600 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800">
+                      {meta.topics.map((topic) => (
+                        <div key={topic}>{topic}</div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEffects.play('click');
+                        onNavigate(stat.key);
+                      }}
+                      className={`w-full py-2.5 px-4 rounded-xl ${theme.primaryBtn} text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95 shadow-xs whitespace-nowrap`}
+                    >
+                      <span>{stat.done ? meta.primaryDoneLabel : meta.primaryStartLabel}</span>
+                      <ArrowRight className="w-4 h-4 shrink-0" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEffects.play('click');
+                        meta.onSecondaryClick();
+                      }}
+                      className={`w-full py-1.5 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 ${theme.secondaryHover} text-slate-700 dark:text-slate-300 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-all cursor-pointer border border-slate-200 dark:border-slate-700 whitespace-nowrap`}
+                    >
+                      <span>{meta.secondaryLabel}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* ----------------- ส่วนที่ 3: งานจากห้องเรียน & คลังข้อผิด O-NET / สอบจำลอง ----------------- */}
       {(activeCategory === 'all' || activeCategory === 'curriculum' || activeCategory === 'onet') && (
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
           {/* การ์ดซ้าย: ภารกิจห้องเรียนที่ครูมอบหมาย */}
@@ -815,7 +1421,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         onClick={() => handleLaunchAssignmentMission(assignment)}
                         className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
                       >
-                        <Play className="w-3.5 h-3.5" />
+                        <Play className="w-3.5 h-3.5 shrink-0" />
                         <span>{action.actionLabel}</span>
                       </button>
                     </div>
@@ -823,43 +1429,31 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 })}
               </div>
             ) : (
-              <div className="p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <div>
-                    <div className="text-xs sm:text-sm font-bold text-emerald-900 dark:text-emerald-100">
-                      ส่งภารกิจในห้องเรียน {activeRoomCode} ครบแล้ว
-                    </div>
-                    <div className="text-[11px] text-emerald-700 dark:text-emerald-300">
-                      สามารถสร้างผลงานใหม่ในคลัง Showcase หรือทำข้อสอบ O-NET เพิ่มเติมได้
-                    </div>
+              <div className="p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60 flex items-center gap-3">
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <div>
+                  <div className="text-xs sm:text-sm font-bold text-emerald-900 dark:text-emerald-100">
+                    ส่งภารกิจในห้องเรียน {activeRoomCode} ครบแล้ว
+                  </div>
+                  <div className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                    สามารถสร้างผลงานใหม่ในคลัง Showcase หรือทำข้อสอบ O-NET เพิ่มเติมได้
                   </div>
                 </div>
               </div>
             )}
           </div>
 
-          {/* การ์ดขวา: คลังข้อผิด O-NET, สอบจำลอง 30 ข้อ & สรุปสำหรับผู้ปกครอง */}
+          {/* การ์ดขวา: คลังข้อผิด O-NET & สอบจำลอง 30 ข้อ */}
           <div className="lg:col-span-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 flex flex-col justify-between shadow-sm space-y-4">
-            <div className="space-y-2">
+            <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="text-[11px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
-                  <Target className="w-3.5 h-3.5" />
+                <div className="text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                  <Target className="w-4 h-4 shrink-0" />
                   <span>O-NET Mistake Bank &amp; ห้องสอบจำลอง</span>
                 </div>
-                {onOpenParentSummary && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEffects.play('click');
-                      onOpenParentSummary();
-                    }}
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer whitespace-nowrap"
-                  >
-                    <HeartHandshake className="w-3.5 h-3.5" />
-                    <span>สรุปส่งผู้ปกครอง</span>
-                  </button>
-                )}
+                <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                  {mistakeSummary.totalTracked > 0 ? `${mistakeSummary.pendingCount} ข้อรอทบทวน` : '250 ข้อ · 25 ชุด'}
+                </span>
               </div>
 
               <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 space-y-1.5">
@@ -874,7 +1468,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     {mistakeSummary.topWeakIndicator && (
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-600 dark:text-slate-300">
                         <span>
-                          ตัวชี้วัดที่ควรเน้น: <strong className="text-slate-900 dark:text-white">{mistakeSummary.topWeakIndicator.indicator}</strong>
+                          ตัวชี้วัดที่ควรเน้น:{' '}
+                          <strong className="text-slate-900 dark:text-white">
+                            {mistakeSummary.topWeakIndicator.indicator}
+                          </strong>
                         </span>
                         <button
                           type="button"
@@ -892,7 +1489,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </>
                 ) : (
                   <div className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    เมื่อฝึกทำข้อสอบ O-NET หรือ Full Mock Exam ระบบจะเก็บข้อที่ตอบผิดไว้ใน <strong className="text-slate-900 dark:text-white">คลังข้อผิด (Mistake Bank)</strong> เพื่อกลับมาทบทวนและปลดล็อกจุดอ่อนรายตัวชี้วัดอัตโนมัติ
+                    เมื่อฝึกทำข้อสอบ O-NET หรือ Full Mock Exam ระบบจะเก็บข้อที่ตอบผิดไว้ใน{' '}
+                    <strong className="text-slate-900 dark:text-white">คลังข้อผิด (Mistake Bank)</strong>{' '}
+                    เพื่อกลับมาทบทวนและปลดล็อกจุดอ่อนรายตัวชี้วัดอัตโนมัติ
                   </div>
                 )}
               </div>
@@ -908,7 +1507,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   }}
                   className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <Clock className="w-3.5 h-3.5" />
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
                   <span>สอบจำลอง 30 ข้อ (45 นาที)</span>
                 </button>
               )}
@@ -921,7 +1520,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   }}
                   className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <RotateCcw className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                  <RotateCcw className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
                   <span>คลังข้อสอบ O-NET</span>
                 </button>
               )}
@@ -930,556 +1529,39 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </section>
       )}
 
-      {/* ----------------- จุดเริ่มต้น: แผนผังก้าวการเรียนรู้ปัจจุบัน & เป้าหมายรายวัน ----------------- */}
-      {(activeCategory === 'all' || activeCategory === 'curriculum') && (
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* กล่องซ้าย (Col 7): ต้อนรับ + แผนผัง 4 ก้าวแบบกดเรียนได้ทันที + ก้าวแนะนำถัดไป */}
-          <div className="lg:col-span-7 rounded-3xl bg-slate-900 text-white border border-slate-800 p-6 sm:p-8 flex flex-col justify-between relative overflow-hidden shadow-sm">
-            <div className="space-y-5 relative z-10">
-              <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-indigo-400">หลักสูตรวิทยาการคำนวณ สพฐ. / สสวท. ว 4.2</span>
-                  <span aria-hidden="true">·</span>
-                  <span>ระดับชั้น {profile.grade || 'ป.4 – ป.6'}</span>
-                </div>
-                <AudioNarratorButton
-                  textToRead="ยินดีต้อนรับสู่ห้องเรียนวิทยาการคำนวณ เริ่มต้นเรียนรู้ตามลำดับ 4 ก้าวหลัก ตั้งแต่วิธีดูแลความปลอดภัยดิจิทัล การคิดเชิงคำนวณ การเขียนโค้ด ไปจนถึงการสร้างโครงงานและสอบวัดผล O-NET"
-                  label="ฟังคำแนะนำการเรียน"
-                />
-              </div>
-
-              <div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white leading-snug">
-                  สวัสดี, {profile.name || 'โปรแกรมเมอร์รุ่นเยาว์'}
-                </h1>
-                <p className="text-sm text-slate-300 mt-1.5 leading-relaxed">
-                  เรียนรู้อย่างเป็นลำดับขั้น: <span className="text-white font-semibold">1. เรียนเนื้อหาหลัก</span> ➔ <span className="text-white font-semibold">2. ฝึกปฏิบัติแล็บ</span> ➔ <span className="text-white font-semibold">3. ทดสอบ O-NET &amp; ทบทวนจุดอ่อน</span>
-                </p>
-              </div>
-
-              {/* แถบ 4 ก้าวการเรียนรู้ (Interactive Step-by-Step Progress Strip) */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
-                {learningStepsSummary.map((step) => (
-                  <button
-                    key={step.key}
-                    type="button"
-                    onClick={() => {
-                      soundEffects.play('click');
-                      onNavigate(step.key);
-                    }}
-                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
-                      step.done
-                        ? 'bg-emerald-950/60 border-emerald-500/50 hover:border-emerald-400'
-                        : step.isCurrent
-                        ? 'bg-indigo-950/80 border-amber-400/80 ring-2 ring-amber-400/20'
-                        : 'bg-slate-800/60 border-slate-700/80 hover:border-slate-600'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between text-[11px] font-mono">
-                      <span className={step.done ? 'text-emerald-300 font-bold' : step.isCurrent ? 'text-amber-300 font-bold' : 'text-slate-400'}>
-                        ก้าวที่ {step.num}
-                      </span>
-                      {step.done ? (
-                        <span className="text-emerald-400 font-semibold">✓ ผ่านแล้ว</span>
-                      ) : step.isCurrent ? (
-                        <span className="text-amber-300 font-semibold">กำลังเรียน</span>
-                      ) : (
-                        <span className="text-slate-500">ถัดไป</span>
-                      )}
-                    </div>
-                    <div className="mt-1.5">
-                      <div className="text-xs font-bold text-white leading-snug">{step.label}</div>
-                      <div className="text-[11px] text-slate-400 mt-0.5 truncate">{step.shortSub}</div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-
-              {/* กล่องภารกิจแนะนำในขั้นตอนปัจจุบัน */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-slate-800/90 border border-slate-700 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-amber-400 flex items-center gap-1.5">
-                    <Target className="w-3.5 h-3.5" />
-                    <span>ขั้นตอนที่ควรเรียนต่อตอนนี้ · {nextRecommended.badge}</span>
-                  </span>
-                  <span className="font-mono text-slate-400 tabular-nums">{nextRecommended.stepNum}</span>
-                </div>
-                <div className="text-base sm:text-lg font-bold text-white">{nextRecommended.title}</div>
-                <p className="text-xs text-slate-300 leading-relaxed">{nextRecommended.desc}</p>
-              </div>
-            </div>
-
-            {/* ปุ่มดำเนินการหลัก */}
-            <div className="pt-5 mt-4 border-t border-slate-800 flex flex-wrap items-center gap-3 relative z-10">
-              <button
-                type="button"
-                onClick={() => {
-                  soundEffects.play('click');
-                  if (nextRecommended.key === 'certificate') {
-                    onOpenCertificate();
-                  } else {
-                    onNavigate(nextRecommended.key);
-                  }
-                }}
-                className={`inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r ${nextRecommended.gradient} hover:brightness-110 text-white text-xs sm:text-sm font-bold shadow-md transition-all active:scale-95 cursor-pointer`}
-              >
-                <span>{nextRecommended.btnText}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-
-              {(onOpenExamBattleHub || onOpenExamArena) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEffects.play('click');
-                    if (onOpenExamBattleHub) {
-                      onOpenExamBattleHub('practice');
-                    } else {
-                      onOpenExamArena?.();
-                    }
-                  }}
-                  className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs sm:text-sm font-bold border border-slate-700 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                >
-                  <Trophy className="w-4 h-4 text-amber-400" />
-                  <span>ศูนย์สอบ O-NET &amp; ประลองสด</span>
-                </button>
-              )}
-
-              {onOpenFullMockOnet && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEffects.play('click');
-                    onOpenFullMockOnet();
-                  }}
-                  className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs sm:text-sm font-bold border border-slate-700 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                >
-                  <Clock className="w-4 h-4 text-emerald-400" />
-                  <span>สอบจำลอง 30 ข้อ</span>
-                </button>
-              )}
-
-              {onOpenAITutor && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEffects.play('click');
-                    onOpenAITutor();
-                  }}
-                  className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-semibold border border-slate-700 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                >
-                  <Bot className="w-4 h-4 text-purple-400" />
-                  <span>ถามครูพี่โค้ด AI</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* กล่องขวา (Col 5): ความก้าวหน้าของฉัน & เป้าหมายการเรียนรู้วันนี้ */}
-          <div className="lg:col-span-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-7 flex flex-col justify-between shadow-sm">
-            <div className="space-y-5">
-              {/* ส่วนหัวความก้าวหน้า */}
-              <div>
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-2">
-                  <span className="font-bold text-slate-700 dark:text-slate-300">ความก้าวหน้าหลักสูตรของฉัน</span>
-                  <span className="font-mono tabular-nums">
-                    ผ่านแล้ว {completedCount} จาก 4 ก้าวหลัก · Streak {profile.streakDays || 1} วัน
-                  </span>
-                </div>
-                <div className="flex items-baseline justify-between mb-1.5">
-                  <span className="text-3xl font-black text-slate-900 dark:text-white font-mono tabular-nums">
-                    {progressPercent}%
-                  </span>
-                  <div className="flex items-center gap-3 text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                    <span>{points.toLocaleString()} XP</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{profile.unlockedRewardIds?.length || 0} รางวัล</span>
-                  </div>
-                </div>
-                <div className="w-full h-3 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                  <div
-                    className="h-full bg-indigo-600 rounded-full transition-all duration-500 ease-out"
-                    style={{ width: `${progressPercent}%` }}
-                  />
-                </div>
-              </div>
-
-              {/* ภารกิจแนะนำวันนี้ (Today's Recommended Mission) */}
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
-                    <span>ภารกิจแนะนำวันนี้</span>
-                  </h3>
-                  {onSetTodayGoal && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEffects.play('click');
-                        setShowGoalPicker((prev) => !prev);
-                      }}
-                      className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-                    >
-                      {showGoalPicker ? 'ปิดตัวเลือก' : 'เปลี่ยนเป้าหมาย'}
-                    </button>
-                  )}
-                </div>
-
-                {todayGoal ? (() => {
-                  const destination = getGoalDestination(todayGoal.goal, todayGoal.category);
-                  const isDone = Boolean(todayGoal.completed);
-                  return (
-                    <div
-                      className={`p-4 rounded-2xl border transition-all space-y-3 ${
-                        isDone
-                          ? 'border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/60 dark:bg-emerald-950/30'
-                          : 'border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/50 dark:bg-indigo-950/30'
-                      }`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <div
-                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-                            isDone
-                              ? 'bg-emerald-600 text-white'
-                              : 'bg-indigo-600 text-white'
-                          }`}
-                        >
-                          {isDone ? <CheckCircle2 className="w-4 h-4" /> : <BookOpen className="w-4 h-4" />}
-                        </div>
-                        <div className="space-y-1 flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-                            <span className={isDone ? 'text-emerald-700 dark:text-emerald-300' : 'text-indigo-700 dark:text-indigo-300'}>
-                              {destination.badge} · {isDone ? 'ทำสำเร็จแล้ววันนี้' : 'รับโบนัส +20 XP'}
-                            </span>
-                          </div>
-                          <div className={`text-xs sm:text-sm font-bold leading-snug ${isDone ? 'text-emerald-950 dark:text-emerald-100' : 'text-slate-900 dark:text-white'}`}>
-                            {todayGoal.goal}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
-                        {onToggleTodayGoal && (
-                          <button
-                            type="button"
-                            onClick={() => onToggleTodayGoal()}
-                            className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                              isDone
-                                ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-200 dark:hover:bg-emerald-900'
-                                : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs'
-                            }`}
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                            <span>{isDone ? 'ทำภารกิจเสร็จแล้ว (+20 XP)' : 'ทำเสร็จแล้ว · รับ +20 XP'}</span>
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            soundEffects.play('click');
-                            onNavigate(destination.moduleKey, destination.subSection);
-                          }}
-                          className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-                        >
-                          <span>เข้าเรียน</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })() : null}
-
-                {(!todayGoal || showGoalPicker) && (
-                  <div className="space-y-2 pt-1">
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      เลือกเป้าหมายด่วนประจำวัน:
-                    </p>
-                    <div className="grid grid-cols-1 gap-1.5">
-                      {QUICK_GOAL_SUGGESTIONS.slice(0, 3).map((item, idx) => {
-                        const dest = getGoalDestination(item.goal, item.category);
-                        return (
-                          <button
-                            key={idx}
-                            type="button"
-                            onClick={() => {
-                              soundEffects.play('click');
-                              if (onSetTodayGoal) onSetTodayGoal(item.goal, item.category);
-                              setShowGoalPicker(false);
-                              if (!todayGoal) {
-                                onNavigate(dest.moduleKey, dest.subSection);
-                              }
-                            }}
-                            className="p-2.5 rounded-xl text-left text-xs bg-slate-50 dark:bg-slate-800/80 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 border border-slate-200 dark:border-slate-700 hover:border-indigo-300 transition-all cursor-pointer flex items-center justify-between group"
-                          >
-                            <div className="min-w-0 pr-2">
-                              <div className="text-slate-900 dark:text-white font-semibold truncate group-hover:text-indigo-700 dark:group-hover:text-indigo-300">
-                                {item.goal}
-                              </div>
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                                {dest.label}
-                              </div>
-                            </div>
-                            <span className="shrink-0 text-xs font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1">
-                              <span>เลือก</span>
-                              <ArrowRight className="w-3.5 h-3.5" />
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* ลิงก์ด่วนสำหรับผู้เรียน */}
-            <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={onOpenProfile}
-                  className="font-bold text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
-                >
-                  โปรไฟล์ของฉัน
-                </button>
-                {onOpenParentSummary && (
-                  <>
-                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEffects.play('click');
-                        onOpenParentSummary();
-                      }}
-                      className="font-bold text-teal-700 dark:text-teal-300 hover:text-teal-600 dark:hover:text-teal-200 cursor-pointer"
-                    >
-                      สรุปสำหรับผู้ปกครอง
-                    </button>
-                  </>
-                )}
-                {onOpenOnboarding && (
-                  <>
-                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEffects.play('click');
-                        onOpenOnboarding();
-                      }}
-                      className="font-bold text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
-                    >
-                      ตั้งค่าเส้นทางเรียน
-                    </button>
-                  </>
-                )}
-                {onOpenDigitalPassport && (
-                  <>
-                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-                    <button
-                      type="button"
-                      onClick={onOpenDigitalPassport}
-                      className="font-bold text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
-                    >
-                      พาสปอร์ตดิจิทัล
-                    </button>
-                  </>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={onOpenCertificate}
-                className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-              >
-                ดูเกียรติบัตรทางการ ➔
-              </button>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* ----------------- สถิติสรุปความก้าวหน้าการเรียนรู้รายโมดูล ----------------- */}
-      {(activeCategory === 'all' || activeCategory === 'curriculum' || activeCategory === 'progress') && (
-        <section aria-label="สถิติสรุปความก้าวหน้าการเรียนรู้รายโมดูล" className="space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-            <div>
-              <div className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
-                สรุปผลรายโมดูล · มาตรฐาน ว 4.2
-              </div>
-              <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white mt-0.5">
-                สถิติความสำเร็จการเรียนรู้รายโมดูล
-              </h2>
-            </div>
-            <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 font-mono tabular-nums">
-              สำเร็จแล้ว {completedCount} / 4 โมดูล ({progressPercent}%)
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {moduleCardStats.map((stat) => {
-              const theme =
-                stat.key === 'safety'
-                  ? {
-                      iconBg: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400',
-                      accentText: 'text-emerald-700 dark:text-emerald-400',
-                      barFill: 'bg-emerald-500',
-                      cardHover: 'hover:border-emerald-300 dark:hover:border-emerald-700',
-                      activeRing: stat.done
-                        ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/30 dark:bg-emerald-950/20'
-                        : stat.isNextUp
-                        ? 'border-emerald-400 dark:border-emerald-700'
-                        : 'border-slate-200 dark:border-slate-800',
-                      Icon: ShieldCheck,
-                    }
-                  : stat.key === 'thinking'
-                  ? {
-                      iconBg: 'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400',
-                      accentText: 'text-sky-700 dark:text-sky-400',
-                      barFill: 'bg-sky-500',
-                      cardHover: 'hover:border-sky-300 dark:hover:border-sky-700',
-                      activeRing: stat.done
-                        ? 'border-sky-300 dark:border-sky-800 bg-sky-50/30 dark:bg-sky-950/20'
-                        : stat.isNextUp
-                        ? 'border-sky-400 dark:border-sky-700'
-                        : 'border-slate-200 dark:border-slate-800',
-                      Icon: Brain,
-                    }
-                  : stat.key === 'codingLab'
-                  ? {
-                      iconBg: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
-                      accentText: 'text-indigo-700 dark:text-indigo-400',
-                      barFill: 'bg-indigo-500',
-                      cardHover: 'hover:border-indigo-300 dark:hover:border-indigo-700',
-                      activeRing: stat.done
-                        ? 'border-indigo-300 dark:border-indigo-800 bg-indigo-50/30 dark:bg-indigo-950/20'
-                        : stat.isNextUp
-                        ? 'border-indigo-400 dark:border-indigo-700'
-                        : 'border-slate-200 dark:border-slate-800',
-                      Icon: Code2,
-                    }
-                  : {
-                      iconBg: 'bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400',
-                      accentText: 'text-purple-700 dark:text-purple-400',
-                      barFill: 'bg-purple-500',
-                      cardHover: 'hover:border-purple-300 dark:hover:border-purple-700',
-                      activeRing: stat.done
-                        ? 'border-purple-300 dark:border-purple-800 bg-purple-50/30 dark:bg-purple-950/20'
-                        : stat.isNextUp
-                        ? 'border-purple-400 dark:border-purple-700'
-                        : 'border-slate-200 dark:border-slate-800',
-                      Icon: Award,
-                    };
-
-              const IconComp = theme.Icon;
-              const StatusIcon = stat.done
-                ? CheckCircle2
-                : stat.activityCount > 0
-                ? TrendingUp
-                : stat.isNextUp
-                ? Compass
-                : Clock;
-
-              return (
-                <button
-                  key={stat.key}
-                  type="button"
-                  onClick={() => {
-                    soundEffects.play('click');
-                    onNavigate(stat.key);
-                  }}
-                  className={`group text-left rounded-2xl bg-white dark:bg-slate-900 border p-5 shadow-xs hover:shadow-md flex flex-col justify-between gap-4 transition-all duration-200 ease-out hover:scale-[1.02] motion-reduce:hover:scale-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${theme.activeRing} ${theme.cardHover}`}
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${theme.iconBg}`}>
-                        <IconComp className="w-5 h-5" />
-                      </div>
-                      <div
-                        className={`inline-flex items-center gap-1 text-xs font-bold ${
-                          stat.done
-                            ? 'text-emerald-700 dark:text-emerald-400'
-                            : stat.activityCount > 0
-                            ? theme.accentText
-                            : stat.isNextUp
-                            ? theme.accentText
-                            : 'text-slate-500 dark:text-slate-400'
-                        }`}
-                      >
-                        <StatusIcon className="w-3.5 h-3.5 shrink-0" />
-                        <span>{stat.statusText}</span>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                        โมดูล {stat.shortNum} · {stat.standardCode}
-                      </div>
-                      <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-snug group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
-                        {stat.title}
-                      </h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                        {stat.subtitle}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-slate-500 dark:text-slate-400 font-medium">ความก้าวหน้า</span>
-                        <span className={`font-mono tabular-nums font-black ${theme.accentText}`}>
-                          {stat.completionPercent}%
-                        </span>
-                      </div>
-                      <div
-                        className="h-2.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"
-                        role="progressbar"
-                        aria-valuenow={stat.completionPercent}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-label={`ความก้าวหน้า ${stat.title}`}
-                      >
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${theme.barFill}`}
-                          style={{ width: `${stat.completionPercent}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 font-mono tabular-nums">
-                      <span className="inline-flex items-center gap-1 font-bold">
-                        <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                        <span>{stat.xpEarned.toLocaleString()} XP</span>
-                      </span>
-                      <span className="text-slate-500 dark:text-slate-400 font-sans">
-                        {stat.activityCount} กิจกรรม
-                      </span>
-                    </div>
-
-                    <div className={`flex items-center justify-between text-xs font-bold pt-1 ${theme.accentText}`}>
-                      <span>{stat.done ? 'ทบทวนบทเรียน' : 'เข้าเรียนโมดูลนี้'}</span>
-                      <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* ----------------- ศูนย์รวมระบบแนะนำ 3 ด้าน (Unified Learning Hubs Strip on 'all') ----------------- */}
+      {/* ----------------- ส่วนที่ 4: 3 ศูนย์ปฏิบัติการหลัก + ปุ่มกางคลังทั้งหมด ----------------- */}
       {activeCategory === 'all' && (
-        <section className="space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+        <section className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
               <div className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
-                ศูนย์รวมเครื่องมือสำคัญ · เข้าถึงได้ในคลิกเดียว
+                ศูนย์ปฏิบัติการเสริมทักษะ · เข้าถึงได้ในคลิกเดียว
               </div>
               <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white mt-0.5">
                 3 ศูนย์ปฏิบัติการหลัก (AI Studio · สอบ &amp; ประลองสด · STEM 3D)
               </h2>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEffects.play('click');
+                setShowFullCatalogInAll((prev) => !prev);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
+            >
+              {showFullCatalogInAll ? (
+                <>
+                  <ChevronUp className="w-4 h-4 shrink-0" />
+                  <span>ย่อคลังแล็บและข้อสอบ</span>
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="w-4 h-4 shrink-0" />
+                  <span>กางดูคลังแล็บ 20 ระบบ · O-NET 25 ชุดในหน้านี้</span>
+                </>
+              )}
+            </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1623,409 +1705,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </button>
               </div>
             </div>
-          </div>
-        </section>
-      )}
-
-      {/* ----------------- ขั้นที่ 1: เรียนรู้ 4 บทเรียนหลักตามลำดับ (01 ➔ 02 ➔ 03 ➔ 04) ----------------- */}
-      {(activeCategory === 'all' || activeCategory === 'curriculum') && (
-        <section className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-            <div>
-              <div className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
-                ขั้นตอนที่ 1 ของการเรียนรู้ · ศึกษาเนื้อหาและฝึกปฏิบัติตามลำดับ
-              </div>
-              <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5">
-                4 ก้าวหลักการเรียนรู้วิทยาการคำนวณ (เรียนตามลำดับ 01 ➔ 04)
-              </h2>
-            </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">
-              สอดคล้องตัวชี้วัด ว 4.2 ป.4 – ป.6 (สพฐ. &amp; สสวท.)
-            </div>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-2 text-indigo-950 dark:text-indigo-100 font-semibold">
-                <span className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold">
-                  {gradeFocusFilter === 'All' ? 'เส้นทางแนะนำตามระดับชั้น (ว 4.2)' : `เส้นทางเรียนแนะนำชั้น ${gradeFocusFilter}`}
-                </span>
-                <span className="text-indigo-800 dark:text-indigo-200">
-                  {gradeFocusFilter === 'All' &&
-                    'เลือกชั้นเรียนของคุณเพื่อดูเส้นทางเรียนและภารกิจที่แนะนำตรงตัวชี้วัด ว 4.2:'}
-                  {gradeFocusFilter === 'ป.4' &&
-                    'เน้น ว 4.2 ป.4/1–ป.4/5: เหตุผลเชิงตรรกะ อัลกอริทึมเบื้องต้น Scratch พื้นฐาน ตารางข้อมูล 5 วัน และความปลอดภัยข้อมูล'}
-                  {gradeFocusFilter === 'ป.5' &&
-                    'เน้น ว 4.2 ป.5/1–ป.5/5: อัลกอริทึมแบบมีเงื่อนไข-วนซ้ำ ผังงาน Flowchart ตรวจหาข้อผิดพลาด โพลสำรวจ และมารยาทดิจิทัล'}
-                  {gradeFocusFilter === 'ป.6' &&
-                    'เน้น ว 4.2 ป.6/1–ป.6/4: แก้ปัญหาชีวิตจริง Nested Loop การสืบค้น Operators กฎหมาย PDPA และเตรียมสอบ O-NET ป.6'}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {(['All', 'ป.4', 'ป.5', 'ป.6'] as const).map((g) => (
-                  <button
-                    key={`guided-grade-${g}`}
-                    type="button"
-                    onClick={() => handleSelectGradeFocus(g)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                      gradeFocusFilter === g
-                        ? 'bg-indigo-600 text-white shadow-xs'
-                        : 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50'
-                    }`}
-                  >
-                    {g === 'All' ? 'ทั้งหมด' : g}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {gradeFocusFilter !== 'All' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
-                {(gradeFocusFilter === 'ป.4'
-                  ? [
-                      { step: '1', label: 'เกมเหตุผลเชิงตรรกะ OX', badge: 'ว 4.2 ป.4/1', tab: 'thinking', sub: 'logicLab' },
-                      { step: '2', label: 'เขียนโค้ด Scratch พื้นฐาน', badge: 'ว 4.2 ป.4/2', tab: 'codingLab', sub: 'scratch' },
-                      { step: '3', label: 'ความปลอดภัย & รหัสผ่าน', badge: 'ว 4.2 ป.4/5', tab: 'safety', sub: 'password' },
-                      { step: '4', label: 'ตารางข้อมูล & แผนภูมิ 5 วัน', badge: 'ว 4.2 ป.4/4', tab: 'showcase', sub: 'dataLab' },
-                    ]
-                  : gradeFocusFilter === 'ป.5'
-                  ? [
-                      { step: '1', label: 'ผังงาน Flowchart & เงื่อนไข', badge: 'ว 4.2 ป.5/1', tab: 'thinking', sub: 'flowchart' },
-                      { step: '2', label: 'ฝึกแก้โค้ด Debug Lab', badge: 'ว 4.2 ป.5/2', tab: 'codingLab', sub: 'debugLab' },
-                      { step: '3', label: 'Mini Sudoku & อัลกอริทึม', badge: 'ว 4.2 ป.5/1', tab: 'thinking', sub: 'logicLab' },
-                      { step: '4', label: 'มารยาทดิจิทัล & Netiquette', badge: 'ว 4.2 ป.5/5', tab: 'safety', sub: 'netiquette' },
-                    ]
-                  : [
-                      { step: '1', label: 'สืบค้นขั้นสูง & กฎหมาย PDPA', badge: 'ว 4.2 ป.6/3–4', tab: 'safety', sub: 'searchLab' },
-                      { step: '2', label: 'Binary Search & โจทย์ O-NET', badge: 'ว 4.2 ป.6/1', tab: 'thinking', sub: 'logicLab' },
-                      { step: '3', label: 'Micro:bit & Python Playground', badge: 'ว 4.2 ป.6/2', tab: 'juniorPlayground', sub: undefined },
-                      { step: '4', label: 'ห้องปฏิบัติการ AI & Machine Learning Lab', badge: 'ท้าทาย ป.6', tab: 'kidsAILab', sub: undefined },
-                    ]
-                ).map((item) => (
-                  <button
-                    key={`${gradeFocusFilter}-${item.step}`}
-                    type="button"
-                    onClick={() => onNavigate(item.tab, item.sub)}
-                    className="group text-left p-3 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200/80 dark:border-indigo-800/80 hover:border-indigo-500 hover:shadow-sm transition-all cursor-pointer flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 mb-0.5">
-                        <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-indigo-100 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300 text-[10px] font-black">
-                          {item.step}
-                        </span>
-                        <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400">
-                          {item.badge}
-                        </span>
-                      </div>
-                      <div className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-300">
-                        {item.label}
-                      </div>
-                    </div>
-                    <ArrowRight className="w-3.5 h-3.5 text-indigo-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition-all shrink-0" />
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {/* ก้าวที่ 01 */}
-            <div
-              className={`p-6 rounded-3xl border flex flex-col justify-between transition-all duration-200 ${
-                moduleProgress.safety
-                  ? 'bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-300 dark:border-emerald-800 shadow-sm'
-                  : nextRecommended.activeStepIndex === 1
-                  ? 'bg-white dark:bg-slate-900 border-emerald-500 ring-2 ring-emerald-500/15 shadow-sm'
-                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-emerald-300 shadow-sm'
-              }`}
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-2xl font-black text-emerald-600 dark:text-emerald-400">
-                    ก้าวที่ 01
-                  </span>
-                  {moduleProgress.safety ? (
-                    <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> ผ่านแล้ว
-                    </span>
-                  ) : (
-                    <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">เริ่มต้นที่นี่</span>
-                  )}
-                </div>
-
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  ความปลอดภัยดิจิทัล &amp; PDPA
-                </h3>
-
-                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  เรียนรู้สิทธิข้อมูลส่วนบุคคล การตั้งรหัสผ่านที่ปลอดภัย และการรับมือภัยหลอกลวงออนไลน์
-                </p>
-
-                <div className="pt-2 space-y-1.5 text-xs text-slate-600 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800">
-                  <div>1. ข้อมูลส่วนบุคคล &amp; สิทธิ PDPA (ป.6/4)</div>
-                  <div>2. สืบค้นข้อมูล Operators &amp; กรองข่าวจริง (ป.6/3)</div>
-                  <div>3. แบบทดสอบ PDPA &amp; เลือกตอบเชิงซ้อน</div>
-                </div>
-              </div>
-
-              <div className="pt-5 mt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('safety')}
-                  className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95 shadow-sm"
-                >
-                  <span>{moduleProgress.safety ? 'ทบทวนก้าวที่ 1' : 'เริ่มเรียนก้าวที่ 1'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onNavigate('safety', 'pdpaGenerator')}
-                  className="w-full py-1.5 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-slate-700 dark:text-slate-300 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-all cursor-pointer border border-slate-200 dark:border-slate-700"
-                >
-                  <span>ฝึกสร้างใบยินยอม PDPA</span>
-                </button>
-              </div>
-            </div>
-
-            {/* ก้าวที่ 02 */}
-            <div
-              className={`p-6 rounded-3xl border flex flex-col justify-between transition-all duration-200 ${
-                moduleProgress.thinking
-                  ? 'bg-sky-50/40 dark:bg-sky-950/20 border-sky-300 dark:border-sky-800 shadow-sm'
-                  : nextRecommended.activeStepIndex === 2
-                  ? 'bg-white dark:bg-slate-900 border-sky-500 ring-2 ring-sky-500/15 shadow-sm'
-                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-sky-300 shadow-sm'
-              }`}
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-2xl font-black text-sky-600 dark:text-sky-400">
-                    ก้าวที่ 02
-                  </span>
-                  {moduleProgress.thinking ? (
-                    <span className="text-xs font-bold text-sky-700 dark:text-sky-400 flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> ผ่านแล้ว
-                    </span>
-                  ) : (
-                    <span className="text-xs font-semibold text-slate-400">ฝึกวิธีคิด</span>
-                  )}
-                </div>
-
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  การคิดเชิงคำนวณ &amp; Flowchart
-                </h3>
-
-                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  ฝึกคิดแก้ปัญหาอย่างมีตรรกะด้วย 4 เสาหลัก CT และออกแบบผังงานอัลกอริทึมก่อนเริ่มเขียนโค้ด
-                </p>
-
-                <div className="pt-2 space-y-1.5 text-xs text-slate-600 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800">
-                  <div>1. 4 เสาหลัก CT &amp; ออกแบบ Flowchart</div>
-                  <div>2. Binary Search · เกม OX &amp; Sudoku (ป.4/1–ป.6/1)</div>
-                  <div>3. ออกแบบสตอรีบอร์ด &amp; เขาวงกตอัลกอริทึม</div>
-                </div>
-              </div>
-
-              <div className="pt-5 mt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('thinking')}
-                  className="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95 shadow-sm"
-                >
-                  <span>{moduleProgress.thinking ? 'ทบทวนก้าวที่ 2' : 'เข้าเรียนก้าวที่ 2'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onNavigate('thinking', 'puzzle')}
-                  className="w-full py-1.5 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-sky-50 dark:hover:bg-sky-950/40 text-slate-700 dark:text-slate-300 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-all cursor-pointer border border-slate-200 dark:border-slate-700"
-                >
-                  <span>ฝึกแก้โจทย์เขาวงกต 3 ด่าน</span>
-                </button>
-              </div>
-            </div>
-
-            {/* ก้าวที่ 03 */}
-            <div
-              className={`p-6 rounded-3xl border flex flex-col justify-between transition-all duration-200 ${
-                moduleProgress.codingLab
-                  ? 'bg-indigo-50/40 dark:bg-indigo-950/20 border-indigo-300 dark:border-indigo-800 shadow-sm'
-                  : nextRecommended.activeStepIndex === 3
-                  ? 'bg-white dark:bg-slate-900 border-indigo-500 ring-2 ring-indigo-500/15 shadow-sm'
-                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-indigo-300 shadow-sm'
-              }`}
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-2xl font-black text-indigo-600 dark:text-indigo-400">
-                    ก้าวที่ 03
-                  </span>
-                  {moduleProgress.codingLab ? (
-                    <span className="text-xs font-bold text-indigo-700 dark:text-indigo-400 flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> ผ่านแล้ว
-                    </span>
-                  ) : (
-                    <span className="text-xs font-semibold text-slate-400">ลงมือเขียนโค้ด</span>
-                  )}
-                </div>
-
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Scratch Studio &amp; Micro:bit V2
-                </h3>
-
-                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  เปลี่ยนผังงานเป็นบล็อกคำสั่ง Scratch และเขียนโปรแกรมควบคุมเซนเซอร์บนบอร์ดสมองกลจำลอง
-                </p>
-
-                <div className="pt-2 space-y-1.5 text-xs text-slate-600 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800">
-                  <div>1. ต่อบล็อก Scratch ตัวแปร เงื่อนไข ลูป &amp; Broadcast</div>
-                  <div>2. ห้องฝึกดีบักโค้ดผู้อื่นทีละบรรทัด (ป.4/2–ป.6/2)</div>
-                  <div>3. บอร์ดจำลอง Micro:bit V2 &amp; เซนเซอร์</div>
-                </div>
-              </div>
-
-              <div className="pt-5 mt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('codingLab')}
-                  className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95 shadow-sm"
-                >
-                  <span>{moduleProgress.codingLab ? 'ทบทวนก้าวที่ 3' : 'เข้าห้องแล็บก้าวที่ 3'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onNavigate('codingLab', 'examplesGallery')}
-                  className="w-full py-1.5 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-slate-700 dark:text-slate-300 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-all cursor-pointer border border-slate-200 dark:border-slate-700"
-                >
-                  <span>ดูคลังตัวอย่างโจทย์โค้ด</span>
-                </button>
-              </div>
-            </div>
-
-            {/* ก้าวที่ 04 */}
-            <div
-              className={`p-6 rounded-3xl border flex flex-col justify-between transition-all duration-200 ${
-                moduleProgress.showcase
-                  ? 'bg-purple-50/40 dark:bg-purple-950/20 border-purple-300 dark:border-purple-800 shadow-sm'
-                  : nextRecommended.activeStepIndex === 4
-                  ? 'bg-white dark:bg-slate-900 border-purple-500 ring-2 ring-purple-500/15 shadow-sm'
-                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-purple-300 shadow-sm'
-              }`}
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-2xl font-black text-purple-600 dark:text-purple-400">
-                    ก้าวที่ 04
-                  </span>
-                  {moduleProgress.showcase ? (
-                    <span className="text-xs font-bold text-purple-700 dark:text-purple-400 flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> ผ่านแล้ว
-                    </span>
-                  ) : (
-                    <span className="text-xs font-semibold text-slate-400">สรุปผลและรับรางวัล</span>
-                  )}
-                </div>
-
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  แสดงผลงาน &amp; รับเกียรติบัตร
-                </h3>
-
-                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  ส่งโครงงานเข้าแกลเลอรี ชื่นชมผลงานเพื่อนแบบ 2 Stars &amp; A Wish และรับเกียรติบัตรทางการ
-                </p>
-
-                <div className="pt-2 space-y-1.5 text-xs text-slate-600 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800">
-                  <div>1. ประมวลผลข้อมูล &amp; ตารางอาหาร 5 วัน (ป.4/4)</div>
-                  <div>2. โพลสำรวจ แผนที่พื้นที่ &amp; Blog/Web (ป.5/4)</div>
-                  <div>3. ส่งผลงาน รีวิวเพื่อน &amp; พิมพ์เกียรติบัตร</div>
-                </div>
-              </div>
-
-              <div className="pt-5 mt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('showcase')}
-                  className="w-full py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95 shadow-sm"
-                >
-                  <span>{moduleProgress.showcase ? 'ดูผลงานและเกียรติบัตร' : 'เข้าสู่ก้าวที่ 4'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onOpenCertificate}
-                  className="w-full py-1.5 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-purple-50 dark:hover:bg-purple-950/40 text-slate-700 dark:text-slate-300 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-all cursor-pointer border border-slate-200 dark:border-slate-700"
-                >
-                  <span>ตรวจสอบสิทธิ์รับเกียรติบัตร</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* ----------------- แถบเปิดดูคลังแล็บ ข้อสอบ และโครงงานทั้งหมดเมื่ออยู่ในหน้า 'all' ----------------- */}
-      {activeCategory === 'all' && (
-        <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
-              คลังเครื่องมือและข้อสอบทั้งหมด (Progressive Disclosure)
-            </div>
-            <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
-              ต้องการดูการ์ดแล็บ 20 ระบบ · ข้อสอบ O-NET 25 ชุด · โครงงาน STEM ทั้งหมด?
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              เลือกเปิดเฉพาะหมวดจากแท็บด้านบนเพื่อให้หน้าจออ่านง่าย หรือกางรายการทั้งหมดในหน้านี้ทันที
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                soundEffects.play('click');
-                setActiveCategory('labs');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-slate-800 dark:text-slate-100 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-            >
-              ห้องแล็บ 20 ระบบ
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                soundEffects.play('click');
-                setActiveCategory('onet');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-800 dark:text-slate-100 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-            >
-              คลัง O-NET 25 ชุด
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                soundEffects.play('click');
-                setShowFullCatalogInAll((prev) => !prev);
-              }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
-            >
-              {showFullCatalogInAll ? (
-                <>
-                  <ChevronUp className="w-4 h-4" />
-                  <span>ย่อคลังรายการทั้งหมด</span>
-                </>
-              ) : (
-                <>
-                  <ChevronDown className="w-4 h-4" />
-                  <span>กางดูทั้งหมดในหน้านี้</span>
-                </>
-              )}
-            </button>
           </div>
         </section>
       )}
@@ -3517,12 +3196,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
               <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5">
                 {activeCategory === 'all' && !showFullCatalogInAll
-                  ? 'สรุปแต้มสะสม & ทำเนียบจัดอันดับผู้เรียน (Leaderboard)'
+                  ? 'โครงการ Coder Kids 2570 & ทำเนียบจัดอันดับผู้เรียน (Leaderboard)'
                   : 'แผนผังความก้าวหน้า สมรรถนะรายบุคคล & ตารางอันดับผู้เรียน'}
               </h2>
             </div>
-            <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-              <span>ตรวจสอบคะแนนสะสม กราฟเรดาร์ทักษะ และความสม่ำเสมอในการเรียน</span>
+            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+              <span>
+                {activeCategory === 'all' && !showFullCatalogInAll
+                  ? 'ดูอันดับคะแนนและติดตามกิจกรรมโครงการ 2570'
+                  : 'ตรวจสอบคะแนนสะสม กราฟเรดาร์ทักษะ และความสม่ำเสมอในการเรียน'}
+              </span>
               {activeCategory === 'all' && !showFullCatalogInAll && (
                 <button
                   type="button"
@@ -3533,29 +3216,31 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   }}
                   className="font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  ดูกราฟสมรรถนะเต็ม ➔
+                  ดูกราฟแต้มสะสม &amp; สมรรถนะทั้งหมด ➔
                 </button>
               )}
             </div>
           </div>
 
           {(activeCategory === 'progress' || showFullCatalogInAll) && (
-            <VisualSyllabusOverview
-              moduleProgress={moduleProgress}
-              points={points}
-              profile={profile}
-              onNavigate={onNavigate}
-              onOpenCertificate={onOpenCertificate}
-            />
-          )}
+            <>
+              <VisualSyllabusOverview
+                moduleProgress={moduleProgress}
+                points={points}
+                profile={profile}
+                onNavigate={onNavigate}
+                onOpenCertificate={onOpenCertificate}
+              />
 
-          <PointsSummaryCard
-            points={points}
-            transactions={transactions}
-            moduleProgress={moduleProgress}
-            profile={profile}
-            onNavigate={onNavigate}
-          />
+              <PointsSummaryCard
+                points={points}
+                transactions={transactions}
+                moduleProgress={moduleProgress}
+                profile={profile}
+                onNavigate={onNavigate}
+              />
+            </>
+          )}
 
           {onOpenProject2570 && (
             <div className="rounded-3xl bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-900/60 p-5 sm:p-6 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -3778,102 +3463,122 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </button>
           )}
 
-          {/* 4 การ์ดไฮไลท์ระบบบริหารวิชาการ ว 4.2 */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {onOpenTeacherMastery && (
-              <div
-                onClick={onOpenTeacherMastery}
-                className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-purple-400 shadow-sm hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
-              >
-                <div className="space-y-2.5">
-                  <div className="w-10 h-10 rounded-2xl bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 flex items-center justify-center text-lg">
-                    <GraduationCap className="w-5 h-5" />
+          {/* โหมดภาพรวม ('all'): แสดงเฉพาะ 4 การ์ดไฮไลท์ครู + ปุ่มเปิดศูนย์เครื่องมือครูครบทั้ง 20 ระบบ เพื่อไม่ให้หน้าหลักยาวและซ้ำซ้อน */}
+          {activeCategory === 'all' && !showFullCatalogInAll && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                {onOpenTeacherMastery && (
+                  <div
+                    onClick={onOpenTeacherMastery}
+                    className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-purple-400 shadow-sm hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="w-10 h-10 rounded-2xl bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 flex items-center justify-center text-lg">
+                        <GraduationCap className="w-5 h-5" />
+                      </div>
+                      <h3 className="font-bold text-base text-slate-900 dark:text-white">
+                        บันทึกคะแนน ปพ.5 (ว 4.2)
+                      </h3>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                        บันทึกคะแนนตัวชี้วัด ป.4–6, รูบริกประเมินสมรรถนะ และส่งออกไฟล์ CSV
+                      </p>
+                    </div>
+                    <div className="pt-3.5 mt-3.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-purple-600 dark:text-purple-400">
+                      <span>เปิดศูนย์ ปพ.5</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </div>
                   </div>
-                  <h3 className="font-bold text-base text-slate-900 dark:text-white">
-                    บันทึกคะแนน ปพ.5 (ว 4.2)
-                  </h3>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                    บันทึกคะแนนตัวชี้วัด ป.4–6, รูบริกประเมินสมรรถนะ และส่งออกไฟล์ CSV
-                  </p>
-                </div>
-                <div className="pt-3.5 mt-3.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-purple-600 dark:text-purple-400">
-                  <span>เปิดศูนย์ ปพ.5</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </div>
-              </div>
-            )}
+                )}
 
-            {onOpenSmartExam && (
-              <div
-                onClick={onOpenSmartExam}
-                className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-violet-400 shadow-sm hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
-              >
-                <div className="space-y-2.5">
-                  <div className="w-10 h-10 rounded-2xl bg-violet-100 dark:bg-violet-900/60 text-violet-700 dark:text-violet-300 flex items-center justify-center text-lg">
-                    <FileText className="w-5 h-5" />
+                {onOpenSmartExam && (
+                  <div
+                    onClick={onOpenSmartExam}
+                    className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-violet-400 shadow-sm hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="w-10 h-10 rounded-2xl bg-violet-100 dark:bg-violet-900/60 text-violet-700 dark:text-violet-300 flex items-center justify-center text-lg">
+                        <FileText className="w-5 h-5" />
+                      </div>
+                      <h3 className="font-bold text-base text-slate-900 dark:text-white">
+                        ข้อสอบปลายภาค Smart Exam
+                      </h3>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                        สุ่มข้อสอบจับเวลาตรวจผลอัตโนมัติ หรือพิมพ์ข้อสอบพร้อมกระดาษคำตอบ A4
+                      </p>
+                    </div>
+                    <div className="pt-3.5 mt-3.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-violet-600 dark:text-violet-400">
+                      <span>สร้างชุดข้อสอบ</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </div>
                   </div>
-                  <h3 className="font-bold text-base text-slate-900 dark:text-white">
-                    ข้อสอบปลายภาค Smart Exam
-                  </h3>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                    สุ่มข้อสอบจับเวลาตรวจผลอัตโนมัติ หรือพิมพ์ข้อสอบพร้อมกระดาษคำตอบ A4
-                  </p>
-                </div>
-                <div className="pt-3.5 mt-3.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-violet-600 dark:text-violet-400">
-                  <span>สร้างชุดข้อสอบ</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </div>
-              </div>
-            )}
+                )}
 
-            {onOpenUnpluggedWorksheets && (
-              <div
-                onClick={onOpenUnpluggedWorksheets}
-                className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-400 shadow-sm hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
-              >
-                <div className="space-y-2.5">
-                  <div className="w-10 h-10 rounded-2xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-lg">
-                    <Printer className="w-5 h-5" />
+                {onOpenUnpluggedWorksheets && (
+                  <div
+                    onClick={onOpenUnpluggedWorksheets}
+                    className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-400 shadow-sm hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="w-10 h-10 rounded-2xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-lg">
+                        <Printer className="w-5 h-5" />
+                      </div>
+                      <h3 className="font-bold text-base text-slate-900 dark:text-white">
+                        ใบงาน Unplugged (พิมพ์ A4)
+                      </h3>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                        ผังงาน Flowchart, ถอดรหัส Binary และเขาวงกตคำสั่ง สำหรับจัดการเรียนรู้แบบไม่ใช้คอมพิวเตอร์
+                      </p>
+                    </div>
+                    <div className="pt-3.5 mt-3.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                      <span>เปิดคลังใบงาน A4</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </div>
                   </div>
-                  <h3 className="font-bold text-base text-slate-900 dark:text-white">
-                    ใบงาน Unplugged (พิมพ์ A4)
-                  </h3>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                    ผังงาน Flowchart, ถอดรหัส Binary และเขาวงกตคำสั่ง สำหรับจัดการเรียนรู้แบบไม่ใช้คอมพิวเตอร์
-                  </p>
-                </div>
-                <div className="pt-3.5 mt-3.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                  <span>เปิดคลังใบงาน A4</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </div>
-              </div>
-            )}
+                )}
 
-            {onOpenTeacherPlans && (
-              <div
-                onClick={onOpenTeacherPlans}
-                className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 shadow-sm hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
-              >
-                <div className="space-y-2.5">
-                  <div className="w-10 h-10 rounded-2xl bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 flex items-center justify-center text-lg">
-                    <BookOpen className="w-5 h-5" />
+                {onOpenTeacherPlans && (
+                  <div
+                    onClick={onOpenTeacherPlans}
+                    className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 shadow-sm hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="w-10 h-10 rounded-2xl bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 flex items-center justify-center text-lg">
+                        <BookOpen className="w-5 h-5" />
+                      </div>
+                      <h3 className="font-bold text-base text-slate-900 dark:text-white">
+                        แผนการจัดการเรียนรู้ 8 แผน
+                      </h3>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                        แผนการสอน K-P-A บันทึกหลังสอน เกณฑ์รูบริก และโหมดเปิดสไลด์สอนสดหน้าชั้นเรียน
+                      </p>
+                    </div>
+                    <div className="pt-3.5 mt-3.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                      <span>เปิดดูแผนการสอน</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </div>
                   </div>
-                  <h3 className="font-bold text-base text-slate-900 dark:text-white">
-                    แผนการจัดการเรียนรู้ 8 แผน
-                  </h3>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                    แผนการสอน K-P-A บันทึกหลังสอน เกณฑ์รูบริก และโหมดเปิดสไลด์สอนสดหน้าชั้นเรียน
-                  </p>
-                </div>
-                <div className="pt-3.5 mt-3.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-indigo-600 dark:text-indigo-400">
-                  <span>เปิดดูแผนการสอน</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </div>
+                )}
               </div>
-            )}
-          </div>
 
-          {/* รวมทุกระบบในเมนู "ห้องเรียน & วัดผล" แบ่งตาม 3 หมวดหมู่ */}
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEffects.play('click');
+                    setActiveCategory('teacher');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>เปิดศูนย์เครื่องมือห้องเรียน &amp; วัดผลครบทั้ง 20 ระบบ</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </>
+          )}
+
+          {/* แท็บ 'teacher' (หรือเมื่อกางคลังทั้งหมด): แสดงคลัง 20 ระบบครบถ้วนโดยไม่ซ้ำกับการ์ดไฮไลท์ด้านบน */}
+          {(activeCategory === 'teacher' || showFullCatalogInAll) && (
           <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-7 shadow-sm space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
               <div>
@@ -3885,7 +3590,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   เข้าถึงระบบสอบวัดผล ประเมินรูบริกส์ ห้องเรียนเสมือน และเครื่องมือจัดการชั้นเรียนครบทุกฟีเจอร์
                 </p>
               </div>
-              <span className="inline-flex items-center px-3 py-1 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold shrink-0">
+              <span className="text-xs font-bold text-rose-700 dark:text-rose-300 shrink-0">
                 ครบ 20 ระบบวัดผล &amp; ห้องเรียน
               </span>
             </div>
@@ -4353,32 +4058,34 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </div>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => (onOpenClassroomStats ? onOpenClassroomStats() : onNavigate('classroomStats'))}
-                  className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 border border-slate-200 dark:border-slate-700 hover:border-indigo-400 transition-all text-left flex flex-col justify-between group cursor-pointer"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <div className="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-900/60 flex items-center justify-center text-indigo-700 dark:text-indigo-300">
-                        <BarChart3 className="w-4 h-4" />
+                {onOpenUnpluggedWorksheets && (
+                  <button
+                    type="button"
+                    onClick={onOpenUnpluggedWorksheets}
+                    className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 transition-all text-left flex flex-col justify-between group cursor-pointer"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/60 flex items-center justify-center text-emerald-700 dark:text-emerald-300">
+                          <Printer className="w-4 h-4" />
+                        </div>
+                        <span className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                          ใบงาน A4
+                        </span>
                       </div>
-                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300">
-                        สรุปห้องเรียน
-                      </span>
+                      <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
+                        ใบงาน Unplugged (พิมพ์ A4)
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                        ผังงาน Flowchart, ถอดรหัส Binary และเขาวงกตคำสั่ง สำหรับจัดการเรียนรู้แบบไม่ใช้คอมพิวเตอร์
+                      </p>
                     </div>
-                    <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
-                      สรุปภาพรวมนักเรียนทั้งห้องเรียน
+                    <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                      <span>เปิดคลังใบงาน A4</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
                     </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                      ดูคะแนนเฉลี่ย ความคืบหน้า 4 โมดูลรวม และคัดกรองนักเรียนที่ต้องการความช่วยเหลือพิเศษ
-                    </p>
-                  </div>
-                  <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
-                    <span>เปิดสรุปภาพรวมห้องเรียน</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </div>
-                </button>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -4546,6 +4253,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
             </div>
           </div>
+          )}
         </section>
       )}
     </div>

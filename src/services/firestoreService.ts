@@ -2902,7 +2902,7 @@ export async function upsertPublicLeaderboardInFirestore(
     const clampSkill = (val: unknown): number =>
       typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.min(100, Math.round(val))) : 0;
 
-    const sanitizedSkillScores = skillScores
+    const rawSanitizedSkillScores = skillScores
       ? {
           safety: clampSkill(skillScores.safety),
           thinking: clampSkill(skillScores.thinking),
@@ -2910,6 +2910,30 @@ export async function upsertPublicLeaderboardInFirestore(
           showcase: clampSkill(skillScores.showcase),
         }
       : undefined;
+    const hasPositiveIncomingSkills = Boolean(
+      rawSanitizedSkillScores &&
+        (rawSanitizedSkillScores.safety > 0 ||
+          rawSanitizedSkillScores.thinking > 0 ||
+          rawSanitizedSkillScores.codingLab > 0 ||
+          rawSanitizedSkillScores.showcase > 0)
+    );
+    const existingSkillScores = existingSnap.exists()
+      ? parseSkillScoresMap(existingSnap.data()?.skillScores)
+      : undefined;
+    const hasPositiveExistingSkills = Boolean(
+      existingSkillScores &&
+        (existingSkillScores.safety > 0 ||
+          existingSkillScores.thinking > 0 ||
+          existingSkillScores.codingLab > 0 ||
+          existingSkillScores.showcase > 0)
+    );
+    const sanitizedSkillScores = hasPositiveIncomingSkills
+      ? rawSanitizedSkillScores
+      : safeCompleted > 0
+      ? hasPositiveExistingSkills
+        ? existingSkillScores
+        : undefined
+      : rawSanitizedSkillScores;
 
     const avatarColor =
       profile.themeColor === 'amber'

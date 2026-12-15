@@ -265,4 +265,90 @@ describe('competencyAssessment', () => {
     expect(getCompetencyProficiencyTier(70).label).toContain('ชำนาญ');
     expect(getCompetencyProficiencyTier(90).label).toBe('ระดับเชี่ยวชาญ (Master)');
   });
+
+  it('ignores stale all-zero Cloud skillScores when student has completedModules > 0', () => {
+    const entry = makeEntry({
+      studentId: '10674',
+      studentName: 'เด็กชาย นันทพัทธ์ แก้วชมจิตต์',
+      points: 21692,
+      completedModules: 2,
+      skillScores: { safety: 0, thinking: 0, codingLab: 0, showcase: 0 },
+    });
+
+    const evaluated = computeLeaderboardCompetencies({
+      entry,
+      isCurrentUser: false,
+      showcaseProjects: [],
+    });
+
+    expect(evaluated.source).toBe('summary');
+    expect(evaluated.safety).toBeGreaterThan(0);
+    expect(evaluated.thinking).toBeGreaterThan(0);
+    expect(evaluated.codingLab).toBeGreaterThan(0);
+    expect(evaluated.showcase).toBe(0);
+    expect(evaluated.average).toBeGreaterThan(0);
+  });
+
+  it('ignores untouched all-zero PorPor5 record when student has completedModules > 0, while keeping 0/4 students at 0%', () => {
+    const untouchedZeroPorPor5: PorPor5StudentRecord = {
+      id: 'pp5_zero',
+      studentId: '10708',
+      name: 'เด็กชาย ฟารีส มานะธีรกุล',
+      nickname: '',
+      gradeLevelTag: 'ป.6',
+      room: 'ป.6/2',
+      fullGradeText: 'ป.6/2',
+      school: 'โรงเรียนอนุบาลนราธิวาส',
+      avatarEmoji: '🐱',
+      email: '',
+      points: 10450,
+      indicator1: 1,
+      indicator2: 1,
+      indicator3: 1,
+      indicator4: 1,
+      pdpaScore: 0,
+      logicScore: 0,
+      codingScore: 0,
+      showcaseScore: 0,
+      totalScore: 0,
+      rubricAvg: 1,
+      gradeLevel: 'ควรปรับปรุง (1)',
+      status: 'ปรับปรุง',
+      attendancePercent: 0,
+      notes: 'รอประเมิน',
+      isRealStudent: true,
+      isCurrentActiveUser: false,
+      sourceLabel: 'PorPor5',
+      lastUpdated: '10:00',
+      isManualOverride: true,
+    };
+
+    const withModules = computeLeaderboardCompetencies({
+      entry: makeEntry({
+        studentId: '10708',
+        studentName: 'เด็กชาย ฟารีส มานะธีรกุล',
+        points: 10450,
+        completedModules: 3,
+      }),
+      isCurrentUser: false,
+      porPor5Record: untouchedZeroPorPor5,
+      showcaseProjects: [],
+    });
+    expect(withModules.source).toBe('summary');
+    expect(withModules.average).toBeGreaterThan(0);
+
+    const zeroModules = computeLeaderboardCompetencies({
+      entry: makeEntry({
+        studentId: '12088',
+        studentName: 'เด็กชาย อาลีฟร์ ยือลี',
+        points: 2315,
+        completedModules: 0,
+      }),
+      isCurrentUser: false,
+      porPor5Record: untouchedZeroPorPor5,
+      showcaseProjects: [],
+    });
+    expect(zeroModules.average).toBe(0);
+  });
 });
+

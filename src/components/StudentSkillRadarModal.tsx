@@ -186,6 +186,7 @@ export interface StudentSkillRadarModalProps {
   showcaseProjects?: readonly ShowcaseProject[];
   porPor5Record?: PorPor5StudentRecord;
   gradeAverage?: { safety: number; thinking: number; codingLab: number; showcase: number };
+  evaluatedPeerCount?: number;
   onNavigate?: (tab: string, subSection?: string) => void;
 }
 
@@ -200,6 +201,7 @@ export const StudentSkillRadarModal: React.FC<StudentSkillRadarModalProps> = ({
   showcaseProjects,
   porPor5Record,
   gradeAverage = { safety: 0, thinking: 0, codingLab: 0, showcase: 0 },
+  evaluatedPeerCount,
   onNavigate,
 }) => {
   const modalCardRef = useRef<HTMLDivElement | null>(null);
@@ -534,14 +536,18 @@ export const StudentSkillRadarModal: React.FC<StudentSkillRadarModalProps> = ({
             </div>
 
             {/* Chart Legend */}
-            <div className="flex items-center justify-center gap-4 text-xs font-semibold mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 w-full">
+            <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-semibold mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 w-full">
               <span className="flex items-center gap-1.5 text-indigo-700 dark:text-indigo-400">
                 <span className="w-3 h-3 rounded-full bg-indigo-600" />
-                <span>คะแนนของผู้เรียน (เฉลี่ย {stats.average}%)</span>
+                <span className="tabular-nums">คะแนนของผู้เรียน (เฉลี่ย {stats.average}%)</span>
               </span>
               <span className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
                 <span className="w-3 h-0.5 bg-emerald-500 border border-emerald-500 border-dashed" />
-                <span>ค่าเฉลี่ยกลุ่ม ({entry.grade})</span>
+                <span className="tabular-nums">
+                  {typeof evaluatedPeerCount === 'number' && evaluatedPeerCount > 0
+                    ? `ค่าเฉลี่ยผู้ประเมินแล้ว (${evaluatedPeerCount} คน)`
+                    : `ค่าเฉลี่ยกลุ่ม (${entry.grade})`}
+                </span>
               </span>
             </div>
 

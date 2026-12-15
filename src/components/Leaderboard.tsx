@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { LeaderboardEntry, ShowcaseProject, UserProfile, VirtualClassroomRoom } from '../types/index.ts';
 import { INITIAL_LEADERBOARD, INITIAL_VIRTUAL_CLASSROOMS } from '../data/learningData.ts';
 import {
@@ -26,6 +26,12 @@ import {
   LogIn,
   RefreshCw,
   Cloud,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { StudentSkillRadarModal, computeStudentSkills } from './StudentSkillRadarModal.tsx';
@@ -47,16 +53,23 @@ import {
 import { mergeVirtualClassrooms, normalizeVirtualRoomCode } from '../utils/virtualClassroomSync.ts';
 import {
   buildMergedLeaderboardEntries,
+  buildPaginationItems,
   computePointsGapToTop3,
   filterAndRankLeaderboardEntries,
   getStudentInitial,
+  LEADERBOARD_PAGE_SIZE,
   normalizeGradeBucket,
+  paginateLeaderboardEntries,
+  sortLeaderboardTableEntries,
   type LeaderboardGradeFilter,
   type LeaderboardPeriodFilter,
   type LeaderboardSortBy,
+  type LeaderboardSortDirection,
+  type LeaderboardTableSortField,
 } from '../utils/leaderboardUtils.ts';
 import {
   findMatchingPorPor5Record,
+  normalizeStudentMatchName,
   type ModuleProgressFlags,
 } from '../utils/competencyAssessment.ts';
 import { loadExamHistory, type LocalExamAttemptRecord } from '../utils/examHistoryStore.ts';
@@ -65,6 +78,41 @@ import {
   PORPOR5_SYNC_EVENT,
   type PorPor5StudentRecord,
 } from '../utils/porPor5SyncStore.ts';
+
+function formatCompetencyBadgeSummary(skills: ReturnType<typeof computeStudentSkills>): {
+  emoji: string;
+  label: string;
+  score: number;
+  isPending: boolean;
+} {
+  if (skills.strongest.score <= 0) {
+    return {
+      emoji: '⏳',
+      label: 'รอประเมิน',
+      score: 0,
+      isPending: true,
+    };
+  }
+  const hasTiedEstimatedCore =
+    skills.isEstimated &&
+    skills.safety === skills.thinking &&
+    skills.thinking === skills.codingLab &&
+    skills.safety >= skills.showcase;
+  if (hasTiedEstimatedCore) {
+    return {
+      emoji: '📊',
+      label: 'เฉลี่ย 4 ด้าน',
+      score: skills.average,
+      isPending: false,
+    };
+  }
+  return {
+    emoji: skills.strongest.emoji,
+    label: skills.strongest.shortTitle,
+    score: skills.strongest.score,
+    isPending: false,
+  };
+}
 
 // Inline Mini Radar Chart for table rows (ขนาด 36x36 แสดงรูปทรงสมรรถนะ)
 const MiniRadarChart: React.FC<{
@@ -407,9 +455,41 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
     return () => window.removeEventListener(PORPOR5_SYNC_EVENT, handleSync);
   }, []);
 
+  const porPor5Index = useMemo(() => {
+    const byId = new Map<string, PorPor5StudentRecord>();
+    const byName = new Map<string, PorPor5StudentRecord>();
+    for (const rec of porPor5Roster) {
+      const idKey = (rec.studentId || '').trim().toLowerCase();
+      if (idKey && idKey !== '-' && !byId.has(idKey)) {
+        byId.set(idKey, rec);
+      }
+      const nameKey = normalizeStudentMatchName(rec.name);
+      if (nameKey && !byName.has(nameKey)) {
+        byName.set(nameKey, rec);
+      }
+    }
+    return { byId, byName };
+  }, [porPor5Roster]);
+
+  const lookupPorPor5ForEntry = useCallback(
+    (targetEntry: Pick<LeaderboardEntry, 'studentId' | 'studentName'>): PorPor5StudentRecord | undefined => {
+      const idKey = (targetEntry.studentId || '').trim().toLowerCase();
+      if (idKey && idKey !== '-') {
+        const hit = porPor5Index.byId.get(idKey);
+        if (hit) return hit;
+      }
+      const nameKey = normalizeStudentMatchName(targetEntry.studentName);
+      if (nameKey) {
+        return porPor5Index.byName.get(nameKey);
+      }
+      return undefined;
+    },
+    [porPor5Index]
+  );
+
   const getSkillsForEntry = useCallback(
     (targetEntry: LeaderboardEntry) => {
-      const matchedPorPor5 = findMatchingPorPor5Record(porPor5Roster, targetEntry);
+      const matchedPorPor5 = lookupPorPor5ForEntry(targetEntry);
       return computeStudentSkills(
         targetEntry,
         Boolean(targetEntry.isCurrentUser),
@@ -424,7 +504,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
       );
     },
     [
-      porPor5Roster,
+      lookupPorPor5ForEntry,
       completedModulesCount,
       currentUserPoints,
       moduleProgress,
@@ -433,35 +513,122 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
     ]
   );
 
-  // Grade average stats computation for Radar Chart benchmark
-  const gradeAverage = useMemo(() => {
-    if (filteredList.length === 0) {
-      return { safety: 0, thinking: 0, codingLab: 0, showcase: 0 };
-    }
+  // Precompute 4-competency evaluations once per filtered list + verified peer averages
+  const competencySummary = useMemo(() => {
+    const byEntryId = new Map<string, ReturnType<typeof computeStudentSkills>>();
+    let evaluatedCount = 0;
     let sumSafety = 0;
     let sumThinking = 0;
     let sumCoding = 0;
     let sumShowcase = 0;
 
-    filteredList.forEach((e) => {
+    for (const e of filteredList) {
       const s = getSkillsForEntry(e);
-      sumSafety += s.safety;
-      sumThinking += s.thinking;
-      sumCoding += s.codingLab;
-      sumShowcase += s.showcase;
-    });
+      byEntryId.set(e.id, s);
+      if (s.average > 0) {
+        evaluatedCount += 1;
+        sumSafety += s.safety;
+        sumThinking += s.thinking;
+        sumCoding += s.codingLab;
+        sumShowcase += s.showcase;
+      }
+    }
+
+    const gradeAverage =
+      evaluatedCount > 0
+        ? {
+            safety: Math.round(sumSafety / evaluatedCount),
+            thinking: Math.round(sumThinking / evaluatedCount),
+            codingLab: Math.round(sumCoding / evaluatedCount),
+            showcase: Math.round(sumShowcase / evaluatedCount),
+          }
+        : { safety: 0, thinking: 0, codingLab: 0, showcase: 0 };
 
     return {
-      safety: Math.round(sumSafety / filteredList.length),
-      thinking: Math.round(sumThinking / filteredList.length),
-      codingLab: Math.round(sumCoding / filteredList.length),
-      showcase: Math.round(sumShowcase / filteredList.length),
+      byEntryId,
+      evaluatedCount,
+      unassessedCount: Math.max(0, filteredList.length - evaluatedCount),
+      gradeAverage,
     };
   }, [filteredList, getSkillsForEntry]);
 
-  // Current user rank within the filtered view
+  const gradeAverage = competencySummary.gradeAverage;
+
+  // Table column sorting state (clickable table headers)
+  const [tableSortField, setTableSortField] = useState<LeaderboardTableSortField>('points');
+  const [tableSortDirection, setTableSortDirection] = useState<LeaderboardSortDirection>('desc');
+
+  // Keep table sort synced when user changes the top Leaderboard sort selector
+  useEffect(() => {
+    setTableSortField(sortBy);
+    setTableSortDirection('desc');
+  }, [sortBy]);
+
+  const handleToggleTableSort = useCallback(
+    (field: LeaderboardTableSortField) => {
+      soundEffects.play('click');
+      if (tableSortField === field) {
+        setTableSortDirection((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+      } else {
+        setTableSortField(field);
+        // Grade sorts naturally from ป.4 -> ป.6 first; numeric score metrics sort highest-first
+        setTableSortDirection(field === 'grade' ? 'asc' : 'desc');
+      }
+    },
+    [tableSortField]
+  );
+
+  const sortedTableList = useMemo(
+    () =>
+      sortLeaderboardTableEntries(filteredList, {
+        field: tableSortField,
+        direction: tableSortDirection,
+        getSkillMetrics: (entry) => {
+          const s = competencySummary.byEntryId.get(entry.id) ?? getSkillsForEntry(entry);
+          return { average: s.average, strongestScore: s.strongest.score };
+        },
+      }),
+    [filteredList, tableSortField, tableSortDirection, competencySummary.byEntryId, getSkillsForEntry]
+  );
+
+  // Pagination state (20 items per page)
+  const [currentPage, setCurrentPage] = useState(1);
+  const tableSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    selectedGrade,
+    selectedClassroomCode,
+    filterPeriod,
+    searchQuery,
+    sortBy,
+    tableSortField,
+    tableSortDirection,
+  ]);
+
+  const pagination = useMemo(
+    () => paginateLeaderboardEntries(sortedTableList, currentPage, LEADERBOARD_PAGE_SIZE),
+    [sortedTableList, currentPage]
+  );
+
+  const paginationItems = useMemo(
+    () => buildPaginationItems(pagination.page, pagination.totalPages),
+    [pagination.page, pagination.totalPages]
+  );
+
+  const handleChangePage = useCallback((nextPage: number) => {
+    soundEffects.play('click');
+    setCurrentPage(nextPage);
+    tableSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, []);
+
+  // Current user rank within the filtered view + current user page within the sorted table
   const userRankIndex = filteredList.findIndex((item) => item.isCurrentUser);
   const userRank = userRankIndex !== -1 ? userRankIndex + 1 : null;
+  const userTableIndex = sortedTableList.findIndex((item) => item.isCurrentUser);
+  const userPage =
+    userTableIndex !== -1 ? Math.ceil((userTableIndex + 1) / LEADERBOARD_PAGE_SIZE) : null;
 
   // Podium (Top 3 of current filter)
   const top1 = filteredList[0];
@@ -1165,20 +1332,33 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                       {top2.points} แต้ม
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEffects.play('click');
-                        setSelectedStudentForRadar(top2);
-                      }}
-                      className="mt-1.5 px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[10px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer shadow-2xs"
-                      title="คลิกเพื่อดูกราฟเรดาร์ทักษะ"
-                    >
-                      <span>{top2Skills.strongest.emoji}</span>
-                      <span className="truncate max-w-[85px]">{top2Skills.strongest.shortTitle}</span>
-                      <span className="font-mono text-indigo-600 dark:text-indigo-400 font-extrabold tabular-nums">{top2Skills.strongest.score}%</span>
-                      <Radar className="w-2.5 h-2.5 text-indigo-500 ml-0.5" />
-                    </button>
+                    {(() => {
+                      const top2Badge = formatCompetencyBadgeSummary(top2Skills);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEffects.play('click');
+                            setSelectedStudentForRadar(top2);
+                          }}
+                          className="mt-1.5 px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[10px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer shadow-2xs"
+                          title="คลิกเพื่อดูกราฟเรดาร์ทักษะ"
+                        >
+                          <span>{top2Badge.emoji}</span>
+                          <span className="truncate max-w-[85px]">{top2Badge.label}</span>
+                          <span
+                            className={`font-mono font-extrabold tabular-nums ${
+                              top2Badge.isPending
+                                ? 'text-slate-400 dark:text-slate-500'
+                                : 'text-indigo-600 dark:text-indigo-400'
+                            }`}
+                          >
+                            {top2Badge.score}%
+                          </span>
+                          <Radar className="w-2.5 h-2.5 text-indigo-500 ml-0.5" />
+                        </button>
+                      );
+                    })()}
 
                     <div className="w-full mt-3 h-24 sm:h-28 rounded-t-2xl bg-gradient-to-t from-slate-200 to-slate-100 dark:from-slate-800 dark:to-slate-700 border-t-2 border-slate-300 dark:border-slate-600 flex flex-col items-center justify-center text-slate-600 dark:text-slate-300 shadow-inner">
                       <span className="font-mono text-xl sm:text-2xl font-black tabular-nums">2</span>
@@ -1216,20 +1396,33 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                       {top1.points} แต้ม
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEffects.play('click');
-                        setSelectedStudentForRadar(top1);
-                      }}
-                      className="mt-1.5 px-2.5 py-1 rounded-xl bg-amber-100 dark:bg-amber-950/80 hover:bg-amber-200 dark:hover:bg-amber-900/80 text-[11px] font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1 border border-amber-300 dark:border-amber-700 transition-all cursor-pointer shadow-xs"
-                      title="คลิกเพื่อดูกราฟเรดาร์ทักษะแชมเปียน"
-                    >
-                      <span>{top1Skills.strongest.emoji}</span>
-                      <span className="truncate max-w-[95px]">{top1Skills.strongest.shortTitle}</span>
-                      <span className="font-mono text-amber-700 dark:text-amber-300 font-extrabold tabular-nums">{top1Skills.strongest.score}%</span>
-                      <Radar className="w-3 h-3 text-amber-600 ml-0.5" />
-                    </button>
+                    {(() => {
+                      const top1Badge = formatCompetencyBadgeSummary(top1Skills);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEffects.play('click');
+                            setSelectedStudentForRadar(top1);
+                          }}
+                          className="mt-1.5 px-2.5 py-1 rounded-xl bg-amber-100 dark:bg-amber-950/80 hover:bg-amber-200 dark:hover:bg-amber-900/80 text-[11px] font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1 border border-amber-300 dark:border-amber-700 transition-all cursor-pointer shadow-xs"
+                          title="คลิกเพื่อดูกราฟเรดาร์ทักษะแชมเปียน"
+                        >
+                          <span>{top1Badge.emoji}</span>
+                          <span className="truncate max-w-[95px]">{top1Badge.label}</span>
+                          <span
+                            className={`font-mono font-extrabold tabular-nums ${
+                              top1Badge.isPending
+                                ? 'text-slate-500 dark:text-slate-400'
+                                : 'text-amber-700 dark:text-amber-300'
+                            }`}
+                          >
+                            {top1Badge.score}%
+                          </span>
+                          <Radar className="w-3 h-3 text-amber-600 ml-0.5" />
+                        </button>
+                      );
+                    })()}
 
                     <div className="w-full mt-3 h-32 sm:h-36 rounded-t-2xl bg-gradient-to-t from-amber-200 via-amber-100 to-amber-50 dark:from-amber-950/80 dark:via-amber-900/40 dark:to-slate-800 border-t-2 border-amber-300 dark:border-amber-700 flex flex-col items-center justify-center text-amber-800 dark:text-amber-300 shadow-inner">
                       <span className="font-mono text-2xl sm:text-3xl font-black text-amber-700 dark:text-amber-400 tabular-nums">1</span>
@@ -1266,20 +1459,33 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                       {top3.points} แต้ม
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEffects.play('click');
-                        setSelectedStudentForRadar(top3);
-                      }}
-                      className="mt-1.5 px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[10px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer shadow-2xs"
-                      title="คลิกเพื่อดูกราฟเรดาร์ทักษะ"
-                    >
-                      <span>{top3Skills.strongest.emoji}</span>
-                      <span className="truncate max-w-[85px]">{top3Skills.strongest.shortTitle}</span>
-                      <span className="font-mono text-amber-700 dark:text-amber-400 font-extrabold tabular-nums">{top3Skills.strongest.score}%</span>
-                      <Radar className="w-2.5 h-2.5 text-amber-600 ml-0.5" />
-                    </button>
+                    {(() => {
+                      const top3Badge = formatCompetencyBadgeSummary(top3Skills);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEffects.play('click');
+                            setSelectedStudentForRadar(top3);
+                          }}
+                          className="mt-1.5 px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[10px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer shadow-2xs"
+                          title="คลิกเพื่อดูกราฟเรดาร์ทักษะ"
+                        >
+                          <span>{top3Badge.emoji}</span>
+                          <span className="truncate max-w-[85px]">{top3Badge.label}</span>
+                          <span
+                            className={`font-mono font-extrabold tabular-nums ${
+                              top3Badge.isPending
+                                ? 'text-slate-400 dark:text-slate-500'
+                                : 'text-amber-700 dark:text-amber-400'
+                            }`}
+                          >
+                            {top3Badge.score}%
+                          </span>
+                          <Radar className="w-2.5 h-2.5 text-amber-600 ml-0.5" />
+                        </button>
+                      );
+                    })()}
 
                     <div className="w-full mt-3 h-20 sm:h-22 rounded-t-2xl bg-gradient-to-t from-orange-200 to-amber-100 dark:from-slate-800 dark:to-slate-700 border-t-2 border-amber-300 dark:border-amber-700 flex flex-col items-center justify-center text-amber-900 dark:text-amber-300 shadow-inner">
                       <span className="font-mono text-xl sm:text-2xl font-black tabular-nums">3</span>
@@ -1332,13 +1538,25 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                   avatarColor: 'bg-indigo-600',
                 };
                 const mySkills = getSkillsForEntry({ ...myEntry, isCurrentUser: true });
+                const myBadge = formatCompetencyBadgeSummary(mySkills);
                 return (
                   <div className="flex flex-wrap items-center gap-2 mt-2">
                     <span className="text-xs font-bold text-indigo-900 dark:text-indigo-200">
-                      🌟 ทักษะเด่นที่สุด: {mySkills.strongest.emoji} {mySkills.strongest.title}{' '}
-                      <span className="font-mono text-indigo-600 dark:text-indigo-400 font-black tabular-nums">
-                        ({mySkills.strongest.score}%)
-                      </span>
+                      {myBadge.isPending ? (
+                        <>
+                          ⏳ สถานะการประเมินสมรรถนะ 4 ด้าน: รอประเมิน{' '}
+                          <span className="font-mono text-slate-500 dark:text-slate-400 font-black tabular-nums">
+                            (0%)
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          🌟 ทักษะเด่นที่สุด: {myBadge.emoji} {mySkills.strongest.title}{' '}
+                          <span className="font-mono text-indigo-600 dark:text-indigo-400 font-black tabular-nums">
+                            ({mySkills.strongest.score}%)
+                          </span>
+                        </>
+                      )}
                     </span>
 
                     <button
@@ -1389,39 +1607,270 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
       )}
 
       {/* 6. Comprehensive Ranking Table */}
-      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs space-y-3 p-4 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-          <div>
+      <div
+        ref={tableSectionRef}
+        className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs space-y-4 p-4 sm:p-6"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="min-w-0">
             <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <Trophy className="w-4 h-4 text-amber-500" />
-              <span className="tabular-nums">ตารางจัดอันดับคะแนนผู้เรียนทั้งหมด ({filteredList.length} รายการ)</span>
+              <Trophy className="w-4 h-4 text-amber-500 shrink-0" />
+              <span className="tabular-nums">
+                ตารางจัดอันดับคะแนนผู้เรียนทั้งหมด ({filteredList.length} รายการ)
+              </span>
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              เรียงลำดับจากคะแนนสะสมจริงที่ได้รับจากการเรียนรู้และทำกิจกรรมในระบบ
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+              {pagination.totalItems > 0
+                ? `แสดงลำดับ ${pagination.startIndex}–${pagination.endIndex} จาก ${pagination.totalItems} รายการ (หน้า ${pagination.page}/${pagination.totalPages} · หน้าละ ${LEADERBOARD_PAGE_SIZE} รายการ)`
+                : 'เรียงลำดับจากคะแนนสะสมจริงที่ได้รับจากการเรียนรู้และทำกิจกรรมในระบบ'}
             </p>
           </div>
 
-          <div className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-            {selectedClassroomCode === 'all' ? 'ห้องเรียน: ทั้งหมด' : `ห้องเรียน: ${selectedClassroomCode}`}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full lg:w-auto">
+            {/* Table-level Quick Search Input */}
+            <div className="relative flex-1 sm:w-72">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="ค้นหารายชื่อผู้เรียนในตารางจัดอันดับ"
+                placeholder="ค้นหาชื่อ, รหัส หรือห้อง เช่น ป.6/2..."
+                className="w-full pl-9 pr-8 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-indigo-500 transition-all"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="ล้างคำค้นหาในตาราง"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-xs font-bold cursor-pointer"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+              {userPage !== null && userPage !== pagination.page && (
+                <button
+                  type="button"
+                  onClick={() => handleChangePage(userPage)}
+                  className="px-3 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums"
+                >
+                  ไปหน้าของฉัน (หน้า {userPage})
+                </button>
+              )}
+              <span className="text-xs text-slate-500 dark:text-slate-400 font-mono whitespace-nowrap">
+                {selectedClassroomCode === 'all' ? 'ห้องเรียน: ทั้งหมด' : `ห้องเรียน: ${selectedClassroomCode}`}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* 4-Domain Competency Assessment Status Summary Strip */}
+        <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 px-3.5 py-2.5 flex flex-col xl:flex-row xl:items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-slate-700 dark:text-slate-200">
+            <BarChart3 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+            <span className="font-bold">สถานะการประเมินสมรรถนะ 4 ด้าน:</span>
+            <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+              ประเมินแล้ว {competencySummary.evaluatedCount}/{filteredList.length} คน
+            </span>
+            <span className="text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
+            <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+              รอประเมิน {competencySummary.unassessedCount} คน
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] sm:text-xs text-slate-600 dark:text-slate-300">
+            <span className="text-slate-400 dark:text-slate-500 font-medium">
+              ค่าเฉลี่ยกลุ่มที่ประเมินแล้ว:
+            </span>
+            <span className="tabular-nums whitespace-nowrap">
+              🛡️ ความปลอดภัย <strong className="font-mono text-emerald-700 dark:text-emerald-400">{gradeAverage.safety}%</strong>
+            </span>
+            <span className="tabular-nums whitespace-nowrap">
+              🧠 อัลกอริทึม <strong className="font-mono text-indigo-700 dark:text-indigo-400">{gradeAverage.thinking}%</strong>
+            </span>
+            <span className="tabular-nums whitespace-nowrap">
+              💻 โค้ดดิ้ง <strong className="font-mono text-sky-700 dark:text-sky-400">{gradeAverage.codingLab}%</strong>
+            </span>
+            <span className="tabular-nums whitespace-nowrap">
+              🎨 สร้างสรรค์ <strong className="font-mono text-pink-700 dark:text-pink-400">{gradeAverage.showcase}%</strong>
+            </span>
           </div>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs sm:text-sm">
+          <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border-b border-slate-200 dark:border-slate-700">
               <tr>
-                <th className="py-3 px-3 sm:px-4 font-bold text-center w-14">อันดับ</th>
-                <th className="py-3 px-3 sm:px-4 font-bold">ข้อมูลผู้เรียน</th>
-                <th className="py-3 px-3 sm:px-4 font-bold text-center">ทักษะเด่น &amp; เรดาร์</th>
-                <th className="py-3 px-3 sm:px-4 font-bold hidden md:table-cell">โรงเรียน / ระดับชั้น</th>
-                <th className="py-3 px-3 sm:px-4 font-bold hidden sm:table-cell">ห้องเรียน</th>
-                <th className="py-3 px-3 sm:px-4 font-bold hidden lg:table-cell text-center">ภารกิจ</th>
-                <th className="py-3 px-3 sm:px-4 font-bold hidden lg:table-cell text-center">Streak</th>
-                <th className="py-3 px-3 sm:px-4 font-bold text-right">คะแนนสะสม</th>
+                <th className="py-2.5 px-2 font-bold text-center w-12 whitespace-nowrap">อันดับ</th>
+                <th className="py-2.5 px-2 sm:px-2.5 font-bold whitespace-nowrap">ข้อมูลผู้เรียน</th>
+                <th
+                  className="py-2.5 px-2 font-bold text-center whitespace-nowrap"
+                  aria-sort={
+                    tableSortField === 'skills'
+                      ? tableSortDirection === 'asc'
+                        ? 'ascending'
+                        : 'descending'
+                      : 'none'
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleToggleTableSort('skills')}
+                    className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 transition-colors cursor-pointer whitespace-nowrap ${
+                      tableSortField === 'skills'
+                        ? 'text-indigo-700 dark:text-indigo-300 bg-indigo-50/90 dark:bg-indigo-950/60'
+                        : 'hover:bg-slate-200/70 dark:hover:bg-slate-700/60'
+                    }`}
+                    title="คลิกเพื่อเรียงลำดับตามคะแนนสมรรถนะ 4 ด้าน"
+                  >
+                    <span>ทักษะเด่น &amp; เรดาร์</span>
+                    {tableSortField === 'skills' ? (
+                      tableSortDirection === 'asc' ? (
+                        <ArrowUp className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      ) : (
+                        <ArrowDown className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      )
+                    ) : (
+                      <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    )}
+                  </button>
+                </th>
+                <th
+                  className="py-2.5 px-2 font-bold hidden md:table-cell whitespace-nowrap"
+                  aria-sort={
+                    tableSortField === 'grade'
+                      ? tableSortDirection === 'asc'
+                        ? 'ascending'
+                        : 'descending'
+                      : 'none'
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleToggleTableSort('grade')}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 transition-colors cursor-pointer whitespace-nowrap ${
+                      tableSortField === 'grade'
+                        ? 'text-indigo-700 dark:text-indigo-300 bg-indigo-50/90 dark:bg-indigo-950/60'
+                        : 'hover:bg-slate-200/70 dark:hover:bg-slate-700/60'
+                    }`}
+                    title="คลิกเพื่อเรียงลำดับตามระดับชั้น (ป.4–ป.6)"
+                  >
+                    <span>ระดับชั้น</span>
+                    {tableSortField === 'grade' ? (
+                      tableSortDirection === 'asc' ? (
+                        <ArrowUp className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      ) : (
+                        <ArrowDown className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      )
+                    ) : (
+                      <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    )}
+                  </button>
+                </th>
+                <th className="py-2.5 px-2 font-bold hidden xl:table-cell whitespace-nowrap">ห้องเรียน</th>
+                <th
+                  className="py-2.5 px-2 font-bold hidden lg:table-cell text-center whitespace-nowrap"
+                  aria-sort={
+                    tableSortField === 'modules'
+                      ? tableSortDirection === 'asc'
+                        ? 'ascending'
+                        : 'descending'
+                      : 'none'
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleToggleTableSort('modules')}
+                    className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 transition-colors cursor-pointer whitespace-nowrap ${
+                      tableSortField === 'modules'
+                        ? 'text-indigo-700 dark:text-indigo-300 bg-indigo-50/90 dark:bg-indigo-950/60'
+                        : 'hover:bg-slate-200/70 dark:hover:bg-slate-700/60'
+                    }`}
+                    title="คลิกเพื่อเรียงลำดับตามจำนวนภารกิจที่ผ่าน"
+                  >
+                    <span>ภารกิจ</span>
+                    {tableSortField === 'modules' ? (
+                      tableSortDirection === 'asc' ? (
+                        <ArrowUp className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      ) : (
+                        <ArrowDown className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      )
+                    ) : (
+                      <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    )}
+                  </button>
+                </th>
+                <th
+                  className="py-2.5 px-2 font-bold hidden lg:table-cell text-center whitespace-nowrap"
+                  aria-sort={
+                    tableSortField === 'streak'
+                      ? tableSortDirection === 'asc'
+                        ? 'ascending'
+                        : 'descending'
+                      : 'none'
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleToggleTableSort('streak')}
+                    className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 transition-colors cursor-pointer whitespace-nowrap ${
+                      tableSortField === 'streak'
+                        ? 'text-indigo-700 dark:text-indigo-300 bg-indigo-50/90 dark:bg-indigo-950/60'
+                        : 'hover:bg-slate-200/70 dark:hover:bg-slate-700/60'
+                    }`}
+                    title="คลิกเพื่อเรียงลำดับตามวันเข้าเรียนต่อเนื่อง (Streak)"
+                  >
+                    <span>Streak</span>
+                    {tableSortField === 'streak' ? (
+                      tableSortDirection === 'asc' ? (
+                        <ArrowUp className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      ) : (
+                        <ArrowDown className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      )
+                    ) : (
+                      <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    )}
+                  </button>
+                </th>
+                <th
+                  className="py-2.5 px-2 sm:px-2.5 font-bold text-right whitespace-nowrap"
+                  aria-sort={
+                    tableSortField === 'points'
+                      ? tableSortDirection === 'asc'
+                        ? 'ascending'
+                        : 'descending'
+                      : 'none'
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleToggleTableSort('points')}
+                    className={`inline-flex items-center justify-end gap-1 rounded-lg px-2 py-1 transition-colors cursor-pointer whitespace-nowrap ${
+                      tableSortField === 'points'
+                        ? 'text-indigo-700 dark:text-indigo-300 bg-indigo-50/90 dark:bg-indigo-950/60'
+                        : 'hover:bg-slate-200/70 dark:hover:bg-slate-700/60'
+                    }`}
+                    title="คลิกเพื่อเรียงลำดับตามคะแนนสะสม XP"
+                  >
+                    <span>คะแนนสะสม</span>
+                    {tableSortField === 'points' ? (
+                      tableSortDirection === 'asc' ? (
+                        <ArrowUp className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      ) : (
+                        <ArrowDown className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      )
+                    ) : (
+                      <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    )}
+                  </button>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredList.length === 0 ? (
+              {pagination.items.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 px-4 text-center">
                     <div className="flex flex-col items-center justify-center gap-3">
@@ -1434,11 +1883,20 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                       <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md leading-relaxed">
                         ระบบดึงข้อมูลผู้เรียนจากแท็บ <strong>Students</strong> ใน Google Sheet และการเข้าใช้งานจริง ลองเปลี่ยนตัวกรองระดับชั้นหรือคำค้นหา
                       </p>
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          ล้างคำค้นหา “{searchQuery}”
+                        </button>
+                      )}
                       {isAdmin && onNavigate && (
                         <button
                           type="button"
                           onClick={() => onNavigate('profileManage')}
-                          className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
+                          className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
                         >
                           <Users className="w-3.5 h-3.5" />
                           <span>ไปที่จัดการโปรไฟล์ (เพิ่ม/ดึงข้อมูลนักเรียน)</span>
@@ -1448,12 +1906,14 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredList.map((entry) => {
+                pagination.items.map((entry) => {
                   const isMe = Boolean(entry.isCurrentUser);
                   const isTop1 = entry.rank === 1;
                   const isTop2 = entry.rank === 2;
                   const isTop3 = entry.rank === 3;
-                  const entrySkills = getSkillsForEntry(entry);
+                  const entrySkills =
+                    competencySummary.byEntryId.get(entry.id) ?? getSkillsForEntry(entry);
+                  const entryBadge = formatCompetencyBadgeSummary(entrySkills);
 
                   return (
                     <tr
@@ -1467,7 +1927,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                       }`}
                     >
                       {/* Rank Column */}
-                      <td className="py-3.5 px-3 sm:px-4 text-center">
+                      <td className="py-3 px-2 text-center">
                         {isTop1 ? (
                           <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-400 text-amber-950 font-black text-xs shadow-xs">
                             🥇
@@ -1488,37 +1948,45 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                       </td>
 
                       {/* Student Info */}
-                      <td className="py-3.5 px-3 sm:px-4">
-                        <div className="flex items-center gap-3">
+                      <td className="py-3 px-2 sm:px-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
                           <div
-                            className={`w-9 h-9 sm:w-10 sm:h-10 rounded-2xl ${entry.avatarColor || 'bg-indigo-600'} text-white font-bold flex items-center justify-center text-base shrink-0 shadow-xs`}
+                            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-2xl ${entry.avatarColor || 'bg-indigo-600'} text-white font-bold flex items-center justify-center text-sm sm:text-base shrink-0 shadow-xs`}
                           >
                             {entry.avatarEmoji || getStudentInitial(entry.studentName)}
                           </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                          <div className="min-w-0 max-w-[165px] sm:max-w-[195px] xl:max-w-[235px]">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                className="font-bold text-slate-900 dark:text-slate-100 text-xs sm:text-[13px] truncate"
+                                title={entry.studentName}
+                              >
                                 {entry.studentName}
                               </span>
                               {entry.nickname && (
-                                <span className="text-slate-500 dark:text-slate-400 text-xs">({entry.nickname})</span>
+                                <span className="text-slate-500 dark:text-slate-400 text-[11px] shrink-0">
+                                  ({entry.nickname})
+                                </span>
                               )}
                               {isMe && (
-                                <span className="text-[10px] text-indigo-700 dark:text-indigo-300 bg-indigo-100 dark:bg-indigo-900/70 font-bold px-1.5 py-0.5 rounded">
+                                <span className="text-[10px] text-indigo-700 dark:text-indigo-300 bg-indigo-100 dark:bg-indigo-900/70 font-bold px-1.5 py-0.5 rounded shrink-0">
                                   คุณ
                                 </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 min-w-0">
                               {entry.studentId && entry.studentId !== '-' && (
                                 <>
-                                  <span className="font-mono text-slate-500 dark:text-slate-400 font-semibold">
+                                  <span className="font-mono text-slate-500 dark:text-slate-400 font-semibold shrink-0">
                                     {entry.studentId}
                                   </span>
-                                  <span aria-hidden="true">·</span>
+                                  <span aria-hidden="true" className="shrink-0">·</span>
                                 </>
                               )}
-                              <span className="text-indigo-600 dark:text-indigo-400 font-medium truncate max-w-[160px] sm:max-w-none">
+                              <span
+                                className="text-indigo-600 dark:text-indigo-400 font-medium truncate"
+                                title={entry.badgeTitle}
+                              >
                                 {entry.badgeTitle}
                               </span>
                             </div>
@@ -1527,16 +1995,16 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                       </td>
 
                       {/* Strongest Skill & Radar Column */}
-                      <td className="py-3.5 px-3 sm:px-4 text-center">
-                        <div className="flex items-center justify-center gap-2">
+                      <td className="py-3 px-2 text-center">
+                        <div className="flex items-center justify-center">
                           <button
                             type="button"
                             onClick={() => {
                               soundEffects.play('click');
                               setSelectedStudentForRadar(entry);
                             }}
-                            className="cursor-pointer group inline-flex items-center gap-2 px-2.5 py-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-all border border-transparent hover:border-slate-200 dark:hover:border-slate-700"
-                            title="คลิกเพื่อดูกราฟเรดาร์ทักษะ 4 มิติ"
+                            className="cursor-pointer group inline-flex items-center gap-1.5 px-2 py-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-all border border-transparent hover:border-slate-200 dark:hover:border-slate-700"
+                            title={`ปลอดภัย ${entrySkills.safety}% · อัลกอริทึม ${entrySkills.thinking}% · โค้ดดิ้ง ${entrySkills.codingLab}% · สร้างสรรค์ ${entrySkills.showcase}% (คลิกดูกราฟเรดาร์)`}
                           >
                             <MiniRadarChart
                               safety={entrySkills.safety}
@@ -1544,10 +2012,22 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                               codingLab={entrySkills.codingLab}
                               showcase={entrySkills.showcase}
                             />
-                            <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
-                              {entrySkills.strongest.emoji} {entrySkills.strongest.shortTitle}{' '}
-                              <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
-                                {entrySkills.strongest.score}%
+                            <span
+                              className={`text-xs font-semibold whitespace-nowrap ${
+                                entryBadge.isPending
+                                  ? 'text-slate-500 dark:text-slate-400'
+                                  : 'text-slate-700 dark:text-slate-200'
+                              }`}
+                            >
+                              {entryBadge.emoji} {entryBadge.label}{' '}
+                              <span
+                                className={`font-mono font-bold tabular-nums ${
+                                  entryBadge.isPending
+                                    ? 'text-slate-400 dark:text-slate-500'
+                                    : 'text-indigo-600 dark:text-indigo-400'
+                                }`}
+                              >
+                                {entryBadge.score}%
                               </span>
                             </span>
                             <BarChart3 className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
@@ -1555,41 +2035,48 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                         </div>
                       </td>
 
-                      {/* School & Grade */}
-                      <td className="py-3.5 px-3 sm:px-4 hidden md:table-cell text-xs text-slate-600 dark:text-slate-400">
-                        <div className="font-medium text-slate-800 dark:text-slate-200 truncate max-w-[180px]">{entry.school}</div>
-                        <div className="text-slate-400 dark:text-slate-500 text-[11px]">{entry.grade}</div>
+                      {/* Grade Level */}
+                      <td className="py-3 px-2 hidden md:table-cell text-xs text-slate-600 dark:text-slate-400">
+                        <div className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums whitespace-nowrap">
+                          {entry.grade}
+                        </div>
+                        <div
+                          className="text-slate-400 dark:text-slate-500 text-[11px] truncate max-w-[110px] xl:max-w-[140px]"
+                          title={entry.school}
+                        >
+                          {entry.school}
+                        </div>
                       </td>
 
                       {/* Classroom Code */}
-                      <td className="py-3.5 px-3 sm:px-4 hidden sm:table-cell">
+                      <td className="py-3 px-2 hidden xl:table-cell whitespace-nowrap">
                         <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-300">
                           {entry.classroomCode || 'COD-2026'}
                         </span>
                       </td>
 
                       {/* Completed Modules */}
-                      <td className="py-3.5 px-3 sm:px-4 hidden lg:table-cell text-center">
+                      <td className="py-3 px-2 hidden lg:table-cell text-center whitespace-nowrap">
                         <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 text-xs font-semibold tabular-nums">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                           <span>{entry.completedModules}/4 ภารกิจ</span>
                         </span>
                       </td>
 
                       {/* Streak Days */}
-                      <td className="py-3.5 px-3 sm:px-4 hidden lg:table-cell text-center">
+                      <td className="py-3 px-2 hidden lg:table-cell text-center whitespace-nowrap">
                         <span className="inline-flex items-center gap-1 text-xs font-semibold text-orange-600 dark:text-orange-400 tabular-nums">
-                          <Flame className="w-3.5 h-3.5 fill-orange-500 text-orange-500" />
+                          <Flame className="w-3.5 h-3.5 fill-orange-500 text-orange-500 shrink-0" />
                           <span>{entry.streakDays || 1} วัน</span>
                         </span>
                       </td>
 
                       {/* Total Points */}
-                      <td className="py-3.5 px-3 sm:px-4 text-right">
-                        <div className="font-mono font-extrabold text-slate-900 dark:text-slate-100 text-sm sm:text-base tabular-nums">
+                      <td className="py-3 px-2 sm:px-2.5 text-right whitespace-nowrap">
+                        <div className="font-mono font-extrabold text-slate-900 dark:text-slate-100 text-sm tabular-nums">
                           {entry.points}
                         </div>
-                        <div className="text-[10px] text-slate-400 dark:text-slate-500">แต้มสะสม XP</div>
+                        <div className="text-[10px] text-slate-400 dark:text-slate-500">แต้ม XP</div>
                       </td>
                     </tr>
                   );
@@ -1598,6 +2085,96 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Controls (20 items per page) */}
+        {pagination.totalItems > 0 && (
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="text-slate-500 dark:text-slate-400 tabular-nums">
+              แสดง{' '}
+              <strong className="font-mono text-slate-800 dark:text-slate-200">
+                {pagination.startIndex}–{pagination.endIndex}
+              </strong>{' '}
+              จาก{' '}
+              <strong className="font-mono text-slate-800 dark:text-slate-200">
+                {pagination.totalItems}
+              </strong>{' '}
+              รายการ · หน้า{' '}
+              <strong className="font-mono text-slate-800 dark:text-slate-200">
+                {pagination.page}/{pagination.totalPages}
+              </strong>
+            </div>
+
+            {pagination.totalPages > 1 && (
+              <nav
+                aria-label="แบ่งหน้าตารางจัดอันดับคะแนนผู้เรียน"
+                className="flex flex-wrap items-center gap-1"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleChangePage(1)}
+                  disabled={pagination.page <= 1}
+                  aria-label="หน้าแรก"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                >
+                  <ChevronsLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangePage(pagination.page - 1)}
+                  disabled={pagination.page <= 1}
+                  className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>ก่อนหน้า</span>
+                </button>
+
+                {paginationItems.map((item, idx) =>
+                  item === 'ellipsis' ? (
+                    <span
+                      key={`ellipsis_${idx}`}
+                      className="px-1.5 text-slate-400 dark:text-slate-500 select-none"
+                    >
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => handleChangePage(item)}
+                      aria-current={item === pagination.page ? 'page' : undefined}
+                      className={`min-w-8 h-8 px-2 rounded-lg font-mono font-bold tabular-nums transition-colors cursor-pointer ${
+                        item === pagination.page
+                          ? 'bg-indigo-600 text-white border border-indigo-600 shadow-xs'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      {item}
+                    </button>
+                  )
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleChangePage(pagination.page + 1)}
+                  disabled={pagination.page >= pagination.totalPages}
+                  className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <span>ถัดไป</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangePage(pagination.totalPages)}
+                  disabled={pagination.page >= pagination.totalPages}
+                  aria-label="หน้าสุดท้าย"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                >
+                  <ChevronsRight className="w-3.5 h-3.5" />
+                </button>
+              </nav>
+            )}
+          </div>
+        )}
       </div>
 
       {/* 7. Student Skill Radar & Analytics Modal */}
@@ -1612,10 +2189,12 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
         showcaseProjects={showcaseProjects}
         porPor5Record={
           selectedStudentForRadar
-            ? findMatchingPorPor5Record(porPor5Roster, selectedStudentForRadar)
+            ? lookupPorPor5ForEntry(selectedStudentForRadar) ??
+              findMatchingPorPor5Record(porPor5Roster, selectedStudentForRadar)
             : undefined
         }
         gradeAverage={gradeAverage}
+        evaluatedPeerCount={competencySummary.evaluatedCount}
         onNavigate={onNavigate}
       />
     </div>
