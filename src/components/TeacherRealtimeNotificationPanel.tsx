@@ -31,12 +31,25 @@ import {
   recordStudentLoginToGoogleSheet,
   saveProfileToGoogleSheet,
 } from '../services/googleSheetsService.ts';
+import { onAuthStateChanged } from 'firebase/auth';
 import {
+  firebaseAuth,
   isCloudFirestoreReadyForUser,
   listAllStudentsTelemetryFromFirestore,
+  subscribeStudentTelemetryLeaderboardInFirestore,
+  type LiveStudentLeaderboardTelemetry,
 } from '../services/firestoreService.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
 import { matchesFlexibleSearch } from '../utils/studentSearchUtils.ts';
+import {
+  StudentSnapshotState,
+  resolveStudentSnapshotKey,
+  mergeStudentSnapshot,
+  isRecentRealtimeEvent,
+  parseLogTimestampMs,
+  detectStudentProgressDelta,
+  evaluateNotificationPush,
+} from '../utils/teacherNotificationSync.ts';
 
 export interface TeacherNotificationItem {
   id: string;
@@ -56,17 +69,6 @@ export interface TeacherNotificationItem {
   completedModulesText?: string;
   sourceTab: 'Logs' | 'Students' | 'LiveSync' | 'Firestore';
   isRead: boolean;
-}
-
-interface StudentSheetSnapshot {
-  studentId: string;
-  name: string;
-  grade: string;
-  avatar: string;
-  points: number;
-  completedModules: string;
-  updatedAt: string;
-  email: string;
 }
 
 interface TeacherRealtimeNotificationPanelProps {
@@ -119,18 +121,26 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
   const [filterType, setFilterType] = useState<'all' | 'unread' | 'module_complete' | 'mission_complete'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Refs for diffing Google Sheet state across polls without re-triggering old rows
+  // Refs for diffing Google Sheet & Cloud Firestore state without re-triggering old rows
   const isInitialLoadRef = useRef<boolean>(true);
+  const hasFirestoreBaselineRef = useRef<boolean>(false);
+  const hasLiveListenerBaselineRef = useRef<boolean>(false);
+  const hasLogsBaselineRef = useRef<boolean>(false);
   const seenLogKeysRef = useRef<Set<string>>(new Set());
-  const studentSnapshotsRef = useRef<Map<string, StudentSheetSnapshot>>(new Map());
+  const studentSnapshotsRef = useRef<Map<string, StudentSnapshotState>>(new Map());
+  const notificationsRef = useRef<TeacherNotificationItem[]>(notifications);
+  const alertedIdsRef = useRef<Set<string>>(new Set(notifications.map((n) => n.id)));
   const soundEnabledRef = useRef<boolean>(soundEnabled);
 
   useEffect(() => {
     soundEnabledRef.current = soundEnabled;
   }, [soundEnabled]);
 
-  // Persist notifications to localStorage
   useEffect(() => {
+    notificationsRef.current = notifications;
+    for (const item of notifications) {
+      alertedIdsRef.current.add(item.id);
+    }
     try {
       localStorage.setItem(STORAGE_KEY_NOTIFICATIONS, JSON.stringify(notifications.slice(0, 60)));
     } catch {}
@@ -199,16 +209,24 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
     };
   };
 
-  // Trigger a new real-time notification + toast + sound
+  // Trigger a new real-time notification + toast + sound (deduplicated BEFORE firing alerts)
   const pushNewNotification = useCallback((item: TeacherNotificationItem, triggerAlert: boolean = true) => {
-    setNotifications((prev) => {
-      if (prev.some((existing) => existing.id === item.id)) {
-        return prev;
-      }
-      return [item, ...prev].slice(0, 60);
-    });
+    const existingIds = new Set(notificationsRef.current.map((existing) => existing.id));
+    const { shouldAddToList, shouldTriggerAlert } = evaluateNotificationPush(
+      existingIds,
+      alertedIdsRef.current,
+      item.id,
+      triggerAlert
+    );
 
-    if (triggerAlert) {
+    if (shouldAddToList) {
+      const nextList = [item, ...notificationsRef.current].slice(0, 60);
+      notificationsRef.current = nextList;
+      setNotifications(nextList);
+    }
+
+    if (shouldTriggerAlert) {
+      alertedIdsRef.current.add(item.id);
       setActiveToasts((prev) => [item, ...prev.filter((t) => t.id !== item.id)].slice(0, 3));
       if (soundEnabledRef.current) {
         if (item.eventType === 'module_complete') {
@@ -279,31 +297,22 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
           const avatarEmoji = avatarRaw.split(' ')[0] || '🐱';
           const points = parseInt(row[8] || '0', 10) || 0;
           const completedModules = (row[10] || '0/4').trim();
+          const currModNum = parseInt(completedModules.split('/')[0] || '0', 10) || 0;
           const badgesText = (row[11] || '').trim();
           const email = (row[12] || '').trim();
 
           if (!name) continue;
-          const key = (email || studentId || name).toLowerCase();
-          const prevSnap = studentSnapshotsRef.current.get(key);
-
-          const currentSnap: StudentSheetSnapshot = {
+          const canonicalKey = resolveStudentSnapshotKey(studentSnapshotsRef.current, {
+            email,
             studentId,
             name,
-            grade,
-            avatar: avatarEmoji,
-            points,
-            completedModules,
-            updatedAt,
-            email,
-          };
+          });
+          const prevSnap = studentSnapshotsRef.current.get(canonicalKey);
 
           if (!isInitialLoadRef.current && prevSnap) {
-            // Check if completedModules increased (e.g. "1/4" -> "2/4")
-            const prevModNum = parseInt(prevSnap.completedModules.split('/')[0] || '0', 10) || 0;
-            const currModNum = parseInt(completedModules.split('/')[0] || '0', 10) || 0;
-
-            if (currModNum > prevModNum) {
-              const notifId = `sheet_stu_mod_${key}_${currModNum}_${updatedAt}`;
+            const delta = detectStudentProgressDelta(prevSnap, points, currModNum);
+            if (delta?.eventType === 'module_complete') {
+              const notifId = `sheet_stu_mod_${canonicalKey}_${delta.newCompletedModulesNum}_${updatedAt}`;
               pushNewNotification(
                 {
                   id: notifId,
@@ -315,20 +324,19 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
                   avatar: avatarEmoji,
                   email,
                   eventType: 'module_complete',
-                  title: `ผ่านโมดูลการเรียนรู้เพิ่มเป็น ${completedModules} โมดูล!`,
+                  title: `ผ่านโมดูลการเรียนรู้เพิ่มเป็น ${delta.newCompletedModulesNum}/4 โมดูล!`,
                   detail: `ตรวจพบการอัปเดตความก้าวหน้าจากแท็บ Students ใน Google Sheet (เหรียญตรา: ${badgesText || 'ปลดล็อกใหม่'})`,
-                  moduleName: `ความก้าวหน้า ${completedModules}`,
-                  pointsEarned: Math.max(50, points - prevSnap.points),
-                  totalPoints: points,
-                  completedModulesText: completedModules,
+                  moduleName: `ความก้าวหน้า ${delta.newCompletedModulesNum}/4`,
+                  pointsEarned: delta.pointsDiff,
+                  totalPoints: delta.newPoints,
+                  completedModulesText: `${delta.newCompletedModulesNum}/4`,
                   sourceTab: 'Students',
                   isRead: false,
                 },
                 true
               );
-            } else if (points > prevSnap.points) {
-              const diffPts = points - prevSnap.points;
-              const notifId = `sheet_stu_pts_${key}_${points}_${updatedAt}`;
+            } else if (delta?.eventType === 'mission_complete') {
+              const notifId = `sheet_stu_pts_${canonicalKey}_${delta.newPoints}_${updatedAt}`;
               pushNewNotification(
                 {
                   id: notifId,
@@ -340,11 +348,11 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
                   avatar: avatarEmoji,
                   email,
                   eventType: 'mission_complete',
-                  title: `ทำภารกิจสำเร็จและรับแต้มสะสมเพิ่ม +${diffPts} XP (รวม ${points} XP)`,
+                  title: `ทำภารกิจสำเร็จและรับแต้มสะสมเพิ่ม +${delta.pointsDiff} XP (รวม ${delta.newPoints} XP)`,
                   detail: `ซิงก์ข้อมูลคะแนนล่าสุดจากแท็บ Students ใน Google Sheet (ภารกิจที่สำเร็จ: ${completedModules})`,
                   moduleName: 'แท็บ Students (Google Sheet)',
-                  pointsEarned: diffPts,
-                  totalPoints: points,
+                  pointsEarned: delta.pointsDiff,
+                  totalPoints: delta.newPoints,
                   completedModulesText: completedModules,
                   sourceTab: 'Students',
                   isRead: false,
@@ -354,83 +362,120 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
             }
           }
 
-          studentSnapshotsRef.current.set(key, currentSnap);
+          // Monotonic merge: never overwrite higher Cloud Firestore telemetry with stale Google Sheet values
+          studentSnapshotsRef.current.set(
+            canonicalKey,
+            mergeStudentSnapshot(
+              prevSnap,
+              {
+                studentId,
+                name,
+                grade,
+                avatar: avatarEmoji,
+                points,
+                completedModulesNum: currModNum,
+                updatedAt,
+                email,
+              },
+              canonicalKey
+            )
+          );
         }
 
         // 1B. Process Cloud Firestore student telemetry snapshots (catches live progress from other devices without Sheets write access)
+        const hadFirestoreBaseline = hasFirestoreBaselineRef.current;
         for (const stu of cloudStudents) {
           if (!stu || !stu.displayName) continue;
-          const key = (stu.email || stu.studentId || stu.displayName).toLowerCase();
-          const prevSnap = studentSnapshotsRef.current.get(key);
-          const completedModules = `${stu.completedModulesCount || 0}/4`;
+          const canonicalKey = resolveStudentSnapshotKey(studentSnapshotsRef.current, {
+            uid: stu.uid,
+            email: stu.email,
+            studentId: stu.studentId,
+            name: stu.displayName,
+          });
+          const prevSnap = studentSnapshotsRef.current.get(canonicalKey);
+          const currModNum = stu.completedModulesCount || 0;
+          const completedModules = `${currModNum}/4`;
           const points = Number(stu.points) || 0;
           const updatedAt = stu.updatedAtLabel || new Date().toLocaleTimeString('th-TH');
+          const updatedAtMs = Number(stu.updatedAtMs) || 0;
 
-          if (!isInitialLoadRef.current && prevSnap) {
-            const prevModNum = parseInt(prevSnap.completedModules.split('/')[0] || '0', 10) || 0;
-            const currModNum = stu.completedModulesCount || 0;
+          if (!isInitialLoadRef.current && hadFirestoreBaseline && prevSnap) {
+            const delta = detectStudentProgressDelta(prevSnap, points, currModNum);
+            const isRecent = isRecentRealtimeEvent(updatedAtMs, Date.now(), undefined, false);
 
-            if (currModNum > prevModNum) {
-              pushNewNotification(
-                {
-                  id: `fs_stu_mod_${key}_${currModNum}_${points}`,
-                  timestamp: updatedAt,
-                  studentName: stu.displayName,
-                  studentId: stu.studentId,
-                  grade: stu.grade,
-                  school: stu.school,
-                  avatar: stu.avatarEmoji || '🐱',
-                  email: stu.email,
-                  eventType: 'module_complete',
-                  title: `ผ่านโมดูลการเรียนรู้เพิ่มเป็น ${completedModules} โมดูล!`,
-                  detail: `ซิงก์แบบเรียลไทม์จาก Cloud Firestore (คะแนนสะสมรวม ${points} XP)`,
-                  moduleName: `ความก้าวหน้า ${completedModules}`,
-                  pointsEarned: Math.max(50, points - prevSnap.points),
-                  totalPoints: points,
-                  completedModulesText: completedModules,
-                  sourceTab: 'Firestore',
-                  isRead: false,
-                },
-                true
-              );
-            } else if (points > prevSnap.points) {
-              const diffPts = points - prevSnap.points;
-              pushNewNotification(
-                {
-                  id: `fs_stu_pts_${key}_${points}`,
-                  timestamp: updatedAt,
-                  studentName: stu.displayName,
-                  studentId: stu.studentId,
-                  grade: stu.grade,
-                  school: stu.school,
-                  avatar: stu.avatarEmoji || '🐱',
-                  email: stu.email,
-                  eventType: 'mission_complete',
-                  title: `ทำภารกิจสำเร็จและรับแต้มสะสมเพิ่ม +${diffPts} XP (รวม ${points} XP)`,
-                  detail: `ซิงก์ความคืบหน้าล่าสุดจาก Cloud Firestore (ผ่าน ${completedModules} โมดูล)`,
-                  moduleName: 'Cloud Firestore Sync',
-                  pointsEarned: diffPts,
-                  totalPoints: points,
-                  completedModulesText: completedModules,
-                  sourceTab: 'Firestore',
-                  isRead: false,
-                },
-                true
-              );
+            if (delta && isRecent) {
+              if (delta.eventType === 'module_complete') {
+                pushNewNotification(
+                  {
+                    id: `fs_stu_mod_${canonicalKey}_${delta.newCompletedModulesNum}_${delta.newPoints}`,
+                    timestamp: updatedAt,
+                    studentName: stu.displayName,
+                    studentId: stu.studentId,
+                    grade: stu.grade,
+                    school: stu.school,
+                    avatar: stu.avatarEmoji || '🐱',
+                    email: stu.email,
+                    eventType: 'module_complete',
+                    title: `ผ่านโมดูลการเรียนรู้เพิ่มเป็น ${completedModules} โมดูล!`,
+                    detail: `ซิงก์แบบเรียลไทม์จาก Cloud Firestore (คะแนนสะสมรวม ${points} XP)`,
+                    moduleName: `ความก้าวหน้า ${completedModules}`,
+                    pointsEarned: delta.pointsDiff,
+                    totalPoints: points,
+                    completedModulesText: completedModules,
+                    sourceTab: 'Firestore',
+                    isRead: false,
+                  },
+                  true
+                );
+              } else {
+                pushNewNotification(
+                  {
+                    id: `fs_stu_pts_${canonicalKey}_${delta.newPoints}`,
+                    timestamp: updatedAt,
+                    studentName: stu.displayName,
+                    studentId: stu.studentId,
+                    grade: stu.grade,
+                    school: stu.school,
+                    avatar: stu.avatarEmoji || '🐱',
+                    email: stu.email,
+                    eventType: 'mission_complete',
+                    title: `ทำภารกิจสำเร็จและรับแต้มสะสมเพิ่ม +${delta.pointsDiff} XP (รวม ${points} XP)`,
+                    detail: `ซิงก์ความคืบหน้าล่าสุดจาก Cloud Firestore (ผ่าน ${completedModules} โมดูล)`,
+                    moduleName: 'Cloud Firestore Sync',
+                    pointsEarned: delta.pointsDiff,
+                    totalPoints: points,
+                    completedModulesText: completedModules,
+                    sourceTab: 'Firestore',
+                    isRead: false,
+                  },
+                  true
+                );
+              }
             }
           }
 
-          const existingModNum = prevSnap ? parseInt(prevSnap.completedModules.split('/')[0] || '0', 10) || 0 : 0;
-          studentSnapshotsRef.current.set(key, {
-            studentId: stu.studentId || prevSnap?.studentId || '',
-            name: stu.displayName,
-            grade: stu.grade || prevSnap?.grade || 'ป.4/1',
-            avatar: stu.avatarEmoji || prevSnap?.avatar || '🐱',
-            points: Math.max(prevSnap?.points || 0, points),
-            completedModules: `${Math.max(existingModNum, stu.completedModulesCount || 0)}/4`,
-            updatedAt,
-            email: stu.email || prevSnap?.email || '',
-          });
+          studentSnapshotsRef.current.set(
+            canonicalKey,
+            mergeStudentSnapshot(
+              prevSnap,
+              {
+                uid: stu.uid,
+                studentId: stu.studentId,
+                name: stu.displayName,
+                grade: stu.grade,
+                avatar: stu.avatarEmoji || '🐱',
+                points,
+                completedModulesNum: currModNum,
+                updatedAt,
+                updatedAtMs,
+                email: stu.email,
+              },
+              canonicalKey
+            )
+          );
+        }
+        if (cloudStudents.length > 0) {
+          hasFirestoreBaselineRef.current = true;
         }
 
         // 2. Process "Logs" Tab rows from Google Sheet
@@ -507,15 +552,18 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
           }
         } catch {}
 
+        const hadLogsBaseline = hasLogsBaselineRef.current;
         for (const logEntry of combinedLogs) {
           const logKey = `${logEntry.timestamp}_${logEntry.studentName}_${logEntry.action}`;
           if (seenLogKeysRef.current.has(logKey)) continue;
           seenLogKeysRef.current.add(logKey);
 
           const classified = classifyAction(logEntry.action, logEntry.activeModule);
+          const parsedLogMs = parseLogTimestampMs(logEntry.timestamp);
+          const isRecentLog = isRecentRealtimeEvent(parsedLogMs, Date.now(), undefined, true);
 
-          // On initial load, populate up to 8 recent items quietly without firing popup toasts
-          const shouldAlert = !isInitialLoadRef.current;
+          // On initial load (or delayed first logs fetch), populate quietly without firing popup toasts
+          const shouldAlert = !isInitialLoadRef.current && hadLogsBaseline && isRecentLog;
 
           const notifItem: TeacherNotificationItem = {
             id: `log_${logKey.replace(/[^a-zA-Z0-9ก-๙_-]/g, '_')}`,
@@ -531,10 +579,13 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
             moduleName: classified.friendlyModule,
             pointsEarned: classified.pointsEarned,
             sourceTab: logEntry.sourceTab,
-            isRead: isInitialLoadRef.current,
+            isRead: !shouldAlert,
           };
 
           pushNewNotification(notifItem, shouldAlert);
+        }
+        if (combinedLogs.length > 0) {
+          hasLogsBaselineRef.current = true;
         }
 
         isInitialLoadRef.current = false;
@@ -614,7 +665,145 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
     };
   }, [profile, pushNewNotification]);
 
-  // Initial check & periodic polling loop
+  // Real-time Cloud Firestore onSnapshot listener for sub-second cross-device notifications
+  useEffect(() => {
+    if (!isLiveMonitoring) return;
+
+    let unsubscribeSnapshot: (() => void) | null = null;
+    const attachListenerIfReady = () => {
+      if (unsubscribeSnapshot) {
+        unsubscribeSnapshot();
+        unsubscribeSnapshot = null;
+      }
+      if (!isCloudFirestoreReadyForUser()) return;
+
+      unsubscribeSnapshot = subscribeStudentTelemetryLeaderboardInFirestore(
+        (liveStudents: LiveStudentLeaderboardTelemetry[], meta) => {
+          const isFirstSnapshot = !hasLiveListenerBaselineRef.current;
+
+          for (const stu of liveStudents) {
+            if (!stu || !stu.displayName) continue;
+            const canonicalKey = resolveStudentSnapshotKey(studentSnapshotsRef.current, {
+              uid: stu.uid,
+              name: stu.displayName,
+            });
+            const prevSnap = studentSnapshotsRef.current.get(canonicalKey);
+            const currModNum = stu.completedModulesCount || 0;
+            const completedModules = `${currModNum}/4`;
+            const points = Number(stu.points) || 0;
+            const updatedAt = stu.updatedAtLabel || new Date().toLocaleTimeString('th-TH');
+
+            if (!isFirstSnapshot && hasFirestoreBaselineRef.current && prevSnap && !meta.hasPendingWrites) {
+              const delta = detectStudentProgressDelta(prevSnap, points, currModNum);
+              const isRecent = isRecentRealtimeEvent(stu.updatedAtMs, Date.now(), undefined, false);
+
+              if (delta && isRecent) {
+                if (delta.eventType === 'module_complete') {
+                  pushNewNotification(
+                    {
+                      id: `fs_stu_mod_${canonicalKey}_${delta.newCompletedModulesNum}_${delta.newPoints}`,
+                      timestamp: updatedAt,
+                      studentName: stu.displayName,
+                      studentId: prevSnap.studentId || undefined,
+                      grade: stu.grade,
+                      school: stu.school,
+                      avatar: stu.avatarEmoji || '🐱',
+                      email: prevSnap.email || undefined,
+                      eventType: 'module_complete',
+                      title: `ผ่านโมดูลการเรียนรู้เพิ่มเป็น ${completedModules} โมดูล!`,
+                      detail: `ซิงก์แบบเรียลไทม์จาก Cloud Firestore (คะแนนสะสมรวม ${points} XP)`,
+                      moduleName: `ความก้าวหน้า ${completedModules}`,
+                      pointsEarned: delta.pointsDiff,
+                      totalPoints: points,
+                      completedModulesText: completedModules,
+                      sourceTab: 'Firestore',
+                      isRead: false,
+                    },
+                    true
+                  );
+                } else {
+                  pushNewNotification(
+                    {
+                      id: `fs_stu_pts_${canonicalKey}_${delta.newPoints}`,
+                      timestamp: updatedAt,
+                      studentName: stu.displayName,
+                      studentId: prevSnap.studentId || undefined,
+                      grade: stu.grade,
+                      school: stu.school,
+                      avatar: stu.avatarEmoji || '🐱',
+                      email: prevSnap.email || undefined,
+                      eventType: 'mission_complete',
+                      title: `ทำภารกิจสำเร็จและรับแต้มสะสมเพิ่ม +${delta.pointsDiff} XP (รวม ${points} XP)`,
+                      detail: `ซิงก์ความคืบหน้าล่าสุดจาก Cloud Firestore (ผ่าน ${completedModules} โมดูล)`,
+                      moduleName: 'Cloud Firestore Sync',
+                      pointsEarned: delta.pointsDiff,
+                      totalPoints: points,
+                      completedModulesText: completedModules,
+                      sourceTab: 'Firestore',
+                      isRead: false,
+                    },
+                    true
+                  );
+                }
+              }
+            }
+
+            studentSnapshotsRef.current.set(
+              canonicalKey,
+              mergeStudentSnapshot(
+                prevSnap,
+                {
+                  uid: stu.uid,
+                  name: stu.displayName,
+                  grade: stu.grade,
+                  avatar: stu.avatarEmoji || '🐱',
+                  points,
+                  completedModulesNum: currModNum,
+                  updatedAt,
+                  updatedAtMs: stu.updatedAtMs,
+                },
+                canonicalKey
+              )
+            );
+          }
+
+          if (liveStudents.length > 0 || !meta.fromCache) {
+            hasLiveListenerBaselineRef.current = true;
+            hasFirestoreBaselineRef.current = true;
+          }
+
+          const nowStr = new Date().toLocaleTimeString('th-TH', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          });
+          setLastCheckedTime(nowStr);
+          setSheetSyncStats((prev) => ({
+            ...prev,
+            studentsInSheet: Math.max(prev.studentsInSheet, studentSnapshotsRef.current.size),
+            status: 'connected',
+          }));
+        },
+        (error) => {
+          console.warn('Firestore real-time student listener warning:', error);
+        }
+      );
+    };
+
+    attachListenerIfReady();
+    const unsubscribeAuth = onAuthStateChanged(firebaseAuth, () => {
+      attachListenerIfReady();
+    });
+
+    return () => {
+      unsubscribeAuth();
+      if (unsubscribeSnapshot) {
+        unsubscribeSnapshot();
+      }
+    };
+  }, [isLiveMonitoring, pushNewNotification]);
+
+  // Initial check & periodic polling loop (for Google Sheet Logs & Students tabs)
   useEffect(() => {
     checkGoogleSheetForUpdates(false);
   }, [checkGoogleSheetForUpdates]);
@@ -752,6 +941,7 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
   };
 
   const handleClearNotifications = () => {
+    notificationsRef.current = [];
     setNotifications([]);
     localStorage.removeItem(STORAGE_KEY_NOTIFICATIONS);
   };

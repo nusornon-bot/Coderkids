@@ -4,6 +4,7 @@ import {
   normalizeThaiSearchText,
   parseThaiGradeAndRoom,
 } from './studentSearchUtils.ts';
+import { normalizeStudentMatchName } from './competencyAssessment.ts';
 
 export type LeaderboardSortBy = 'points' | 'streak' | 'modules';
 export type LeaderboardGradeFilter = 'all' | 'p4' | 'p5' | 'p6';
@@ -63,7 +64,7 @@ function normalizeGradeToken(grade: string | undefined | null): string {
 }
 
 function normalizeNameToken(name: string | undefined | null): string {
-  return (name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return normalizeStudentMatchName(name ?? undefined);
 }
 
 function findMatchingEntryKey(

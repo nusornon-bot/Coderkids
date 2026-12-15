@@ -1483,8 +1483,51 @@ describe('Coder Kids Project 2570 Store & Analytics Engine', () => {
     expect(autoUnified.byActivity[3].targetStudents).toBe(3);
     expect(autoUnified.byActivity[4].targetStudents).toBe(3);
   });
+
+  it('does not synthesize false-failing Activity 1 behavior rows from XP-only generic digital_library_ebook fallback', () => {
+    const xpOnlyStudent: PorPor5StudentRecord = {
+      id: 'st_xp_only',
+      studentId: '10950',
+      name: 'ด.ช. ทดสอบ คะแนน',
+      nickname: 'ทดสอบ',
+      gradeLevelTag: 'ป.4',
+      room: '4/1',
+      fullGradeText: 'ป.4/1',
+      school: 'โรงเรียนอนุบาลนราธิวาส',
+      avatarEmoji: '🐱',
+      email: '',
+      points: 3900,
+      indicator1: 1,
+      indicator2: 1,
+      indicator3: 1,
+      indicator4: 1,
+      pdpaScore: 0,
+      logicScore: 0,
+      codingScore: 0,
+      showcaseScore: 0,
+      totalScore: 0,
+      rubricAvg: 1,
+      gradeLevel: 'ควรปรับปรุง (1)',
+      status: 'ปรับปรุง',
+      attendancePercent: 80,
+      notes: '',
+      isRealStudent: true,
+      isCurrentActiveUser: false,
+      sourceLabel: 'Cloud',
+      lastUpdated: '12:00',
+      completedModules: { safety: false, thinking: false, codingLab: false, showcase: false },
+    };
+
+    const effectiveLogs = buildEffectiveDigitalResourceLogs([], [xpOnlyStudent]);
+    expect(effectiveLogs).toHaveLength(1);
+    expect(effectiveLogs[0].visitedResources).toEqual(['digital_library_ebook']);
+
+    const resolvedBeh = resolveEffectiveBehaviorRecords({
+      roster: [xpOnlyStudent],
+      manualBehaviorRecords: [],
+      autoEvaluateBehavior: true,
+      effectiveResourceLogs: effectiveLogs,
+    });
+    expect(resolvedBeh).toHaveLength(0);
+  });
 });
-
-
-
-

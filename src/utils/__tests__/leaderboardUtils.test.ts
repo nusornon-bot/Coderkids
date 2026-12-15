@@ -409,4 +409,49 @@ describe('leaderboardUtils', () => {
       })
     ).toBeNull();
   });
+
+  it('merges Cloud Auth prefix (เด็กชาย) and Google Sheets prefix (ด.ช.) into a single Leaderboard entry', () => {
+    const active = makeProfile({
+      id: 'stu_me',
+      studentId: '101',
+      name: 'ด.ญ. นิชา พัฒน์',
+      points: 100,
+    });
+    const sheetPeer = makeProfile({
+      id: 'sheet_peer_1',
+      studentId: '102',
+      name: 'ด.ช. ธนากร ใจดี',
+      points: 200,
+      completedModulesCount: 1,
+    });
+    const cloudEntries: LeaderboardEntry[] = [
+      {
+        id: 'firebase_uid_thanakorn',
+        studentName: 'เด็กชายธนากร ใจดี',
+        nickname: 'กร',
+        avatarColor: 'bg-indigo-500',
+        grade: 'ประถมศึกษาปีที่ 5/1',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        badgeTitle: 'ยอดนักคิด',
+        points: 3900,
+        completedModules: 2,
+        streakDays: 4,
+      },
+    ];
+
+    const merged = buildMergedLeaderboardEntries({
+      initialEntries: [],
+      cloudEntries,
+      profile: active,
+      profiles: [sheetPeer],
+      currentUserPoints: 100,
+      completedModulesCount: 1,
+      sortBy: 'points',
+    });
+
+    expect(merged).toHaveLength(2);
+    expect(merged[0].points).toBe(3900);
+    expect(merged[0].studentId).toBe('102');
+  });
 });
+

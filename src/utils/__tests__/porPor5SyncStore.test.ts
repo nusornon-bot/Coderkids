@@ -32,6 +32,7 @@ vi.mock('../../services/googleSheetsService.ts', () => ({
 import {
   computeAutoScoresFromTelemetry,
   computeGradeLevelFromTotal,
+  getImmediatePorPor5Roster,
   indicatorFromScore,
   parseGradeAndRoom,
   recalculateFromIndicators,
@@ -404,5 +405,91 @@ describe('porPor5SyncStore calculation helpers', () => {
     expect(mockSavePorPor5).not.toHaveBeenCalled();
     expect(res.message).toContain('Cloud Firestore 3 คน');
   });
-});
 
+  it('excludes admin/guest profiles, fetches up to 200 cloud telemetry students, merges Thai prefixes, and uses skillScores fallback when moduleProgress is omitted', async () => {
+    const adminProfile: any = {
+      id: 'admin_nusorn',
+      role: 'admin',
+      name: 'นายนุสรณ์ อ่อนทอง',
+      studentId: 'ADMIN-01',
+      grade: 'ป.6/1',
+      points: 999,
+    };
+    const guestProfile: any = {
+      id: 'guest_learner',
+      role: 'student',
+      name: 'นักเรียนผู้มาเยือน',
+      grade: 'ป.4/1',
+      points: 50,
+    };
+    const immediate = getImmediatePorPor5Roster({
+      currentProfile: adminProfile,
+      profiles: [guestProfile],
+      currentPoints: 999,
+    });
+    expect(immediate).toHaveLength(0);
+
+    mockListAllStudentsTelemetry.mockResolvedValueOnce([
+      {
+        uid: 'uid_top1',
+        studentId: '10888',
+        displayName: 'เด็กชายศิริวัฒน์ แซ่ลี้',
+        nickname: 'วัฒน์',
+        avatarEmoji: '🦁',
+        grade: 'ประถมศึกษาปีที่ 6/1',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        classroomCode: 'COD-2026',
+        email: '10888@anubalnara.ac.th',
+        points: 21692,
+        completedModulesCount: 3,
+        streakDays: 7,
+        // Simulate unenriched >120 or non-admin read where private moduleProgress is undefined,
+        // while publicLeaderboard skillScores already reflects 3/4 completed modules
+        moduleProgress: undefined,
+        skillScores: { safety: 95, thinking: 95, codingLab: 95, showcase: 0 },
+        claimedActivitiesCount: 0,
+        unlockedBadgesCount: 0,
+        examAttempts: [],
+        updatedAtLabel: 'วันนี้ 12:00',
+      },
+    ] as any);
+
+    mockFetchStudentsFromSheet.mockResolvedValueOnce({
+      students: [
+        {
+          id: 'sheet_10888',
+          studentId: '',
+          name: 'ด.ช. ศิริวัฒน์ แซ่ลี้',
+          nickname: 'วัฒน์',
+          grade: 'ป.6/1',
+          school: 'โรงเรียนอนุบาลนราธิวาส',
+          avatarEmoji: '🦁',
+          contactEmail: '',
+        },
+      ],
+      rawRows: [],
+    });
+
+    const synced = await syncPorPor5RosterWithCloud({
+      currentProfile: adminProfile,
+      profiles: [guestProfile],
+    });
+
+    expect(mockListAllStudentsTelemetry).toHaveBeenCalledWith(200, { forceRefresh: undefined });
+    // Admin and guest excluded; เด็กชาย + ด.ช. merged into 1 record
+    expect(synced.records).toHaveLength(1);
+    const topStu = synced.records[0];
+    expect(topStu.points).toBe(21692);
+    expect(topStu.completedModules).toEqual({
+      safety: true,
+      thinking: true,
+      codingLab: true,
+      showcase: false,
+    });
+    expect(topStu.pdpaScore).toBeGreaterThanOrEqual(20);
+    expect(topStu.logicScore).toBeGreaterThanOrEqual(20);
+    expect(topStu.codingScore).toBeGreaterThanOrEqual(24);
+    expect(topStu.showcaseScore).toBe(0);
+    expect(topStu.status).toBe('ผ่านเกณฑ์');
+  });
+});

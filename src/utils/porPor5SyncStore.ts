@@ -14,6 +14,15 @@ import {
 } from '../services/firestoreService.ts';
 import type { LocalExamAttemptRecord } from './examHistoryStore.ts';
 import { parseThaiGradeAndRoom } from './studentSearchUtils.ts';
+import { normalizeStudentMatchName } from './competencyAssessment.ts';
+
+function isExcludedNonStudentProfile(p?: Partial<UserProfile> | null): boolean {
+  if (!p) return true;
+  if (p.role === 'admin') return true;
+  const id = String(p.id || '').trim();
+  if (id.startsWith('admin_') || id === 'guest_learner') return true;
+  return false;
+}
 
 export interface PorPor5StudentRecord {
   id: string;
@@ -416,6 +425,12 @@ export function computeAutoScoresFromTelemetry(params: {
     codingLab?: boolean;
     showcase?: boolean;
   };
+  fallbackSkillScores?: {
+    safety: number;
+    thinking: number;
+    codingLab: number;
+    showcase: number;
+  };
   examHistory?: LocalExamAttemptRecord[];
   gradedHomework?: GradedHomeworkEvidence[];
   attendanceCount?: number;
@@ -433,7 +448,8 @@ export function computeAutoScoresFromTelemetry(params: {
   const domainHw = extractDomainHomeworkPercents(homeworkList);
 
   const mp = params.moduleProgress ?? baseRecord.completedModules ?? {};
-  const pdpaScore = computeDomainScore({
+  const fb = params.fallbackSkillScores;
+  const rawPdpa = computeDomainScore({
     completed: Boolean(mp.safety),
     domainExamPct: domainExams.pdpa,
     domainHomeworkPct: domainHw.pdpa,
@@ -441,7 +457,7 @@ export function computeAutoScoresFromTelemetry(params: {
     xpFactor,
     maxScore: 25,
   });
-  const logicScore = computeDomainScore({
+  const rawLogic = computeDomainScore({
     completed: Boolean(mp.thinking),
     domainExamPct: domainExams.logic,
     domainHomeworkPct: domainHw.logic,
@@ -449,7 +465,7 @@ export function computeAutoScoresFromTelemetry(params: {
     xpFactor,
     maxScore: 25,
   });
-  const codingScore = computeDomainScore({
+  const rawCoding = computeDomainScore({
     completed: Boolean(mp.codingLab),
     domainExamPct: domainExams.coding,
     domainHomeworkPct: domainHw.coding,
@@ -457,7 +473,7 @@ export function computeAutoScoresFromTelemetry(params: {
     xpFactor,
     maxScore: 30,
   });
-  const showcaseScore = computeDomainScore({
+  const rawShowcase = computeDomainScore({
     completed: Boolean(mp.showcase),
     domainExamPct: domainExams.showcase,
     domainHomeworkPct: domainHw.showcase,
@@ -465,6 +481,23 @@ export function computeAutoScoresFromTelemetry(params: {
     xpFactor,
     maxScore: 20,
   });
+
+  const pdpaScore =
+    rawPdpa > 0 || !fb || exams.length > 0 || homeworkList.length > 0
+      ? rawPdpa
+      : Math.max(0, Math.min(25, Math.round((fb.safety / 100) * 25)));
+  const logicScore =
+    rawLogic > 0 || !fb || exams.length > 0 || homeworkList.length > 0
+      ? rawLogic
+      : Math.max(0, Math.min(25, Math.round((fb.thinking / 100) * 25)));
+  const codingScore =
+    rawCoding > 0 || !fb || exams.length > 0 || homeworkList.length > 0
+      ? rawCoding
+      : Math.max(0, Math.min(30, Math.round((fb.codingLab / 100) * 30)));
+  const showcaseScore =
+    rawShowcase > 0 || !fb || exams.length > 0 || homeworkList.length > 0
+      ? rawShowcase
+      : Math.max(0, Math.min(20, Math.round((fb.showcase / 100) * 20)));
 
   const attendancePercent =
     typeof params.attendanceCount === 'number' && params.attendanceCount > 0
@@ -745,16 +778,38 @@ export function getImmediatePorPor5Roster(options: {
 
   const makeKey = (studentId?: string, name?: string) => {
     const cleanId = (studentId || '').trim().toLowerCase();
-    const cleanName = (name || '').replace(/\([^)]+\)/g, '').trim().toLowerCase();
+    const cleanName = normalizeStudentMatchName(name);
     return cleanId || cleanName;
   };
 
-  // 1. Always include the currently active user first (if not guest placeholder or if they have a real name)
+  const hasDuplicateInResultMap = (studentId?: string, name?: string, email?: string): boolean => {
+    const cleanId = (studentId || '').trim().toLowerCase();
+    const cleanName = normalizeStudentMatchName(name);
+    const cleanEmail = (email || '').trim().toLowerCase();
+    for (const r of resultMap.values()) {
+      if (cleanEmail && r.email && r.email.trim().toLowerCase() === cleanEmail) return true;
+      if (cleanId && r.studentId.trim().toLowerCase() === cleanId) return true;
+      if (cleanName && normalizeStudentMatchName(r.name) === cleanName) return true;
+    }
+    return false;
+  };
+
+  const findSavedRecord = (key: string, name?: string): PorPor5StudentRecord | undefined => {
+    const direct = savedMap.get(key) || savedMap.get((name || '').trim().toLowerCase());
+    if (direct) return direct;
+    const norm = normalizeStudentMatchName(name);
+    if (!norm) return undefined;
+    for (const r of savedMap.values()) {
+      if (normalizeStudentMatchName(r.name) === norm) return r;
+    }
+    return undefined;
+  };
+
+  // 1. Always include the currently active student first (exclude admin & guest_learner to match Leaderboard)
   const curr = options.currentProfile;
-  if (curr && curr.name) {
-    const isGuestDefault = curr.id === 'guest_learner' && curr.name === 'นักเรียนผู้มาเยือน (โหมดทดลองเรียน)';
+  if (curr && curr.name && !isExcludedNonStudentProfile(curr)) {
     const key = makeKey(curr.studentId, curr.name);
-    const saved = savedMap.get(key) || savedMap.get(curr.name.trim().toLowerCase());
+    const saved = findSavedRecord(key, curr.name);
     const storedPtsRaw =
       typeof localStorage !== 'undefined' ? localStorage.getItem('coderkids_points') : null;
     const parsedStoredPts = storedPtsRaw !== null ? Number(storedPtsRaw) : NaN;
@@ -778,13 +833,13 @@ export function getImmediatePorPor5Roster(options: {
         examAttempts: options.examHistory,
         isRealStudent: true,
         isCurrentActiveUser: true,
-        sourceLabel: isGuestDefault ? 'ผู้เรียนกำลังใช้งานขณะนี้ (โหมดทดลอง)' : 'กำลังใช้งานจริงขณะนี้',
+        sourceLabel: 'กำลังใช้งานจริงขณะนี้',
         existingSaved: saved,
       })
     );
   }
 
-  // 2. Include all profiles from App.tsx / coderkids_profiles
+  // 2. Include all student profiles from App.tsx / coderkids_profiles (exclude demos, admin, guest_learner)
   const allProfiles: UserProfile[] = [...(options.profiles || [])];
   try {
     const rawProfiles = localStorage.getItem('coderkids_profiles');
@@ -796,10 +851,10 @@ export function getImmediatePorPor5Roster(options: {
 
   for (const p of allProfiles) {
     if (!p || !p.name) continue;
-    if (['prof_1', 'prof_2', 'prof_3', 'guest_learner'].includes(String(p.id))) continue;
+    if (['prof_1', 'prof_2', 'prof_3'].includes(String(p.id)) || isExcludedNonStudentProfile(p)) continue;
     const key = makeKey(p.studentId, p.name);
-    if (!key || resultMap.has(key)) continue;
-    const saved = savedMap.get(key) || savedMap.get(p.name.trim().toLowerCase());
+    if (!key || resultMap.has(key) || hasDuplicateInResultMap(p.studentId, p.name, p.contactEmail)) continue;
+    const saved = findSavedRecord(key, p.name);
     resultMap.set(
       key,
       buildRecordFromStudentData({
@@ -827,10 +882,10 @@ export function getImmediatePorPor5Roster(options: {
       const regList = JSON.parse(regRaw);
       if (Array.isArray(regList)) {
         for (const s of regList) {
-          if (!s || !s.name) continue;
+          if (!s || !s.name || isExcludedNonStudentProfile(s)) continue;
           const key = makeKey(s.studentId, s.name);
-          if (!key || resultMap.has(key)) continue;
-          const saved = savedMap.get(key) || savedMap.get(s.name.trim().toLowerCase());
+          if (!key || resultMap.has(key) || hasDuplicateInResultMap(s.studentId, s.name, s.contactEmail || s.email)) continue;
+          const saved = findSavedRecord(key, s.name);
           resultMap.set(
             key,
             buildRecordFromStudentData({
@@ -869,14 +924,9 @@ export function getImmediatePorPor5Roster(options: {
           const emailPrefix = l.email && l.email.includes('@') ? l.email.split('@')[0] : '';
           const inferredId = /^\d{4,6}$/.test(emailPrefix) ? emailPrefix : '';
           const key = makeKey(inferredId, cleanName);
-          if (!key || resultMap.has(key)) continue;
-          // Also check if cleanName matches an existing entry
-          const existingByName = Array.from(resultMap.values()).find(
-            (r) => r.name.trim().toLowerCase() === cleanName.toLowerCase()
-          );
-          if (existingByName) continue;
+          if (!key || resultMap.has(key) || hasDuplicateInResultMap(inferredId, cleanName, l.email)) continue;
 
-          const saved = savedMap.get(key) || savedMap.get(cleanName.toLowerCase());
+          const saved = findSavedRecord(key, cleanName);
           resultMap.set(
             key,
             buildRecordFromStudentData({
@@ -902,16 +952,12 @@ export function getImmediatePorPor5Roster(options: {
 
   // 5. Include any previously saved PorPor 5 records from localStorage
   for (const [k, savedRec] of savedMap.entries()) {
-    if (!resultMap.has(k)) {
-      const dupName = Array.from(resultMap.values()).find(
-        (r) => r.name.trim().toLowerCase() === (savedRec.name || '').trim().toLowerCase()
-      );
-      if (!dupName) {
-        resultMap.set(k, {
-          ...savedRec,
-          isCurrentActiveUser: false,
-        });
-      }
+    if (String(savedRec.id || '').startsWith('admin_') || savedRec.id === 'guest_learner') continue;
+    if (!resultMap.has(k) && !hasDuplicateInResultMap(savedRec.studentId, savedRec.name, savedRec.email)) {
+      resultMap.set(k, {
+        ...savedRec,
+        isCurrentActiveUser: false,
+      });
     }
   }
 
@@ -949,18 +995,18 @@ export async function syncPorPor5RosterWithCloud(options: {
 
   const findExistingKey = (studentId?: string, name?: string, email?: string): string | null => {
     const cleanId = (studentId || '').trim().toLowerCase();
-    const cleanName = (name || '').replace(/\([^)]+\)/g, '').trim().toLowerCase();
+    const normName = normalizeStudentMatchName(name);
     const cleanEmail = (email || '').trim().toLowerCase();
     for (const [k, r] of mergedMap.entries()) {
       if (cleanEmail && r.email && r.email.trim().toLowerCase() === cleanEmail) return k;
-      if (cleanId && r.studentId.trim().toLowerCase() === cleanId) return k;
-      if (cleanName && r.name.trim().toLowerCase() === cleanName) return k;
+      if (cleanId && !cleanId.startsWith('fs-') && r.studentId.trim().toLowerCase() === cleanId) return k;
+      if (normName && normalizeStudentMatchName(r.name) === normName) return k;
     }
     return null;
   };
 
   for (const r of initialList) {
-    const key = (r.studentId || r.name).trim().toLowerCase();
+    const key = (r.studentId || normalizeStudentMatchName(r.name) || r.name).trim().toLowerCase();
     mergedMap.set(key, r);
   }
 
@@ -972,7 +1018,7 @@ export async function syncPorPor5RosterWithCloud(options: {
     if (isCloudFirestoreReadyForUser()) {
       const [cloudRecords, cloudStudents] = await Promise.all([
         listPorPor5RecordsFromFirestore().catch(() => []),
-        listAllStudentsTelemetryFromFirestore(120, { forceRefresh: options.forceRefresh }).catch(() => []),
+        listAllStudentsTelemetryFromFirestore(200, { forceRefresh: options.forceRefresh }).catch(() => []),
       ]);
 
       for (const rec of cloudRecords) {
@@ -1085,12 +1131,30 @@ export async function syncPorPor5RosterWithCloud(options: {
         }));
 
         const mappedHomework = Array.isArray(stu.gradedHomework) ? stu.gradedHomework : [];
+        const derivedModuleProgress =
+          stu.moduleProgress ??
+          (stu.completedModulesCount === 4
+            ? { safety: true, thinking: true, codingLab: true, showcase: true }
+            : stu.skillScores
+            ? {
+                safety: stu.skillScores.safety >= 75,
+                thinking: stu.skillScores.thinking >= 75,
+                codingLab: stu.skillScores.codingLab >= 75,
+                showcase: stu.skillScores.showcase >= 75,
+              }
+            : undefined);
+        const fallbackSkillScores = !stu.moduleProgress ? stu.skillScores : undefined;
         const hasLiveTelemetry = Boolean(
-          stu.moduleProgress || mappedExams.length > 0 || mappedHomework.length > 0 || stu.points > 0
+          derivedModuleProgress ||
+            fallbackSkillScores ||
+            mappedExams.length > 0 ||
+            mappedHomework.length > 0 ||
+            stu.points > 0
         );
 
         if (existingKey) {
           const prev = mergedMap.get(existingKey)!;
+          const effectiveMp = derivedModuleProgress ?? prev.completedModules;
           const mergedBase: PorPor5StudentRecord = {
             ...prev,
             studentId:
@@ -1104,7 +1168,7 @@ export async function syncPorPor5RosterWithCloud(options: {
             points: Math.max(prev.points, Number(stu.points) || 0),
             isRealStudent: true,
             lastUpdated: stu.updatedAtLabel || prev.lastUpdated,
-            completedModules: stu.moduleProgress ?? prev.completedModules,
+            completedModules: effectiveMp,
             examAttempts: mappedExams.length > 0 ? mappedExams : prev.examAttempts,
             gradedHomework: mappedHomework.length > 0 ? mappedHomework : prev.gradedHomework,
             streakDays: stu.streakDays || prev.streakDays,
@@ -1121,9 +1185,10 @@ export async function syncPorPor5RosterWithCloud(options: {
               computeAutoScoresFromTelemetry({
                 baseRecord: mergedBase,
                 points: mergedBase.points,
-                moduleProgress: stu.moduleProgress,
-                examHistory: mappedExams,
-                gradedHomework: mappedHomework,
+                moduleProgress: effectiveMp,
+                fallbackSkillScores: prev.completedModules ? undefined : fallbackSkillScores,
+                examHistory: mappedExams.length > 0 ? mappedExams : prev.examAttempts,
+                gradedHomework: mappedHomework.length > 0 ? mappedHomework : prev.gradedHomework,
                 attendanceCount: Math.max(1, stu.streakDays || 1),
               })
             );
@@ -1131,8 +1196,15 @@ export async function syncPorPor5RosterWithCloud(options: {
             mergedMap.set(existingKey, mergedBase);
           }
         } else {
-          const key = (stu.studentId || stu.email || stu.displayName).trim().toLowerCase();
-          const saved = savedMap.get(key) || savedMap.get(stu.displayName.trim().toLowerCase());
+          const key = (stu.studentId || stu.email || normalizeStudentMatchName(stu.displayName) || stu.displayName)
+            .trim()
+            .toLowerCase();
+          const saved =
+            savedMap.get(key) ||
+            savedMap.get(stu.displayName.trim().toLowerCase()) ||
+            Array.from(savedMap.values()).find(
+              (r) => normalizeStudentMatchName(r.name) === normalizeStudentMatchName(stu.displayName)
+            );
           const hasManualLocal = Boolean(saved && !isAutoGeneratedPorPor5Note(saved.notes));
           const built = buildRecordFromStudentData({
             id: `fs_stu_${stu.uid}`,
@@ -1144,7 +1216,7 @@ export async function syncPorPor5RosterWithCloud(options: {
             avatarEmoji: stu.avatarEmoji || '🐱',
             email: stu.email || '',
             points: Number(stu.points) || 0,
-            moduleProgress: stu.moduleProgress,
+            moduleProgress: derivedModuleProgress,
             examAttempts: mappedExams,
             gradedHomework: mappedHomework,
             streakDays: stu.streakDays,
@@ -1159,7 +1231,8 @@ export async function syncPorPor5RosterWithCloud(options: {
               ? computeAutoScoresFromTelemetry({
                   baseRecord: built,
                   points: Number(stu.points) || 0,
-                  moduleProgress: stu.moduleProgress,
+                  moduleProgress: derivedModuleProgress,
+                  fallbackSkillScores,
                   examHistory: mappedExams,
                   gradedHomework: mappedHomework,
                   attendanceCount: Math.max(1, stu.streakDays || 1),

@@ -3054,6 +3054,93 @@ export function subscribePublicLeaderboardInFirestore(
   );
 }
 
+export interface LiveStudentLeaderboardTelemetry {
+  uid: string;
+  displayName: string;
+  nickname: string;
+  avatarEmoji: string;
+  grade: string;
+  school: string;
+  points: number;
+  completedModulesCount: number;
+  updatedAtMs: number;
+  updatedAtLabel: string;
+}
+
+export function subscribeStudentTelemetryLeaderboardInFirestore(
+  onUpdate: (items: LiveStudentLeaderboardTelemetry[], meta: { fromCache: boolean; hasPendingWrites: boolean }) => void,
+  onError?: (error: unknown) => void
+): () => void {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
+    return () => {};
+  }
+
+  const path = 'publicLeaderboard';
+  const q = query(
+    collection(db, 'publicLeaderboard'),
+    where('status', '==', 'active'),
+    limit(120)
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: LiveStudentLeaderboardTelemetry[] = [];
+      for (const d of snap.docs) {
+        const uid = d.id;
+        if (!isSafeUid(uid)) continue;
+        const data = d.data();
+        const updatedMs =
+          typeof data.updatedAt?.toMillis === 'function' ? data.updatedAt.toMillis() : 0;
+        const updatedAtLabel = updatedMs
+          ? new Date(updatedMs).toLocaleString('th-TH', {
+              timeZone: 'Asia/Bangkok',
+              day: '2-digit',
+              month: 'short',
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          : '';
+        items.push({
+          uid,
+          displayName: String(data.displayName || 'ผู้เรียน Coder Kids').trim() || 'ผู้เรียน Coder Kids',
+          nickname: typeof data.nickname === 'string' ? data.nickname.trim() : '',
+          avatarEmoji:
+            typeof data.avatarEmoji === 'string' && data.avatarEmoji.trim()
+              ? data.avatarEmoji.trim()
+              : '🐱',
+          grade: String(data.grade || 'ประถมศึกษาปีที่ 4/1').trim() || 'ประถมศึกษาปีที่ 4/1',
+          school:
+            String(data.school || 'โรงเรียนอนุบาลนราธิวาส').trim() || 'โรงเรียนอนุบาลนราธิวาส',
+          points:
+            typeof data.points === 'number' && Number.isFinite(data.points)
+              ? Math.max(0, Math.round(data.points))
+              : 0,
+          completedModulesCount:
+            typeof data.completedModulesCount === 'number' &&
+            Number.isFinite(data.completedModulesCount)
+              ? Math.max(0, Math.min(4, Math.round(data.completedModulesCount)))
+              : 0,
+          updatedAtMs: updatedMs,
+          updatedAtLabel,
+        });
+      }
+      onUpdate(items, {
+        fromCache: snap.metadata.fromCache,
+        hasPendingWrites: snap.metadata.hasPendingWrites,
+      });
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped);
+      }
+    }
+  );
+}
+
 export interface CloudStudentTelemetryRecord {
   uid: string;
   studentId: string;
@@ -3072,6 +3159,12 @@ export interface CloudStudentTelemetryRecord {
     thinking: boolean;
     codingLab: boolean;
     showcase: boolean;
+  };
+  skillScores?: {
+    safety: number;
+    thinking: number;
+    codingLab: number;
+    showcase: number;
   };
   claimedActivitiesCount: number;
   unlockedBadgesCount: number;
@@ -3097,6 +3190,7 @@ export interface CloudStudentTelemetryRecord {
     gradeScore: number;
   }>;
   updatedAtLabel: string;
+  updatedAtMs?: number;
 }
 
 const STUDENTS_TELEMETRY_CACHE_TTL_MS = 60_000;
@@ -3117,7 +3211,7 @@ export function invalidateStudentsTelemetryCache(): void {
  * Includes a 60-second in-memory TTL cache to protect Firestore read quotas.
  */
 export async function listAllStudentsTelemetryFromFirestore(
-  maxStudents = 120,
+  maxStudents = 200,
   options?: { forceRefresh?: boolean }
 ): Promise<CloudStudentTelemetryRecord[]> {
   const user = firebaseAuth.currentUser;
@@ -3125,7 +3219,7 @@ export async function listAllStudentsTelemetryFromFirestore(
     return [];
   }
 
-  const boundedLimit = Math.max(1, Math.min(150, Math.round(maxStudents)));
+  const boundedLimit = Math.max(1, Math.min(200, Math.round(maxStudents)));
   const cacheKey = `${user.uid}:${boundedLimit}`;
   const now = Date.now();
   if (
@@ -3137,6 +3231,7 @@ export async function listAllStudentsTelemetryFromFirestore(
     return studentsTelemetryCache.data.map((entry) => ({
       ...entry,
       moduleProgress: entry.moduleProgress ? { ...entry.moduleProgress } : undefined,
+      skillScores: entry.skillScores ? { ...entry.skillScores } : undefined,
       examAttempts: [...entry.examAttempts],
       gradedHomework: entry.gradedHomework ? [...entry.gradedHomework] : undefined,
     }));
@@ -3168,6 +3263,7 @@ export async function listAllStudentsTelemetryFromFirestore(
           })
         : '';
 
+      const parsedSkillScores = parseSkillScoresMap(data.skillScores);
       studentsByUid.set(uid, {
         uid,
         studentId: '',
@@ -3190,11 +3286,13 @@ export async function listAllStudentsTelemetryFromFirestore(
           typeof data.streakDays === 'number' && Number.isFinite(data.streakDays)
             ? Math.max(1, Math.round(data.streakDays))
             : 1,
+        ...(parsedSkillScores ? { skillScores: parsedSkillScores } : {}),
         claimedActivitiesCount: 0,
         unlockedBadgesCount: 0,
         examAttempts: [],
         gradedHomework: [],
         updatedAtLabel,
+        updatedAtMs: updatedMs,
       });
     }
   } catch (error) {
@@ -3268,9 +3366,14 @@ export async function listAllStudentsTelemetryFromFirestore(
   }
 
   // 3. Enrich discovered students with their real private info (school email & studentId),
-  //    4-module progress state, and O-NET/Exam Arena history (bounded batches of 8 for quota efficiency)
-  const allEntries = Array.from(studentsByUid.values());
-  const enrichTargets = allEntries.slice(0, 80);
+  //    4-module progress state, and O-NET/Exam Arena history (prioritize highest XP / completed modules)
+  const allEntries = Array.from(studentsByUid.values()).sort(
+    (a, b) =>
+      b.points - a.points ||
+      b.completedModulesCount - a.completedModulesCount ||
+      (b.updatedAtMs || 0) - (a.updatedAtMs || 0)
+  );
+  const enrichTargets = allEntries.slice(0, 120);
   const BATCH_SIZE = 8;
 
   for (let i = 0; i < enrichTargets.length; i += BATCH_SIZE) {
@@ -3321,14 +3424,18 @@ export async function listAllStudentsTelemetryFromFirestore(
           if (Array.isArray(prog.unlockedBadgeIds)) {
             entry.unlockedBadgesCount = prog.unlockedBadgeIds.length;
           }
-          if (!entry.updatedAtLabel && typeof prog.updatedAt?.toMillis === 'function') {
-            entry.updatedAtLabel = new Date(prog.updatedAt.toMillis()).toLocaleString('th-TH', {
-              timeZone: 'Asia/Bangkok',
-              day: '2-digit',
-              month: 'short',
-              hour: '2-digit',
-              minute: '2-digit',
-            });
+          if (typeof prog.updatedAt?.toMillis === 'function') {
+            const progUpdatedMs = prog.updatedAt.toMillis();
+            if (!entry.updatedAtMs || progUpdatedMs > entry.updatedAtMs) {
+              entry.updatedAtMs = progUpdatedMs;
+              entry.updatedAtLabel = new Date(progUpdatedMs).toLocaleString('th-TH', {
+                timeZone: 'Asia/Bangkok',
+                day: '2-digit',
+                month: 'short',
+                hour: '2-digit',
+                minute: '2-digit',
+              });
+            }
           }
         }
 
@@ -3371,6 +3478,15 @@ export async function listAllStudentsTelemetryFromFirestore(
         }
       })
     );
+  }
+
+  for (const entry of allEntries) {
+    if (!entry.studentId && entry.email && entry.email.includes('@')) {
+      entry.studentId = entry.email.split('@')[0].trim();
+    }
+    if (!entry.studentId) {
+      entry.studentId = `FS-${entry.uid.slice(0, 6).toUpperCase()}`;
+    }
   }
 
   studentsTelemetryCache = {
