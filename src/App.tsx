@@ -50,6 +50,7 @@ import {
   mapAppTabToDigitalResourceId,
   recordDigitalResourceAccess,
 } from './utils/digitalResourceTracker.ts';
+import { sanitizeStudentNickname } from './utils/studentSearchUtils.ts';
 
 function lazyNamed<
   TModule extends Record<string, any>,
@@ -1254,16 +1255,14 @@ export default function App() {
       if (nextUid) setFirebaseUserUid(nextUid);
     }
 
+    const resolvedName =
+      googleDisplayName && (!selectedProfile.name || selectedProfile.name.startsWith('นักเรียน ('))
+        ? googleDisplayName
+        : selectedProfile.name;
     const finalProfile: UserProfile = {
       ...selectedProfile,
-      name:
-        googleDisplayName && (!selectedProfile.name || selectedProfile.name.startsWith('นักเรียน ('))
-          ? googleDisplayName
-          : selectedProfile.name,
-      nickname:
-        googleDisplayName && (!selectedProfile.nickname || selectedProfile.nickname === selectedProfile.studentId)
-          ? googleDisplayName.split(' ')[0]
-          : selectedProfile.nickname,
+      name: resolvedName,
+      nickname: sanitizeStudentNickname(resolvedName, selectedProfile.nickname),
       contactEmail: userEmail || selectedProfile.contactEmail,
     };
 
@@ -1953,8 +1952,7 @@ export default function App() {
                   prev.id === 'prof_1' ||
                   prev.id === 'guest_learner');
               const updatedName = shouldReplaceName ? googleName : prev.name || emailPrefix;
-              const updatedNickname =
-                shouldReplaceName && googleName ? googleName.split(' ')[0] : prev.nickname || emailPrefix;
+              const updatedNickname = sanitizeStudentNickname(updatedName, prev.nickname);
               return {
                 ...prev,
                 id: prev.id === 'prof_1' || prev.id === 'guest_learner' ? `student_${emailPrefix}` : prev.id,
@@ -2143,10 +2141,13 @@ export default function App() {
               unlockedRewardIds: nextRewards,
             };
           }
+          const nextName = cloudPatch.name || curr.name;
           return {
             ...curr,
             ...(cloudPatch.name ? { name: cloudPatch.name } : {}),
-            ...(cloudPatch.nickname !== undefined ? { nickname: cloudPatch.nickname } : {}),
+            ...(cloudPatch.nickname !== undefined
+              ? { nickname: sanitizeStudentNickname(nextName, cloudPatch.nickname) }
+              : {}),
             ...(cloudPatch.avatarEmoji ? { avatarEmoji: cloudPatch.avatarEmoji } : {}),
             ...(cloudPatch.avatarId ? { avatarId: cloudPatch.avatarId } : {}),
             ...(cloudPatch.themeColor ? { themeColor: cloudPatch.themeColor } : {}),

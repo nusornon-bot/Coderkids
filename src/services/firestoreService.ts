@@ -37,6 +37,7 @@ import {
   normalizeVirtualRoomCode,
   type VirtualClassroomSubmissionRecord,
 } from '../utils/virtualClassroomSync.ts';
+import { sanitizeStudentNickname } from '../utils/studentSearchUtils.ts';
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -154,7 +155,7 @@ export async function syncUserProfileToFirestore(
     const publicPayload: Record<string, unknown> = {
       uid: user.uid,
       displayName: clampStr(profile.name, 120, 'ผู้เรียน Coder Kids') || 'ผู้เรียน Coder Kids',
-      nickname: clampStr(profile.nickname, 60, ''),
+      nickname: clampStr(sanitizeStudentNickname(profile.name, profile.nickname), 60, ''),
       avatarEmoji: clampStr(profile.avatarEmoji, 16, '🐱') || '🐱',
       grade: clampStr(profile.grade, 60, 'ป.4/1') || 'ป.4/1',
       school: clampStr(profile.school, 120, 'โรงเรียนอนุบาลนราธิวาส') || 'โรงเรียนอนุบาลนราธิวาส',
@@ -2945,7 +2946,7 @@ export async function upsertPublicLeaderboardInFirestore(
     const payload: Record<string, unknown> = {
       uid: user.uid,
       displayName: clampStr(profile.name, 120, 'ผู้เรียน Coder Kids') || 'ผู้เรียน Coder Kids',
-      nickname: clampStr(profile.nickname, 60, ''),
+      nickname: clampStr(sanitizeStudentNickname(profile.name, profile.nickname), 60, ''),
       avatarEmoji: clampStr(profile.avatarEmoji, 16, '🐱') || '🐱',
       avatarColor,
       grade: clampStr(profile.grade, 60, 'ประถมศึกษาปีที่ 4/1') || 'ประถมศึกษาปีที่ 4/1',
@@ -2997,10 +2998,11 @@ function mapPublicLeaderboardDoc(
   currentUid: string
 ): LeaderboardEntry {
   const skillScores = parseSkillScoresMap(data.skillScores);
+  const studentName = String(data.displayName || 'ผู้เรียน Coder Kids');
   return {
     id,
-    studentName: String(data.displayName || 'ผู้เรียน Coder Kids'),
-    nickname: typeof data.nickname === 'string' ? data.nickname : '',
+    studentName,
+    nickname: typeof data.nickname === 'string' ? sanitizeStudentNickname(studentName, data.nickname) : '',
     avatarColor: typeof data.avatarColor === 'string' ? data.avatarColor : 'bg-indigo-500',
     avatarEmoji: typeof data.avatarEmoji === 'string' ? data.avatarEmoji : '🐱',
     grade: String(data.grade || 'ประถมศึกษาปีที่ 4/1'),
@@ -3126,10 +3128,11 @@ export function subscribeStudentTelemetryLeaderboardInFirestore(
               minute: '2-digit',
             })
           : '';
+        const displayName = String(data.displayName || 'ผู้เรียน Coder Kids').trim() || 'ผู้เรียน Coder Kids';
         items.push({
           uid,
-          displayName: String(data.displayName || 'ผู้เรียน Coder Kids').trim() || 'ผู้เรียน Coder Kids',
-          nickname: typeof data.nickname === 'string' ? data.nickname.trim() : '',
+          displayName,
+          nickname: typeof data.nickname === 'string' ? sanitizeStudentNickname(displayName, data.nickname) : '',
           avatarEmoji:
             typeof data.avatarEmoji === 'string' && data.avatarEmoji.trim()
               ? data.avatarEmoji.trim()
@@ -3288,11 +3291,12 @@ export async function listAllStudentsTelemetryFromFirestore(
         : '';
 
       const parsedSkillScores = parseSkillScoresMap(data.skillScores);
+      const displayName = String(data.displayName || 'ผู้เรียน Coder Kids').trim() || 'ผู้เรียน Coder Kids';
       studentsByUid.set(uid, {
         uid,
         studentId: '',
-        displayName: String(data.displayName || 'ผู้เรียน Coder Kids').trim() || 'ผู้เรียน Coder Kids',
-        nickname: typeof data.nickname === 'string' ? data.nickname.trim() : '',
+        displayName,
+        nickname: typeof data.nickname === 'string' ? sanitizeStudentNickname(displayName, data.nickname) : '',
         avatarEmoji: typeof data.avatarEmoji === 'string' && data.avatarEmoji.trim() ? data.avatarEmoji.trim() : '🐱',
         grade: String(data.grade || 'ประถมศึกษาปีที่ 4/1').trim() || 'ประถมศึกษาปีที่ 4/1',
         school: String(data.school || 'โรงเรียนอนุบาลนราธิวาส').trim() || 'โรงเรียนอนุบาลนราธิวาส',

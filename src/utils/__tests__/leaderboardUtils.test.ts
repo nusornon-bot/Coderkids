@@ -9,6 +9,7 @@ import {
   LEADERBOARD_PAGE_SIZE,
   paginateLeaderboardEntries,
   parseGradeSortKey,
+  rankLeaderboardEntries,
   sortLeaderboardTableEntries,
 } from '../leaderboardUtils.ts';
 
@@ -623,6 +624,96 @@ describe('leaderboardUtils', () => {
         direction: 'desc',
       }).map((r) => r.id)
     ).toEqual(['s1', 's3', 's2']);
+  });
+
+  it('ranks leaderboard entries by 4-competency evaluation (ว 4.2 สสวท.) first, then cumulative points (XP)', () => {
+    const rows: LeaderboardEntry[] = [
+      {
+        id: 'high_xp_lower_skill',
+        studentName: 'เด็กชาย นันทพัทธ์',
+        avatarColor: 'bg-indigo-500',
+        grade: 'ป.6/2',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        badgeTitle: 'นักประดิษฐ์รุ่นเยาว์',
+        points: 21692,
+        completedModules: 2,
+        streakDays: 1,
+      },
+      {
+        id: 'highest_skill_lower_xp',
+        studentName: 'เด็กชาย โปรดปราน',
+        avatarColor: 'bg-indigo-500',
+        grade: 'ป.6/2',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        badgeTitle: 'นักประดิษฐ์รุ่นเยาว์',
+        points: 1684,
+        completedModules: 4,
+        streakDays: 1,
+      },
+      {
+        id: 'tied_skill_lower_xp',
+        studentName: 'เด็กชาย วิศรุตเดช',
+        avatarColor: 'bg-indigo-500',
+        grade: 'ป.6/2',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        badgeTitle: 'นักประดิษฐ์รุ่นเยาว์',
+        points: 3900,
+        completedModules: 3,
+        streakDays: 1,
+      },
+      {
+        id: 'tied_skill_higher_xp',
+        studentName: 'เด็กชาย ฟารีส',
+        avatarColor: 'bg-indigo-500',
+        grade: 'ป.6/2',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        badgeTitle: 'นักประดิษฐ์รุ่นเยาว์',
+        points: 10450,
+        completedModules: 3,
+        streakDays: 1,
+      },
+      {
+        id: 'unassessed_high_xp',
+        studentName: 'เด็กชาย อาลีฟร์',
+        avatarColor: 'bg-indigo-500',
+        grade: 'ป.6/1',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        badgeTitle: 'นักประดิษฐ์รุ่นเยาว์',
+        points: 2315,
+        completedModules: 0,
+        streakDays: 1,
+      },
+    ];
+
+    const skillMetrics: Record<string, { average: number; strongestScore: number }> = {
+      highest_skill_lower_xp: { average: 91, strongestScore: 95 },
+      tied_skill_higher_xp: { average: 71, strongestScore: 71 },
+      tied_skill_lower_xp: { average: 71, strongestScore: 100 }, // higher strongestScore, but lower points!
+      high_xp_lower_skill: { average: 50, strongestScore: 50 },
+      unassessed_high_xp: { average: 0, strongestScore: 0 },
+    };
+
+    const ranked = rankLeaderboardEntries(rows, {
+      sortBy: 'skills',
+      getSkillMetrics: (e) => skillMetrics[e.id],
+    });
+
+    expect(ranked.map((r) => r.id)).toEqual([
+      'highest_skill_lower_xp', // #1: 91% (1,684 XP)
+      'tied_skill_higher_xp',   // #2: 71% (10,450 XP)
+      'tied_skill_lower_xp',    // #3: 71% (3,900 XP)
+      'high_xp_lower_skill',    // #4: 50% (21,692 XP)
+      'unassessed_high_xp',     // #5: 0%  (2,315 XP)
+    ]);
+    expect(ranked.map((r) => r.rank)).toEqual([1, 2, 3, 4, 5]);
+
+    // Table sort by skills desc matches official ranking order identically (XP breaks ties before strongestScore)
+    const tableSorted = sortLeaderboardTableEntries(ranked, {
+      field: 'skills',
+      direction: 'desc',
+      getSkillMetrics: (e) => skillMetrics[e.id],
+    });
+    expect(tableSorted.map((r) => r.id)).toEqual(ranked.map((r) => r.id));
   });
 });
 

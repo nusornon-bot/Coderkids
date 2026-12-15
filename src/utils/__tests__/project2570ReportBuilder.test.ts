@@ -1,0 +1,250 @@
+import { describe, expect, it } from 'vitest';
+import type { PorPor5StudentRecord } from '../porPor5SyncStore.ts';
+import {
+  buildGradeCohortReportData,
+  buildIndividualStudentReportData,
+  extractSortedRoomsForGrade,
+} from '../project2570ReportBuilder.ts';
+import { loadProject2570LocalState } from '../coderKidsProject2570Store.ts';
+
+function makeStudent(overrides: Partial<PorPor5StudentRecord> = {}): PorPor5StudentRecord {
+  return {
+    id: 'stu_1',
+    studentId: '10001',
+    name: 'เด็กชาย โปรดปราน ศรีสว่าง',
+    nickname: 'โปรด',
+    gradeLevelTag: 'ป.6',
+    room: 'ป.6/2',
+    fullGradeText: 'ประถมศึกษาปีที่ 6/2',
+    school: 'โรงเรียนอนุบาลนราธิวาส',
+    avatarEmoji: '🐱',
+    email: '10001@anubalnara.ac.th',
+    points: 1684,
+    indicator1: 4,
+    indicator2: 4,
+    indicator3: 3,
+    indicator4: 4,
+    pdpaScore: 24,
+    logicScore: 23,
+    codingScore: 28,
+    showcaseScore: 16,
+    totalScore: 91,
+    rubricAvg: 3.75,
+    gradeLevel: 'ดีเยี่ยม (4)',
+    status: 'ผ่านเกณฑ์',
+    attendancePercent: 100,
+    notes: '',
+    isRealStudent: true,
+    isCurrentActiveUser: false,
+    sourceLabel: 'Cloud',
+    lastUpdated: '2026-12-14',
+    completedModules: {
+      safety: true,
+      thinking: true,
+      codingLab: true,
+      showcase: true,
+    },
+    ...overrides,
+  };
+}
+
+describe('project2570ReportBuilder', () => {
+  const roster: PorPor5StudentRecord[] = [
+    makeStudent({
+      id: 'stu_p6_2_a',
+      studentId: '11253',
+      name: 'เด็กชาย โปรดปราน ศรีสว่าง',
+      gradeLevelTag: 'ป.6',
+      room: 'ป.6/2',
+      fullGradeText: 'ประถมศึกษาปีที่ 6/2',
+      points: 1684,
+      totalScore: 91,
+      status: 'ผ่านเกณฑ์',
+    }),
+    makeStudent({
+      id: 'stu_p6_2_b',
+      studentId: '10708',
+      name: 'เด็กชาย ฟารีส มานะธีรกุล',
+      gradeLevelTag: 'ป.6',
+      room: 'ป.6/2',
+      fullGradeText: 'ประถมศึกษาปีที่ 6/2',
+      points: 10450,
+      totalScore: 71,
+      status: 'ผ่านเกณฑ์',
+      completedModules: { safety: true, thinking: true, codingLab: true, showcase: false },
+    }),
+    makeStudent({
+      id: 'stu_p4_10',
+      studentId: '12001',
+      name: 'เด็กหญิง กานดา สุขใจ',
+      gradeLevelTag: 'ป.4',
+      room: 'ป.4/10',
+      fullGradeText: 'ประถมศึกษาปีที่ 4/10',
+      points: 450,
+      totalScore: 55,
+      status: 'ผ่านเกณฑ์',
+      completedModules: { safety: true, thinking: false, codingLab: false, showcase: false },
+    }),
+    makeStudent({
+      id: 'stu_p4_2',
+      studentId: '12002',
+      name: 'เด็กชาย ปกรณ์ กล้าหาญ',
+      gradeLevelTag: 'ป.4',
+      room: 'ป.4/2',
+      fullGradeText: 'ประถมศึกษาปีที่ 4/2',
+      points: 120,
+      totalScore: 30,
+      codingScore: 5,
+      pdpaScore: 5,
+      logicScore: 10,
+      showcaseScore: 10,
+      indicator1: 1,
+      indicator2: 1,
+      indicator3: 1,
+      indicator4: 1,
+      rubricAvg: 1.0,
+      gradeLevel: 'ควรปรับปรุง (1)',
+      status: 'ปรับปรุง',
+      completedModules: { safety: false, thinking: false, codingLab: false, showcase: false },
+    }),
+  ];
+
+  const baseState = loadProject2570LocalState();
+
+  it('extracts rooms sorted numerically per grade level', () => {
+    expect(extractSortedRoomsForGrade(roster, 'all')).toEqual(['ป.4/2', 'ป.4/10', 'ป.6/2']);
+    expect(extractSortedRoomsForGrade(roster, 'ป.4')).toEqual(['ป.4/2', 'ป.4/10']);
+    expect(extractSortedRoomsForGrade(roster, 'ป.6')).toEqual(['ป.6/2']);
+    expect(extractSortedRoomsForGrade(roster, 'ป.5')).toEqual([]);
+  });
+
+  it('builds strictly scoped individual student report data with 4 KPIs and resource stats', () => {
+    const report = buildIndividualStudentReportData({
+      student: roster[0],
+      roster,
+      baseSessions: baseState.sessions,
+      effectiveBehaviorRecords: [],
+      codingArtifactEvals: [],
+      surveys: [],
+      contestRankings: [],
+      effectiveResourceLogs: [
+        {
+          ownerId: 'stu_p6_2_a',
+          studentName: 'เด็กชาย โปรดปราน ศรีสว่าง',
+          gradeRoom: 'ป.6/2',
+          uniqueResourcesCount: 2,
+          visitedResources: ['scratch_studio', 'cyber_safety_lab'],
+          totalVisits: 9,
+          lastResourceTitle: 'Scratch Studio',
+          lastAccessDateText: '14 ธ.ค. 69',
+        },
+        {
+          ownerId: 'stu_p6_2_b',
+          studentName: 'เด็กชาย ฟารีส มานะธีรกุล',
+          gradeRoom: 'ป.6/2',
+          uniqueResourcesCount: 1,
+          visitedResources: ['scratch_studio'],
+          totalVisits: 50,
+          lastResourceTitle: 'Scratch Studio',
+          lastAccessDateText: '14 ธ.ค. 69',
+        },
+      ],
+      effectiveResourceSkillEvals: [],
+      projects: [],
+      examHistory: [],
+    });
+
+    expect(report.student.id).toBe('stu_p6_2_a');
+    expect(report.resourceStats).toEqual({ uniqueCount: 2, totalVisits: 9 });
+    expect(report.completedActivitiesCount).toBe(4);
+    expect(report.kpis).toHaveLength(4);
+    expect(report.passedKpisCount).toBe(4);
+  });
+
+  it('builds grade and room cohort reports with accurate counts, room breakdown, and competency-first ordering', () => {
+    const p6Report = buildGradeCohortReportData({
+      roster,
+      gradeFilter: 'ป.6',
+      roomFilter: 'all',
+      sessions: baseState.sessions,
+      rawBehaviorRecords: [],
+      effectiveBehaviorRecords: [],
+      codingArtifactEvals: [],
+      surveys: [],
+      contestRankings: [],
+      rawDigitalResourceLogs: [],
+      effectiveResourceLogs: [
+        {
+          ownerId: 'stu_p6_2_a',
+          studentName: 'เด็กชาย โปรดปราน ศรีสว่าง',
+          gradeRoom: 'ป.6/2',
+          uniqueResourcesCount: 1,
+          visitedResources: ['scratch_studio'],
+          totalVisits: 4,
+          lastResourceTitle: 'Scratch Studio',
+          lastAccessDateText: '14 ธ.ค. 69',
+        },
+      ],
+      rawResourceSkillEvals: [],
+      projects: [],
+      examHistory: [],
+      autoEvaluateResourceSkill: true,
+      autoEvaluateBehavior: true,
+    });
+
+    expect(p6Report.studentsCount).toBe(2);
+    expect(p6Report.passedCount).toBe(2);
+    expect(p6Report.passPercent).toBe(100);
+    expect(p6Report.avgTotalScore).toBe(81);
+    expect(p6Report.maxPoints).toBe(10450);
+    expect(p6Report.resourceAccessedCount).toBe(1);
+    expect(p6Report.resourceAccessPercent).toBe(50);
+    // Ordered by 4-competency totalScore first (91 > 71), even though second student has more XP!
+    expect(p6Report.studentRows.map((r) => r.student.id)).toEqual(['stu_p6_2_a', 'stu_p6_2_b']);
+
+    // Filter ป.4 by specific room and search query
+    const p4All = buildGradeCohortReportData({
+      roster,
+      gradeFilter: 'ป.4',
+      roomFilter: 'all',
+      sessions: baseState.sessions,
+      rawBehaviorRecords: [],
+      effectiveBehaviorRecords: [],
+      codingArtifactEvals: [],
+      surveys: [],
+      contestRankings: [],
+      rawDigitalResourceLogs: [],
+      effectiveResourceLogs: [],
+      rawResourceSkillEvals: [],
+      projects: [],
+      examHistory: [],
+      autoEvaluateResourceSkill: true,
+      autoEvaluateBehavior: true,
+    });
+    expect(p4All.roomBreakdown.map((r) => r.roomLabel)).toEqual(['ป.4/2', 'ป.4/10']);
+    expect(p4All.passedCount).toBe(1);
+    expect(p4All.passPercent).toBe(50);
+
+    const searchFiltered = buildGradeCohortReportData({
+      roster,
+      gradeFilter: 'all',
+      roomFilter: 'all',
+      searchQuery: '12002',
+      sessions: baseState.sessions,
+      rawBehaviorRecords: [],
+      effectiveBehaviorRecords: [],
+      codingArtifactEvals: [],
+      surveys: [],
+      contestRankings: [],
+      rawDigitalResourceLogs: [],
+      effectiveResourceLogs: [],
+      rawResourceSkillEvals: [],
+      projects: [],
+      examHistory: [],
+      autoEvaluateResourceSkill: true,
+      autoEvaluateBehavior: true,
+    });
+    expect(searchFiltered.studentsCount).toBe(1);
+    expect(searchFiltered.studentRows[0].student.name).toBe('เด็กชาย ปกรณ์ กล้าหาญ');
+  });
+});

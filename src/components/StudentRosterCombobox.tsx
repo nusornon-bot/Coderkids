@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Search, UserCheck, X } from 'lucide-react';
 import type { PorPor5StudentRecord } from '../utils/porPor5SyncStore.ts';
-import { matchesFlexibleSearch } from '../utils/studentSearchUtils.ts';
+import { matchesFlexibleSearch, sanitizeStudentNickname } from '../utils/studentSearchUtils.ts';
 
 interface StudentRosterComboboxProps {
   value: string;
@@ -203,11 +203,14 @@ export const StudentRosterCombobox: React.FC<StudentRosterComboboxProps> = ({
                           <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                         )}
                         <span className="font-semibold truncate">{stu.name}</span>
-                        {stu.nickname && (
-                          <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
-                            ({stu.nickname})
-                          </span>
-                        )}
+                        {(() => {
+                          const safeNick = sanitizeStudentNickname(stu.name, stu.nickname);
+                          return safeNick ? (
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                              ({safeNick})
+                            </span>
+                          ) : null;
+                        })()}
                       </div>
                       <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 shrink-0 tabular-nums">
                         {stu.fullGradeText || stu.room || stu.gradeLevelTag}

@@ -60,6 +60,7 @@ import {
   LEADERBOARD_PAGE_SIZE,
   normalizeGradeBucket,
   paginateLeaderboardEntries,
+  rankLeaderboardEntries,
   sortLeaderboardTableEntries,
   type LeaderboardGradeFilter,
   type LeaderboardPeriodFilter,
@@ -85,7 +86,7 @@ function formatCompetencyBadgeSummary(skills: ReturnType<typeof computeStudentSk
   score: number;
   isPending: boolean;
 } {
-  if (skills.strongest.score <= 0) {
+  if (skills.average <= 0 && skills.strongest.score <= 0) {
     return {
       emoji: '⏳',
       label: 'รอประเมิน',
@@ -93,23 +94,10 @@ function formatCompetencyBadgeSummary(skills: ReturnType<typeof computeStudentSk
       isPending: true,
     };
   }
-  const hasTiedEstimatedCore =
-    skills.isEstimated &&
-    skills.safety === skills.thinking &&
-    skills.thinking === skills.codingLab &&
-    skills.safety >= skills.showcase;
-  if (hasTiedEstimatedCore) {
-    return {
-      emoji: '📊',
-      label: 'เฉลี่ย 4 ด้าน',
-      score: skills.average,
-      isPending: false,
-    };
-  }
   return {
-    emoji: skills.strongest.emoji,
-    label: skills.strongest.shortTitle,
-    score: skills.strongest.score,
+    emoji: '📊',
+    label: 'เฉลี่ย 4 ด้าน',
+    score: skills.average,
     isPending: false,
   };
 }
@@ -259,7 +247,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
   const [filterPeriod, setFilterPeriod] = useState<LeaderboardPeriodFilter>('all');
   const [selectedClassroomCode, setSelectedClassroomCode] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<LeaderboardSortBy>('points');
+  const [sortBy, setSortBy] = useState<LeaderboardSortBy>('skills');
   const [selectedStudentForRadar, setSelectedStudentForRadar] = useState<LeaderboardEntry | null>(null);
 
   // Handle fast unlock via entering a valid Virtual Classroom code (local or Cloud Firestore)
@@ -395,8 +383,8 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
     };
   }, [allEntries]);
 
-  // Filter by grade, classroom, period & search query, then assign dynamic ranks
-  const filteredList = useMemo(
+  // Filter by grade, classroom, period & search query first; official rank is assigned after 4-competency evaluation
+  const matchedEntries = useMemo(
     () =>
       filterAndRankLeaderboardEntries(allEntries, {
         selectedGrade,
@@ -513,7 +501,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
     ]
   );
 
-  // Precompute 4-competency evaluations once per filtered list + verified peer averages
+  // Precompute 4-competency evaluations once per filtered cohort + verified peer averages
   const competencySummary = useMemo(() => {
     const byEntryId = new Map<string, ReturnType<typeof computeStudentSkills>>();
     let evaluatedCount = 0;
@@ -522,7 +510,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
     let sumCoding = 0;
     let sumShowcase = 0;
 
-    for (const e of filteredList) {
+    for (const e of matchedEntries) {
       const s = getSkillsForEntry(e);
       byEntryId.set(e.id, s);
       if (s.average > 0) {
@@ -547,15 +535,28 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
     return {
       byEntryId,
       evaluatedCount,
-      unassessedCount: Math.max(0, filteredList.length - evaluatedCount),
+      unassessedCount: Math.max(0, matchedEntries.length - evaluatedCount),
       gradeAverage,
     };
-  }, [filteredList, getSkillsForEntry]);
+  }, [matchedEntries, getSkillsForEntry]);
+
+  // Official ranking: prioritizes 4-competency evaluation (ว 4.2 สสวท.) first, then cumulative points (XP)
+  const filteredList = useMemo(
+    () =>
+      rankLeaderboardEntries(matchedEntries, {
+        sortBy,
+        getSkillMetrics: (entry) => {
+          const s = competencySummary.byEntryId.get(entry.id) ?? getSkillsForEntry(entry);
+          return { average: s.average, strongestScore: s.strongest.score };
+        },
+      }),
+    [matchedEntries, sortBy, competencySummary.byEntryId, getSkillsForEntry]
+  );
 
   const gradeAverage = competencySummary.gradeAverage;
 
-  // Table column sorting state (clickable table headers)
-  const [tableSortField, setTableSortField] = useState<LeaderboardTableSortField>('points');
+  // Table column sorting state (clickable table headers) — default matches official 4-competency + XP ranking
+  const [tableSortField, setTableSortField] = useState<LeaderboardTableSortField>('skills');
   const [tableSortDirection, setTableSortDirection] = useState<LeaderboardSortDirection>('desc');
 
   // Keep table sort synced when user changes the top Leaderboard sort selector
@@ -649,7 +650,17 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
 
   // Statistics
   const totalStudents = filteredList.length;
-  const topScore = top1 ? top1.points : 0;
+  const maxPoints = useMemo(
+    () => filteredList.reduce((max, curr) => Math.max(max, curr.points), 0),
+    [filteredList]
+  );
+  const top1SkillsSummary = top1
+    ? competencySummary.byEntryId.get(top1.id) ?? getSkillsForEntry(top1)
+    : null;
+  const top3SkillsSummary = top3
+    ? competencySummary.byEntryId.get(top3.id) ?? getSkillsForEntry(top3)
+    : null;
+  const topScore = maxPoints;
   const averagePoints =
     totalStudents > 0
       ? Math.round(filteredList.reduce((acc, curr) => acc + curr.points, 0) / totalStudents)
@@ -658,19 +669,21 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
   const handlePrint = () => {
     soundEffects.play('click');
     const rowsHtml = filteredList
-      .map(
-        (entry, idx) => `
+      .map((entry, idx) => {
+        const s = competencySummary.byEntryId.get(entry.id) ?? getSkillsForEntry(entry);
+        return `
         <tr>
           <td class="c mono"><strong>#${entry.rank || idx + 1}</strong></td>
           <td class="c mono">${escapePrintHtml(entry.studentId || '-')}</td>
           <td><strong>${escapePrintHtml(entry.studentName)}</strong>${entry.nickname ? ` (${escapePrintHtml(entry.nickname)})` : ''}</td>
           <td class="c">${escapePrintHtml(entry.grade || '-')}</td>
           <td>${escapePrintHtml(entry.school || displaySchool)}</td>
+          <td class="c mono"><strong>${s.average}%</strong></td>
           <td class="c mono"><strong>${entry.points.toLocaleString()}</strong></td>
           <td class="c mono">${entry.streakDays || 0} วัน</td>
           <td class="c mono">${entry.completedModules || 0}/4</td>
-        </tr>`
-      )
+        </tr>`;
+      })
       .join('');
 
     printHtmlDocument({
@@ -681,7 +694,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
         <div class="doc-header">
           <h1>รายงานทำเนียบจัดอันดับผู้เรียนวิทยาการคำนวณ (Leaderboard)</h1>
           <div class="doc-sub">${escapePrintHtml(displaySchool)} · ${escapePrintHtml(displayGrade)} · วันที่พิมพ์ ${escapePrintHtml(formatThaiPrintDate())}</div>
-          <div class="doc-meta">ตัวกรองระดับชั้น: ${escapePrintHtml(selectedGrade === 'all' ? 'ทุกระดับชั้น' : selectedGrade)} · ช่วงเวลา: ${escapePrintHtml(filterPeriod === 'all' ? 'ทั้งหมด' : filterPeriod === 'weekly' ? 'รายสัปดาห์' : 'ระดับโรงเรียน')} · จำนวนผู้เรียน ${totalStudents} คน</div>
+          <div class="doc-meta">เกณฑ์จัดอันดับ: ผลประเมิน 4 สมรรถนะ (ว 4.2 สสวท.) เป็นลำดับแรก และคะแนนสะสม · ตัวกรองระดับชั้น: ${escapePrintHtml(selectedGrade === 'all' ? 'ทุกระดับชั้น' : selectedGrade)} · จำนวนผู้เรียน ${totalStudents} คน</div>
         </div>
         <div class="summary-grid" style="grid-template-columns: repeat(3, 1fr);">
           <div class="summary-card">
@@ -689,29 +702,30 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
             <div class="value">${totalStudents} คน</div>
           </div>
           <div class="summary-card">
-            <div class="label">คะแนนสะสมสูงสุด</div>
-            <div class="value">${topScore.toLocaleString()} XP</div>
+            <div class="label">ผลประเมิน 4 สมรรถนะสูงสุด (อันดับ 1)</div>
+            <div class="value">${top1SkillsSummary ? `${top1SkillsSummary.average}%` : '-'}</div>
           </div>
           <div class="summary-card">
-            <div class="label">คะแนนเฉลี่ยกลุ่ม</div>
-            <div class="value">${averagePoints.toLocaleString()} XP</div>
+            <div class="label">คะแนนสะสมสูงสุด / เฉลี่ย</div>
+            <div class="value">${topScore.toLocaleString()} / ${averagePoints.toLocaleString()} XP</div>
           </div>
         </div>
         <table>
           <thead>
             <tr>
-              <th class="c" style="width:48px">อันดับ</th>
-              <th class="c" style="width:74px">รหัส</th>
+              <th class="c" style="width:44px">อันดับ</th>
+              <th class="c" style="width:68px">รหัส</th>
               <th>ชื่อ - นามสกุล</th>
-              <th class="c" style="width:58px">ชั้น</th>
+              <th class="c" style="width:54px">ชั้น</th>
               <th>สถานศึกษา</th>
-              <th class="c" style="width:70px">แต้ม XP</th>
-              <th class="c" style="width:58px">Streak</th>
-              <th class="c" style="width:56px">โมดูล</th>
+              <th class="c" style="width:64px">4 สมรรถนะ</th>
+              <th class="c" style="width:66px">แต้ม XP</th>
+              <th class="c" style="width:52px">Streak</th>
+              <th class="c" style="width:48px">โมดูล</th>
             </tr>
           </thead>
           <tbody>
-            ${rowsHtml || '<tr><td colspan="8" class="c">ไม่พบข้อมูลผู้เรียนตามเงื่อนไขที่เลือก</td></tr>'}
+            ${rowsHtml || '<tr><td colspan="9" class="c">ไม่พบข้อมูลผู้เรียนตามเงื่อนไขที่เลือก</td></tr>'}
           </tbody>
         </table>
         ${buildOfficialSignatureHtml({ schoolName: displaySchool })}
@@ -889,8 +903,8 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
             </h1>
 
             <p className="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
-              จัดอันดับผู้เรียนตามแต้มสะสมทั้งหมดจากการพิชิตภารกิจความปลอดภัยไซเบอร์ แก้ปริศนาอัลกอริทึม
-              เขียนโค้ด Scratch / Micro:bit และการสะท้อนคิดประจำวัน
+              จัดอันดับผู้เรียนโดยให้ความสำคัญกับผลประเมิน 4 สมรรถนะ (ว 4.2 สสวท.) เป็นลำดับแรก
+              และใช้คะแนนสะสม (XP) จากการพิชิตภารกิจความปลอดภัยไซเบอร์ อัลกอริทึม โค้ดดิ้ง และการสะท้อนคิดเป็นลำดับรอง
             </p>
 
             <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300 pt-1">
@@ -1052,11 +1066,19 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
 
         <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex items-center justify-between">
           <div className="min-w-0 pr-2">
-            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">คะแนนสูงสุดในตาราง</div>
-            <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 font-mono tabular-nums mt-0.5">
-              {topScore}
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              {sortBy === 'skills' ? 'ผู้นำ 4 สมรรถนะ (อันดับ 1)' : 'คะแนนสูงสุดในตาราง'}
             </div>
-            <div className="text-[11px] text-slate-400 dark:text-slate-500 truncate">{top1?.studentName || '-'}</div>
+            <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 font-mono tabular-nums mt-0.5">
+              {sortBy === 'skills' ? `${top1SkillsSummary?.average ?? 0}%` : topScore}
+            </div>
+            <div className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
+              {top1
+                ? sortBy === 'skills'
+                  ? `${top1.studentName} · ${top1.points.toLocaleString()} XP`
+                  : top1.studentName
+                : '-'}
+            </div>
           </div>
           <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
             <Crown className="w-5 h-5" />
@@ -1282,9 +1304,10 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
               onChange={(e) => setSortBy(e.target.value as LeaderboardSortBy)}
               className="px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 font-semibold focus:ring-1 focus:ring-indigo-500 cursor-pointer"
             >
+              <option value="skills">ผลประเมิน 4 สมรรถนะ (ว 4.2 สสวท.) + คะแนนสะสม</option>
               <option value="points">คะแนนสะสม (สูงสุดไปต่ำสุด)</option>
-              <option value="streak">ความต่อเนื่อง (Streak)</option>
               <option value="modules">ภารกิจที่ผ่าน (Modules)</option>
+              <option value="streak">ความต่อเนื่อง (Streak)</option>
             </select>
           </div>
         </div>
@@ -1578,15 +1601,52 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
 
           <div className="flex flex-wrap items-center gap-3 self-end sm:self-auto">
             {userRank > 3 ? (
-              pointsToTop3 !== null ? (
-                <div className="text-xs text-indigo-800 dark:text-indigo-200">
-                  ต้องการอีก <strong className="font-mono text-indigo-950 dark:text-white tabular-nums">{pointsToTop3}</strong> แต้ม เพื่อแซงขึ้นแท่น Top 3
-                </div>
-              ) : (
-                <div className="text-xs text-indigo-800 dark:text-indigo-200">
-                  ทำภารกิจและสะสม Streak ต่อเนื่องเพื่อขึ้นแท่น Top 3
-                </div>
-              )
+              (() => {
+                if (sortBy === 'skills' && top3 && top3SkillsSummary) {
+                  const myEntryForGap = filteredList.find((e) => e.isCurrentUser);
+                  const myAvg = myEntryForGap
+                    ? (competencySummary.byEntryId.get(myEntryForGap.id) ?? getSkillsForEntry(myEntryForGap)).average
+                    : 0;
+                  const skillGap = top3SkillsSummary.average - myAvg;
+                  if (skillGap > 0) {
+                    return (
+                      <div className="text-xs text-indigo-800 dark:text-indigo-200">
+                        ต้องเพิ่มผลประเมิน 4 สมรรถนะอีก{' '}
+                        <strong className="font-mono text-indigo-950 dark:text-white tabular-nums">
+                          {skillGap}%
+                        </strong>{' '}
+                        เพื่อลุ้นขึ้นแท่น Top 3
+                      </div>
+                    );
+                  }
+                  const tiePointsGap = Math.max(1, top3.points - currentUserPoints + 1);
+                  return (
+                    <div className="text-xs text-indigo-800 dark:text-indigo-200">
+                      สมรรถนะ 4 ด้านเท่าอันดับ 3 แล้ว ต้องการอีก{' '}
+                      <strong className="font-mono text-indigo-950 dark:text-white tabular-nums">
+                        {tiePointsGap}
+                      </strong>{' '}
+                      แต้ม เพื่อแซงขึ้นแท่น Top 3
+                    </div>
+                  );
+                }
+                if (pointsToTop3 !== null) {
+                  return (
+                    <div className="text-xs text-indigo-800 dark:text-indigo-200">
+                      ต้องการอีก{' '}
+                      <strong className="font-mono text-indigo-950 dark:text-white tabular-nums">
+                        {pointsToTop3}
+                      </strong>{' '}
+                      แต้ม เพื่อแซงขึ้นแท่น Top 3
+                    </div>
+                  );
+                }
+                return (
+                  <div className="text-xs text-indigo-800 dark:text-indigo-200">
+                    พัฒนาสมรรถนะ 4 ด้านและสะสมแต้มต่อเนื่องเพื่อขึ้นแท่น Top 3
+                  </div>
+                );
+              })()
             ) : (
               <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
                 <Sparkles className="w-3.5 h-3.5" />
@@ -1621,8 +1681,8 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
               {pagination.totalItems > 0
-                ? `แสดงลำดับ ${pagination.startIndex}–${pagination.endIndex} จาก ${pagination.totalItems} รายการ (หน้า ${pagination.page}/${pagination.totalPages} · หน้าละ ${LEADERBOARD_PAGE_SIZE} รายการ)`
-                : 'เรียงลำดับจากคะแนนสะสมจริงที่ได้รับจากการเรียนรู้และทำกิจกรรมในระบบ'}
+                ? `แสดงลำดับ ${pagination.startIndex}–${pagination.endIndex} จาก ${pagination.totalItems} รายการ (หน้า ${pagination.page}/${pagination.totalPages} · หน้าละ ${LEADERBOARD_PAGE_SIZE} รายการ)${sortBy === 'skills' ? ' · จัดอันดับตามผลประเมิน 4 สมรรถนะ (ว 4.2 สสวท.) และคะแนนสะสม' : ''}`
+                : 'จัดอันดับตามผลประเมิน 4 สมรรถนะ (ว 4.2 สสวท.) เป็นลำดับแรก และคะแนนสะสม'}
             </p>
           </div>
 

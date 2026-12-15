@@ -328,3 +328,60 @@ export function getCompetencyQualityMeta(
   }
   return { label: 'ควรปรับปรุง', colorClass: 'text-rose-600 dark:text-rose-400' };
 }
+
+const THAI_FORMAL_TITLE_PREFIX_RE = /^(?:เด็กชาย|เด็กหญิง|ด\s*\.\s*ช\s*\.|ด\s*\.\s*ญ\s*\.|นาย|นางสาว|น\s*\.\s*ส\s*\.|นาง)\s*/i;
+
+/**
+ * Strips redundant auto-generated nicknames (e.g. "เด็กชายนรบดี", "ด.ช.มูฮัมหมัดนาซรี",
+ * exact duplicate of the student's formal first/full name, numeric student IDs, or placeholder text)
+ * while preserving genuine nicknames such as "ภีม", "ภัทร", or "ดา".
+ */
+export function sanitizeStudentNickname(
+  fullName: string | null | undefined,
+  rawNickname: string | null | undefined
+): string {
+  const nick = String(rawNickname ?? '').trim();
+  if (!nick) return '';
+
+  // Placeholder or pure numeric student ID (e.g. "11858" or "ผู้เรียนปัจจุบัน")
+  if (nick === 'ผู้เรียนปัจจุบัน' || /^\d+$/.test(nick)) {
+    return '';
+  }
+
+  // Real nicknames never begin with Thai formal prefixes like "เด็กชาย", "เด็กหญิง", "ด.ช.", "ด.ญ."
+  if (THAI_FORMAL_TITLE_PREFIX_RE.test(nick)) {
+    return '';
+  }
+
+  const cleanFull = String(fullName ?? '')
+    .trim()
+    .replace(THAI_FORMAL_TITLE_PREFIX_RE, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleanFull) return nick;
+
+  const compactNick = nick.replace(/\s+/g, '').toLowerCase();
+  const compactFull = cleanFull.replace(/\s+/g, '').toLowerCase();
+  const firstName = (cleanFull.split(' ')[0] || '').toLowerCase();
+
+  if (compactNick === compactFull || (firstName && compactNick === firstName)) {
+    return '';
+  }
+
+  return nick;
+}
+
+/**
+ * Formats a student's display name with optional nickname in parentheses,
+ * automatically omitting redundant/duplicate nicknames.
+ */
+export function formatStudentDisplayName(
+  fullName: string | null | undefined,
+  rawNickname?: string | null | undefined
+): string {
+  const cleanName = String(fullName ?? '').trim();
+  const safeNick = sanitizeStudentNickname(cleanName, rawNickname);
+  if (!cleanName) return safeNick;
+  return safeNick ? `${cleanName} (${safeNick})` : cleanName;
+}
+

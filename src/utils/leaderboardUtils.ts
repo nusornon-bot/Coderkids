@@ -3,10 +3,11 @@ import {
   matchesFlexibleSearch,
   normalizeThaiSearchText,
   parseThaiGradeAndRoom,
+  sanitizeStudentNickname,
 } from './studentSearchUtils.ts';
 import { normalizeStudentMatchName } from './competencyAssessment.ts';
 
-export type LeaderboardSortBy = 'points' | 'streak' | 'modules';
+export type LeaderboardSortBy = 'skills' | 'points' | 'streak' | 'modules';
 export type LeaderboardTableSortField = 'points' | 'skills' | 'grade' | 'modules' | 'streak';
 export type LeaderboardSortDirection = 'asc' | 'desc';
 export type LeaderboardGradeFilter = 'all' | 'p4' | 'p5' | 'p6';
@@ -96,6 +97,7 @@ export function buildMergedLeaderboardEntries(params: {
   currentUserPoints: number;
   completedModulesCount: number;
   sortBy: LeaderboardSortBy;
+  getSkillMetrics?: (entry: LeaderboardEntry) => TableSkillSortMetrics;
 }): LeaderboardEntry[] {
   const {
     initialEntries,
@@ -105,6 +107,7 @@ export function buildMergedLeaderboardEntries(params: {
     currentUserPoints,
     completedModulesCount,
     sortBy,
+    getSkillMetrics,
   } = params;
 
   const isCurrentStudent = isStudentProfileRecord(profile);
@@ -113,7 +116,7 @@ export function buildMergedLeaderboardEntries(params: {
     ? {
         id: profile.id || 'current_user',
         studentName: profile.name || 'ผู้เรียนปัจจุบัน',
-        nickname: profile.nickname || '',
+        nickname: sanitizeStudentNickname(profile.name, profile.nickname),
         studentId: profile.studentId || '-',
         avatarColor: 'bg-indigo-600',
         avatarEmoji: profile.avatarEmoji || '🐱',
@@ -173,6 +176,7 @@ export function buildMergedLeaderboardEntries(params: {
     });
     const normalizedCloud: LeaderboardEntry = {
       ...entry,
+      nickname: sanitizeStudentNickname(entry.studentName, entry.nickname),
       points: Math.max(0, Math.round(entry.points || 0)),
       completedModules: Math.max(0, Math.min(4, Math.round(entry.completedModules || 0))),
       streakDays: Math.max(1, Math.round(entry.streakDays || 1)),
@@ -247,7 +251,7 @@ export function buildMergedLeaderboardEntries(params: {
     const sheetEntry: LeaderboardEntry = {
       id: p.id,
       studentName: p.name,
-      nickname: p.nickname,
+      nickname: sanitizeStudentNickname(p.name, p.nickname),
       studentId: p.studentId || '-',
       avatarColor:
         p.themeColor === 'amber'
@@ -305,32 +309,7 @@ export function buildMergedLeaderboardEntries(params: {
   }
 
   const list = Array.from(mergedMap.values());
-  list.sort((a, b) => {
-    if (sortBy === 'streak') {
-      return (
-        (b.streakDays || 0) - (a.streakDays || 0) ||
-        b.points - a.points ||
-        b.completedModules - a.completedModules ||
-        a.studentName.localeCompare(b.studentName, 'th')
-      );
-    }
-    if (sortBy === 'modules') {
-      return (
-        b.completedModules - a.completedModules ||
-        b.points - a.points ||
-        (b.streakDays || 0) - (a.streakDays || 0) ||
-        a.studentName.localeCompare(b.studentName, 'th')
-      );
-    }
-    return (
-      b.points - a.points ||
-      b.completedModules - a.completedModules ||
-      (b.streakDays || 0) - (a.streakDays || 0) ||
-      a.studentName.localeCompare(b.studentName, 'th')
-    );
-  });
-
-  return list;
+  return rankLeaderboardEntries(list, { sortBy, getSkillMetrics });
 }
 
 export function filterAndRankLeaderboardEntries(
@@ -537,6 +516,77 @@ export interface TableSkillSortMetrics {
   strongestScore: number;
 }
 
+function getFallbackSkillAverage(entry: LeaderboardEntry): number {
+  const s = entry.skillScores;
+  if (!s) return 0;
+  const sum =
+    (Number.isFinite(s.safety) ? Math.max(0, s.safety) : 0) +
+    (Number.isFinite(s.thinking) ? Math.max(0, s.thinking) : 0) +
+    (Number.isFinite(s.codingLab) ? Math.max(0, s.codingLab) : 0) +
+    (Number.isFinite(s.showcase) ? Math.max(0, s.showcase) : 0);
+  return Math.round(sum / 4);
+}
+
+/**
+ * Ranks leaderboard entries according to the active ranking criterion and assigns 1-based `rank`.
+ * For `'skills'` (default): prioritizes 4-competency evaluation (ว 4.2 สสวท.) first,
+ * then cumulative points (คะแนนสะสม) as the secondary tie-breaker.
+ */
+export function rankLeaderboardEntries<T extends LeaderboardEntry>(
+  entries: readonly T[],
+  options: {
+    sortBy: LeaderboardSortBy;
+    getSkillMetrics?: (entry: T) => TableSkillSortMetrics;
+  }
+): T[] {
+  const { sortBy, getSkillMetrics } = options;
+  const resolveAvg = (entry: T): number =>
+    getSkillMetrics ? getSkillMetrics(entry).average : getFallbackSkillAverage(entry);
+
+  return [...entries]
+    .sort((a, b) => {
+      if (sortBy === 'skills') {
+        const avgDiff = resolveAvg(b) - resolveAvg(a);
+        if (avgDiff !== 0) return avgDiff;
+        return (
+          b.points - a.points ||
+          b.completedModules - a.completedModules ||
+          (b.streakDays || 0) - (a.streakDays || 0) ||
+          a.studentName.localeCompare(b.studentName, 'th')
+        );
+      }
+      if (sortBy === 'streak') {
+        return (
+          (b.streakDays || 0) - (a.streakDays || 0) ||
+          resolveAvg(b) - resolveAvg(a) ||
+          b.points - a.points ||
+          b.completedModules - a.completedModules ||
+          a.studentName.localeCompare(b.studentName, 'th')
+        );
+      }
+      if (sortBy === 'modules') {
+        return (
+          b.completedModules - a.completedModules ||
+          resolveAvg(b) - resolveAvg(a) ||
+          b.points - a.points ||
+          (b.streakDays || 0) - (a.streakDays || 0) ||
+          a.studentName.localeCompare(b.studentName, 'th')
+        );
+      }
+      return (
+        b.points - a.points ||
+        resolveAvg(b) - resolveAvg(a) ||
+        b.completedModules - a.completedModules ||
+        (b.streakDays || 0) - (a.streakDays || 0) ||
+        a.studentName.localeCompare(b.studentName, 'th')
+      );
+    })
+    .map((item, index) => ({
+      ...item,
+      rank: index + 1,
+    }));
+}
+
 export function sortLeaderboardTableEntries<T extends LeaderboardEntry>(
   entries: readonly T[],
   options: {
@@ -547,18 +597,22 @@ export function sortLeaderboardTableEntries<T extends LeaderboardEntry>(
 ): T[] {
   const { field, direction, getSkillMetrics } = options;
   const dir = direction === 'asc' ? 1 : -1;
+  const resolveAvg = (entry: T): number =>
+    getSkillMetrics ? getSkillMetrics(entry).average : getFallbackSkillAverage(entry);
 
   return [...entries].sort((a, b) => {
     if (field === 'skills') {
-      const aMetrics = getSkillMetrics?.(a) ?? { average: 0, strongestScore: 0 };
-      const bMetrics = getSkillMetrics?.(b) ?? { average: 0, strongestScore: 0 };
+      const aMetrics = getSkillMetrics?.(a) ?? { average: getFallbackSkillAverage(a), strongestScore: 0 };
+      const bMetrics = getSkillMetrics?.(b) ?? { average: getFallbackSkillAverage(b), strongestScore: 0 };
       const avgDiff = (aMetrics.average - bMetrics.average) * dir;
       if (avgDiff !== 0) return avgDiff;
+      const ptsDiff = (a.points - b.points) * dir;
+      if (ptsDiff !== 0) return ptsDiff;
       const strongestDiff = (aMetrics.strongestScore - bMetrics.strongestScore) * dir;
       if (strongestDiff !== 0) return strongestDiff;
       return (
         b.completedModules - a.completedModules ||
-        b.points - a.points ||
+        (b.streakDays || 0) - (a.streakDays || 0) ||
         a.studentName.localeCompare(b.studentName, 'th')
       );
     }
@@ -567,6 +621,7 @@ export function sortLeaderboardTableEntries<T extends LeaderboardEntry>(
       const gradeDiff = (parseGradeSortKey(a.grade) - parseGradeSortKey(b.grade)) * dir;
       if (gradeDiff !== 0) return gradeDiff;
       return (
+        resolveAvg(b) - resolveAvg(a) ||
         b.points - a.points ||
         b.completedModules - a.completedModules ||
         a.studentName.localeCompare(b.studentName, 'th')
@@ -577,6 +632,7 @@ export function sortLeaderboardTableEntries<T extends LeaderboardEntry>(
       const modDiff = (a.completedModules - b.completedModules) * dir;
       if (modDiff !== 0) return modDiff;
       return (
+        resolveAvg(b) - resolveAvg(a) ||
         b.points - a.points ||
         (b.streakDays || 0) - (a.streakDays || 0) ||
         a.studentName.localeCompare(b.studentName, 'th')
@@ -587,6 +643,7 @@ export function sortLeaderboardTableEntries<T extends LeaderboardEntry>(
       const streakDiff = ((a.streakDays || 0) - (b.streakDays || 0)) * dir;
       if (streakDiff !== 0) return streakDiff;
       return (
+        resolveAvg(b) - resolveAvg(a) ||
         b.points - a.points ||
         b.completedModules - a.completedModules ||
         a.studentName.localeCompare(b.studentName, 'th')
@@ -597,6 +654,7 @@ export function sortLeaderboardTableEntries<T extends LeaderboardEntry>(
     const ptsDiff = (a.points - b.points) * dir;
     if (ptsDiff !== 0) return ptsDiff;
     return (
+      resolveAvg(b) - resolveAvg(a) ||
       b.completedModules - a.completedModules ||
       (b.streakDays || 0) - (a.streakDays || 0) ||
       a.studentName.localeCompare(b.studentName, 'th')

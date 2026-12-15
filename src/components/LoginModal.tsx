@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { UserProfile, TeacherRecord } from '../types/index.ts';
 import { AVATAR_OPTIONS } from '../data/learningData.ts';
 import { CategorizedAvatarSelector, AvatarSelectionPayload } from './CategorizedAvatarSelector.tsx';
+import { sanitizeStudentNickname } from '../utils/studentSearchUtils.ts';
 import {
   TARGET_SPREADSHEET_ID,
   STUDENTS_SHEET_TITLE,
@@ -17,7 +18,6 @@ import {
   getAdminProfileData,
 } from '../services/googleSheetsService.ts';
 import {
-  LogIn,
   UserCheck,
   UserPlus,
   ShieldCheck,
@@ -55,11 +55,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   pendingDestinationModule,
   isAdmin = false,
 }) => {
-  const [activeTab, setActiveTab] = useState<'existing' | 'google' | 'register'>('existing');
-
-  // Existing profile selection
-  const [selectedProfileId, setSelectedProfileId] = useState<string>(currentProfile.id || profiles[0]?.id || 'prof_1');
-  const [inputStudentId, setInputStudentId] = useState<string>('');
+  const [activeTab, setActiveTab] = useState<'google' | 'register'>('google');
 
   // Register new profile fields
   const [regName, setRegName] = useState('');
@@ -97,80 +93,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
   if (!isOpen) return null;
 
-  // 1. Login with Existing Profile or Student ID
-  const handleExistingLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsLoading(true);
-    setErrorMsg(null);
-
-    const baseProfile = profiles.find((p) => p.id === selectedProfileId) || profiles[0] || currentProfile;
-    const typedId = inputStudentId.trim();
-    const matchedByTypedId = typedId
-      ? profiles.find((p) => (p.studentId || '').trim().toLowerCase() === typedId.toLowerCase())
-      : undefined;
-
-    const finalStudentId = (typedId || matchedByTypedId?.studentId || baseProfile.studentId || '10241').trim();
-    const cleanIdSlug = finalStudentId.replace(/[^a-zA-Z0-9_-]/g, '_');
-    const isCustomNewId = Boolean(
-      typedId &&
-      !matchedByTypedId &&
-      typedId.toLowerCase() !== (baseProfile.studentId || '').trim().toLowerCase()
-    );
-
-    const targetProfile: UserProfile = {
-      ...(matchedByTypedId || baseProfile),
-      // Ensure id is never 'prof_1' / 'prof_2' / 'prof_3' so Google Sheet sync never skips this student!
-      id:
-        matchedByTypedId && !['prof_1', 'prof_2', 'prof_3'].includes(String(matchedByTypedId.id))
-          ? matchedByTypedId.id
-          : `stu_${cleanIdSlug}`,
-      studentId: finalStudentId,
-      name: isCustomNewId ? `นักเรียนรหัส ${finalStudentId}` : (matchedByTypedId?.name || baseProfile.name),
-      nickname: isCustomNewId ? finalStudentId : (matchedByTypedId?.nickname || baseProfile.nickname),
-      contactEmail:
-        matchedByTypedId?.contactEmail ||
-        (typedId.includes('@') ? typedId : `${finalStudentId}@${SCHOOL_DOMAIN}`),
-      role: 'student',
-    };
-
-    try {
-      if (syncChoice === 'sync') {
-        localStorage.setItem('coderkids_sync_to_sheets', 'sync');
-        const userEmail = targetProfile.contactEmail || `${targetProfile.studentId || 'student'}@${SCHOOL_DOMAIN}`;
-        try {
-          await saveProfileToGoogleSheet(
-            TARGET_SPREADSHEET_ID,
-            targetProfile,
-            65,
-            targetProfile.streakDays || 1,
-            [],
-            userEmail
-          );
-          await recordStudentLoginToGoogleSheet(
-            TARGET_SPREADSHEET_ID,
-            targetProfile,
-            userEmail,
-            `ลงชื่อเข้าใช้งานด้วยรหัสนักเรียน (${finalStudentId})`,
-            getModuleName(pendingDestinationModule)
-          );
-        } catch (e) {
-          console.warn('Google Sheet background login recording:', e);
-        }
-      } else {
-        localStorage.setItem('coderkids_sync_to_sheets', 'nosync');
-      }
-
-      onLoginSuccess(targetProfile);
-      confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
-      onClose();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'เกิดข้อผิดพลาดในการลงชื่อเข้าใช้');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // 2. Real Google OAuth Sign-In + Strict Email Verification against Google Sheet (Teachers & Students tabs)
+  // 1. Real Google OAuth Sign-In + Strict Email Verification against Google Sheet (Teachers & Students tabs)
   const handleGoogleLogin = async () => {
     setIsLoading(true);
     setErrorMsg(null);
@@ -244,10 +167,9 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             : '';
         const finalName = googleDisplayName || sheetRealName || emailPrefix;
         const finalNickname =
-          (matchedStudentFromSheet?.nickname && matchedStudentFromSheet.nickname !== emailPrefix
-            ? matchedStudentFromSheet.nickname
-            : '') ||
-          (googleDisplayName ? googleDisplayName.split(' ')[0] : '');
+          matchedStudentFromSheet?.nickname && matchedStudentFromSheet.nickname !== emailPrefix
+            ? sanitizeStudentNickname(finalName, matchedStudentFromSheet.nickname)
+            : '';
 
         verifiedProfile = {
           ...(matchedStudentFromSheet || {
@@ -383,9 +305,10 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             ? matchedStudentFromSheet.name.trim()
             : '';
         const finalName = customName || existingName || `นักเรียนรหัส ${emailPrefix}`;
-        const finalNickname =
-          matchedStudentFromSheet?.nickname ||
-          (customName ? customName.split(' ')[0] : emailPrefix);
+        const finalNickname = sanitizeStudentNickname(
+          finalName,
+          matchedStudentFromSheet?.nickname
+        );
 
         verifiedProfile = {
           ...(matchedStudentFromSheet || {
@@ -570,7 +493,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
               </span>
             ) : (
               <span>
-                ลงชื่อเข้าใช้งานด้วยโปรไฟล์นักเรียน หรือบัญชีโรงเรียน (@{SCHOOL_DOMAIN}) เพื่อเก็บข้อมูลลงใน Google Sheet
+                ลงชื่อเข้าใช้งานด้วยบัญชีโรงเรียน (@{SCHOOL_DOMAIN}) หรือสมัครนักเรียนใหม่เพื่อเก็บข้อมูลลงใน Google Sheet
               </span>
             )}
           </p>
@@ -599,24 +522,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           )}
         </div>
 
-        {/* Tabs: Existing Profile vs Google vs New Student */}
+        {/* Tabs: 1. School / Google Account, 2. Register New Student */}
         <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl text-xs font-bold">
           <button
             type="button"
-            onClick={() => setActiveTab('existing')}
-            className={`flex-1 py-2 px-2.5 rounded-xl transition-all whitespace-nowrap text-center ${
-              activeTab === 'existing'
-                ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-300 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            เลือกโปรไฟล์นักเรียน
-          </button>
-
-          <button
-            type="button"
             onClick={() => setActiveTab('google')}
-            className={`flex-1 py-2 px-2.5 rounded-xl transition-all whitespace-nowrap text-center ${
+            className={`flex-1 py-2 px-3 rounded-xl transition-all whitespace-nowrap text-center cursor-pointer ${
               activeTab === 'google'
                 ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -628,13 +539,13 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('register')}
-            className={`flex-1 py-2 px-2.5 rounded-xl transition-all whitespace-nowrap text-center ${
+            className={`flex-1 py-2 px-3 rounded-xl transition-all whitespace-nowrap text-center cursor-pointer ${
               activeTab === 'register'
                 ? 'bg-white dark:bg-slate-700 text-purple-700 dark:text-purple-300 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            + สมัครนักเรียนใหม่
+            สมัครนักเรียนใหม่
           </button>
         </div>
 
@@ -781,153 +692,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           );
         })()}
 
-        {/* TAB 1: Existing Profile Login */}
-        {activeTab === 'existing' && (
-          <form onSubmit={handleExistingLogin} className="space-y-4 text-xs sm:text-sm">
-            <div>
-              <label className="block font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
-                เลือกรายชื่อผู้เรียนของคุณ
-              </label>
-              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                {profiles.map((p) => {
-                  const isSelected = selectedProfileId === p.id;
-                  return (
-                    <div
-                      key={p.id}
-                      onClick={() => {
-                        setSelectedProfileId(p.id);
-                        if (p.studentId) setInputStudentId(p.studentId);
-                      }}
-                      className={`p-3 rounded-2xl border cursor-pointer transition-all flex items-center justify-between ${
-                        isSelected
-                          ? 'border-indigo-600 bg-indigo-50/70 dark:bg-indigo-950/60 ring-2 ring-indigo-500/30'
-                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="text-2xl">{p.avatarEmoji || '🐱'}</span>
-                        <div>
-                          <div className="font-bold text-slate-900 dark:text-white text-xs sm:text-sm">
-                            {p.name} {p.nickname ? `(${p.nickname})` : ''}
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-                            {p.studentId || 'CK-2569-042'} · {p.grade}
-                          </div>
-                        </div>
-                      </div>
-
-                      {isSelected && (
-                        <span className="w-6 h-6 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs">
-                          ✓
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Optional Student ID check */}
-            <div>
-              <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                รหัสประจำตัวนักเรียน (Student ID)
-              </label>
-              <input
-                type="text"
-                value={inputStudentId}
-                onChange={(e) => setInputStudentId(e.target.value)}
-                placeholder="เช่น CK-2569-042"
-                style={{ color: '#1d4ed8', caretColor: '#1d4ed8', backgroundColor: '#ffffff' }}
-                className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm font-mono font-bold text-blue-700 placeholder:text-slate-400"
-              />
-            </div>
-
-            {/* Google Sheets Sync Selector */}
-            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                  <span>การบันทึกข้อมูลลง Google Sheet:</span>
-                </label>
-                <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                  {syncChoice === 'sync' ? '🟢 บันทึกอัตโนมัติ' : '⚪ ไม่บันทึก'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSyncChoice('sync')}
-                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-2.5 ${
-                    syncChoice === 'sync'
-                      ? 'border-emerald-500 bg-emerald-50/90 dark:bg-emerald-950/60 ring-2 ring-emerald-500/30'
-                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/60'
-                  }`}
-                >
-                  <div
-                    className={`w-4 h-4 rounded-full mt-0.5 flex items-center justify-center shrink-0 border ${
-                      syncChoice === 'sync'
-                        ? 'border-emerald-600 bg-emerald-600 text-white'
-                        : 'border-slate-300 dark:border-slate-600'
-                    }`}
-                  >
-                    {syncChoice === 'sync' && <span className="text-[10px] font-bold">✓</span>}
-                  </div>
-                  <div>
-                    <div className="font-bold text-slate-900 dark:text-white text-xs">
-                      บันทึกลง Google Sheet
-                    </div>
-                    <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
-                      ส่งข้อมูลผู้เรียนและประวัติเข้าแท็บ Students &amp; Logs
-                    </p>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSyncChoice('nosync')}
-                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-2.5 ${
-                    syncChoice === 'nosync'
-                      ? 'border-indigo-500 bg-indigo-50/90 dark:bg-indigo-950/60 ring-2 ring-indigo-500/30'
-                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/60'
-                  }`}
-                >
-                  <div
-                    className={`w-4 h-4 rounded-full mt-0.5 flex items-center justify-center shrink-0 border ${
-                      syncChoice === 'nosync'
-                        ? 'border-indigo-600 bg-indigo-600 text-white'
-                        : 'border-slate-300 dark:border-slate-600'
-                    }`}
-                  >
-                    {syncChoice === 'nosync' && <span className="text-[10px] font-bold">✓</span>}
-                  </div>
-                  <div>
-                    <div className="font-bold text-slate-900 dark:text-white text-xs">
-                      ไม่บันทึกลงกูเกิลชีต
-                    </div>
-                    <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
-                      เข้าเรียนทันที ไม่ส่งข้อมูลเข้าชีตและไม่ขอสิทธิ์
-                    </p>
-                  </div>
-                </button>
-              </div>
-            </div>
-
-            <div className="pt-2">
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-2xl text-xs sm:text-sm shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-              >
-                <LogIn className="w-4 h-4" />
-                <span>{isLoading ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบและเริ่มเรียนบทเรียน'}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* TAB 2: Official Google OAuth Login (Primary Cloud Sync) + Direct School Email Fallback */}
+        {/* TAB 1: Official Google OAuth Login (Primary Cloud Sync) + Direct School Email Fallback */}
         {activeTab === 'google' && (
           <div className="space-y-4 py-1">
             {/* Primary: Official Google OAuth Sign-In Card (Syncs to Cloud Firestore & Teacher Reports) */}

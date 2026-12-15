@@ -13,7 +13,7 @@ import {
   savePorPor5RecordsToFirestore,
 } from '../services/firestoreService.ts';
 import type { LocalExamAttemptRecord } from './examHistoryStore.ts';
-import { parseThaiGradeAndRoom } from './studentSearchUtils.ts';
+import { parseThaiGradeAndRoom, sanitizeStudentNickname } from './studentSearchUtils.ts';
 import { normalizeStudentMatchName } from './competencyAssessment.ts';
 
 function isExcludedNonStudentProfile(p?: Partial<UserProfile> | null): boolean {
@@ -650,7 +650,7 @@ function buildRecordFromStudentData(params: {
     id: params.id,
     studentId: params.studentId,
     name: params.name,
-    nickname: params.nickname,
+    nickname: sanitizeStudentNickname(params.name, params.nickname),
     gradeLevelTag,
     room,
     fullGradeText,
@@ -823,7 +823,7 @@ export function getImmediatePorPor5Roster(options: {
         id: curr.id || `active_${key}`,
         studentId: curr.studentId || '10894',
         name: curr.name,
-        nickname: curr.nickname || 'ผู้เรียนปัจจุบัน',
+        nickname: sanitizeStudentNickname(curr.name, curr.nickname),
         rawGrade: curr.grade || 'ป.5/1',
         school: curr.school || 'โรงเรียนอนุบาลนราธิวาส',
         avatarEmoji: curr.avatarEmoji || '🐱',
@@ -1172,7 +1172,9 @@ export async function syncPorPor5RosterWithCloud(options: {
               prev.studentId && !prev.studentId.startsWith('FS-')
                 ? prev.studentId
                 : stu.studentId || prev.studentId,
-            nickname: prev.nickname || stu.nickname,
+            nickname:
+              sanitizeStudentNickname(prev.name, prev.nickname) ||
+              sanitizeStudentNickname(prev.name, stu.nickname),
             avatarEmoji: stu.avatarEmoji || prev.avatarEmoji,
             email: stu.email || prev.email,
             school: stu.school || prev.school,

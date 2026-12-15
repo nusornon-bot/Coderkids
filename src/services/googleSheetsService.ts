@@ -8,6 +8,7 @@ import {
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { UserProfile, AchievementBadge, DailyJournalEntry, TeacherRecord } from '../types/index.ts';
+import { formatStudentDisplayName, sanitizeStudentNickname } from '../utils/studentSearchUtils.ts';
 
 export const TARGET_SPREADSHEET_ID = '1tWcZ4OaGZKOcX1PEvVNadyf9mM_igaKcF3ZV_b3L7Ng';
 export const STUDENTS_SHEET_TITLE = 'Students';
@@ -798,8 +799,8 @@ function parseStudentRows(rows: string[][]): UserProfile[] {
     let nickname = '';
     const matchNick = rawName.match(/\(([^)]+)\)/);
     if (matchNick) {
-      nickname = matchNick[1].trim();
       cleanName = rawName.replace(/\([^)]+\)/, '').trim();
+      nickname = sanitizeStudentNickname(cleanName, matchNick[1].trim());
     }
 
     // Parse Avatar Emoji
@@ -1067,7 +1068,7 @@ export const saveProfileToGoogleSheet = async (
     second: '2-digit',
   });
 
-  const displayName = profile.name + (profile.nickname ? ` (${profile.nickname})` : '');
+  const displayName = formatStudentDisplayName(profile.name, profile.nickname);
   const displayBio =
     (profile.bio || '') +
     (profile.motto ? ` | คติ: ${profile.motto}` : '');
@@ -1696,7 +1697,7 @@ export const recordStudentLoginToGoogleSheet = async (
     timeZone: 'Asia/Bangkok',
   }).replace('T', ' ');
 
-  const displayName = profile.name + (profile.nickname ? ` (${profile.nickname})` : '');
+  const displayName = formatStudentDisplayName(profile.name, profile.nickname);
   const emailValue = userEmail || profile.contactEmail || auth.currentUser?.email || 'นักเรียน Coder Kids';
 
   const rowValues = [
@@ -1898,7 +1899,7 @@ export const batchSyncLogsToGoogleSheet = async (
           : stu.completedModulesCount || 0;
         localLogs.push({
           timestamp: stu.updatedAtLabel || nowThai,
-          studentName: stu.displayName + (stu.nickname ? ` (${stu.nickname})` : ''),
+          studentName: formatStudentDisplayName(stu.displayName, stu.nickname),
           grade: stu.grade || 'ป.4/1',
           school: stu.school || 'โรงเรียนอนุบาลนราธิวาส',
           avatar: stu.avatarEmoji || '🐱',

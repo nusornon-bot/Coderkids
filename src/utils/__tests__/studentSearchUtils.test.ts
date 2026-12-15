@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   computePorPor5AggregateStats,
+  formatStudentDisplayName,
   getCompetencyQualityMeta,
   matchesFlexibleSearch,
   normalizeThaiSearchText,
   parseThaiGradeAndRoom,
+  sanitizeStudentNickname,
   sortThaiRoomLabels,
 } from '../studentSearchUtils.ts';
 import { parseGradeAndRoom } from '../porPor5SyncStore.ts';
@@ -280,6 +282,35 @@ describe('studentSearchUtils', () => {
       });
       expect(resP5).toHaveLength(1);
       expect(resP5[0].studentName).toBe('ด.ญ. น้ำใส');
+    });
+  });
+
+  describe('sanitizeStudentNickname & formatStudentDisplayName', () => {
+    it('strips Google-generated prefix+first-name nicknames that duplicate the student name', () => {
+      expect(sanitizeStudentNickname('เด็กชาย นรบดี ขุนจันทร์', 'เด็กชายนรบดี')).toBe('');
+      expect(sanitizeStudentNickname('เด็กชาย มูฮัมหมัดนาซรี อาแว', 'เด็กชายมูฮัมหมัดนาซรี')).toBe('');
+      expect(sanitizeStudentNickname('เด็กหญิง กานดา รักดี', 'ด.ญ.กานดา')).toBe('');
+      expect(sanitizeStudentNickname('เด็กชาย นรบดี ขุนจันทร์', 'นรบดี')).toBe('');
+      expect(sanitizeStudentNickname('เด็กชาย นรบดี ขุนจันทร์', 'เด็กชาย นรบดี ขุนจันทร์')).toBe('');
+      expect(formatStudentDisplayName('เด็กชาย นรบดี ขุนจันทร์', 'เด็กชายนรบดี')).toBe(
+        'เด็กชาย นรบดี ขุนจันทร์'
+      );
+      expect(formatStudentDisplayName('เด็กชาย มูฮัมหมัดนาซรี อาแว', 'เด็กชายมูฮัมหมัดนาซรี')).toBe(
+        'เด็กชาย มูฮัมหมัดนาซรี อาแว'
+      );
+    });
+
+    it('strips placeholder labels and numeric student IDs', () => {
+      expect(sanitizeStudentNickname('เด็กชาย นรบดี ขุนจันทร์', 'ผู้เรียนปัจจุบัน')).toBe('');
+      expect(sanitizeStudentNickname('เด็กชาย นรบดี ขุนจันทร์', '11858')).toBe('');
+    });
+
+    it('preserves genuine distinct nicknames', () => {
+      expect(sanitizeStudentNickname('เด็กชาย นรบดี ขุนจันทร์', 'ภีม')).toBe('ภีม');
+      expect(sanitizeStudentNickname('ด.ช. ภัทรพล เจริญศิลป์', 'ภัทร')).toBe('ภัทร');
+      expect(formatStudentDisplayName('ด.ช. ภัทรพล เจริญศิลป์', 'ภัทร')).toBe(
+        'ด.ช. ภัทรพล เจริญศิลป์ (ภัทร)'
+      );
     });
   });
 });

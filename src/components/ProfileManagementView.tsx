@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { UserProfile, AchievementBadge, TeacherRecord } from '../types/index.ts';
+import { sanitizeStudentNickname } from '../utils/studentSearchUtils.ts';
 import {
   AVATAR_OPTIONS,
   PROFILE_THEMES,
@@ -451,10 +452,9 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
             : '';
         const finalName = googleDisplayName || sheetRealName || emailPrefix;
         const finalNickname =
-          (matchedStudent?.nickname && matchedStudent.nickname !== emailPrefix
-            ? matchedStudent.nickname
-            : '') ||
-          (googleDisplayName ? googleDisplayName.split(' ')[0] : '');
+          matchedStudent?.nickname && matchedStudent.nickname !== emailPrefix
+            ? sanitizeStudentNickname(finalName, matchedStudent.nickname)
+            : '';
 
         const studentProfileToSave: UserProfile = {
           ...(matchedStudent || profile),
