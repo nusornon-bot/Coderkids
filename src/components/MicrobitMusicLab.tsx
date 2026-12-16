@@ -755,9 +755,9 @@ export const MicrobitMusicLab: React.FC<MicrobitMusicLabProps> = ({
     soundEffects.play('click');
     playTone(note.freq, 0.35, `${note.name} (${note.solfege})`);
 
-    // Check Quest 1: Playing notes C4, E4, G4, C5 (School Bell)
+    // Check Quest 1: Countdown Rocket notes C4, C4, C4, C5
     if (note.id === 'C5' && !completedQuests['quest_bell']) {
-      // Checked dynamically or via sequencer
+      // Checked dynamically via preset playback or sequencer grid
     }
   };
 
@@ -947,6 +947,15 @@ export const MicrobitMusicLab: React.FC<MicrobitMusicLabProps> = ({
         }
       }
 
+      // Check Quest 1: Countdown Rocket sequence (preset countdown_beep or C4-C4-C4-C5)
+      const nonNullSeq = sequence.filter(Boolean);
+      const isCountdownSequence =
+        activePresetId === 'countdown_beep' ||
+        (nonNullSeq.length >= 4 && nonNullSeq.slice(0, 4).join(',') === 'C4,C4,C4,C5');
+      if (isCountdownSequence && stepCounter === 15 && !completedQuests['quest_bell']) {
+        triggerQuestComplete('quest_bell', 'นับถอยหลังปล่อยจรวด (Countdown 3-2-1)');
+      }
+
       // Check Quest: Finished Happy Birthday sequence
       if (activePresetId === 'birthday' && stepCounter === 15 && !completedQuests['quest_birthday']) {
         triggerQuestComplete('quest_birthday', 'ทำนองวันเกิดสุขสันต์ (Happy Birthday)');
@@ -976,14 +985,14 @@ export const MicrobitMusicLab: React.FC<MicrobitMusicLabProps> = ({
         }
       }
 
-      // Check Quest 1: School chime sequence
+      // Check Quest 1: Countdown Rocket sequence (C4-C4-C4-C5)
       const nonNull = next.filter(Boolean);
       if (
         nonNull.length >= 4 &&
-        nonNull.slice(0, 4).join(',') === 'C4,E4,G4,C5' &&
+        nonNull.slice(0, 4).join(',') === 'C4,C4,C4,C5' &&
         !completedQuests['quest_bell']
       ) {
-        triggerQuestComplete('quest_bell', 'เสียงระฆังโรงเรียน (C4-E4-G4-C5)');
+        triggerQuestComplete('quest_bell', 'นับถอยหลังปล่อยจรวด (C4-C4-C4-C5)');
       }
 
       return next;
@@ -2369,7 +2378,7 @@ while True:
           >
             <div className="flex items-center justify-between mb-1.5">
               <span className="font-bold flex items-center gap-1.5">
-                <span>🔔</span> 1. เสียงระฆังโรงเรียน
+                <span>🚀</span> 1. นับถอยหลังปล่อยจรวด
               </span>
               {completedQuests['quest_bell'] ? (
                 <span className="text-[10px] bg-emerald-500 text-white px-2 py-0.5 rounded-full font-bold">✓ ผ่านแล้ว</span>
@@ -2378,7 +2387,7 @@ while True:
               )}
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              เรียงโน้ต 4 ตัวแรกเป็น C4 → E4 → G4 → C5 ในตาราง Sequencer
+              โหลดเพลงสำเร็จรูป &quot;นับถอยหลังปล่อยจรวด (Countdown 3-2-1)&quot; แล้วเล่นให้จบ หรือเรียงโน้ต 4 ตัวแรกเป็น C4 → C4 → C4 → C5
             </p>
           </div>
 
@@ -2526,7 +2535,7 @@ while True:
                 {/* Quick naming chips */}
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   <span className="text-[10px] text-slate-400">ไอเดียชื่อ:</span>
-                  {['เสียงระฆังโรงเรียน', 'ซาวด์เอฟเฟกต์กระโดด', 'เพลงประจำทีม', 'ทำนองแห่งชัยชนะ'].map((chip) => (
+                  {['นับถอยหลังปล่อยจรวด', 'ซาวด์เอฟเฟกต์กระโดด', 'เพลงประจำทีม', 'ทำนองแห่งชัยชนะ'].map((chip) => (
                     <button
                       key={chip}
                       type="button"

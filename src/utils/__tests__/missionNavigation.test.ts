@@ -158,7 +158,12 @@ describe('missionNavigation', () => {
     expect(afterPdpaLab.moduleKey).toBe('safety');
     expect(afterPdpaLab.subTab).toBe('pdpa');
 
-    const afterLastSafety = getNextMissionStep('safety', 'digitalCitizenship');
+    const afterDigitalCitizenship = getNextMissionStep('safety', 'digitalCitizenship');
+    expect(afterDigitalCitizenship.type).toBe('subTab');
+    expect(afterDigitalCitizenship.moduleKey).toBe('safety');
+    expect(afterDigitalCitizenship.subTab).toBe('quiz');
+
+    const afterLastSafety = getNextMissionStep('safety', 'quiz');
     expect(afterLastSafety.type).toBe('module');
     expect(afterLastSafety.moduleKey).toBe('thinking');
     expect(afterLastSafety.subTab).toBe('pillars');
@@ -174,8 +179,10 @@ describe('missionNavigation', () => {
       'searchLab'
     );
     expect(findSubMissionByActivityId('thinking', 'mod2_algo_maze_lv2')?.subTab).toBe('puzzle');
-    expect(findSubMissionByActivityId('codingLab', 'mod3_music_lab_quest_quest_bell')?.subTab).toBe(
-      'musicLab'
+    const musicMeta = findSubMissionByActivityId('codingLab', 'mod3_music_lab_quest_quest_bell');
+    expect(musicMeta?.subTab).toBe('musicLab');
+    expect(musicMeta?.partLabels?.['mod3_music_lab_quest_quest_bell']).toContain(
+      'นับถอยหลังปล่อยจรวด'
     );
   });
 });

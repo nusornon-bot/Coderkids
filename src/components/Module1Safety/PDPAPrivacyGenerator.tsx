@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { printElementInIframe } from '../../utils/printDocument.ts';
+import { normalizeClonedDocForHtml2Canvas } from '../../utils/html2canvasColorFix.ts';
 
 interface PDPAPrivacyGeneratorProps {
   currentProfile?: UserProfile;
@@ -176,6 +177,9 @@ export const PDPAPrivacyGenerator: React.FC<PDPAPrivacyGeneratorProps> = ({
         backgroundColor: '#ffffff',
         logging: false,
         windowWidth: 1024,
+        onclone: (clonedDoc, clonedEl) => {
+          normalizeClonedDocForHtml2Canvas(clonedDoc, clonedEl);
+        },
       });
 
       const imgData = canvas.toDataURL('image/png');

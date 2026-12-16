@@ -1072,6 +1072,120 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
           <div className="mt-4 w-full max-w-[420px] p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 text-center font-medium">
             {statusMessage}
           </div>
+
+          {/* Custom MakeCode Block Composer */}
+          <div className="mt-6 w-full p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3 text-left">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <Layers className="w-4 h-4 text-indigo-600" />
+                  <span>ต่อบล็อกคำสั่ง MakeCode ด้วยตัวเอง (Custom Block Composer)</span>
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  เลือกเหตุการณ์เริ่มต้นและเรียงคำสั่งให้บอร์ด Micro:bit ทำงานตามลำดับจริง
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isRunningCustomBlocks || customBlocks.length === 0}
+                onClick={() => void runCustomBlockSequence()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5 fill-white" />
+                <span>{isRunningCustomBlocks ? 'กำลังทำงาน...' : 'รันบล็อกที่ต่อเอง'}</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-slate-700">เมื่อเกิดเหตุการณ์:</span>
+              {(
+                [
+                  { id: 'on_start', label: 'เริ่มโปรแกรม (On Start)' },
+                  { id: 'on_button_a', label: 'กดปุ่ม A' },
+                  { id: 'on_button_b', label: 'กดปุ่ม B' },
+                  { id: 'on_shake', label: 'เขย่าบอร์ด' },
+                ] as const
+              ).map((tr) => (
+                <button
+                  key={tr.id}
+                  type="button"
+                  onClick={() => setCustomTrigger(tr.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer border ${
+                    customTrigger === tr.id
+                      ? 'bg-sky-600 text-white border-sky-600'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {tr.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { kind: 'show_heart', label: '+ แสดงหัวใจ ❤️' },
+                  { kind: 'show_smiley', label: '+ แสดงหน้ายิ้ม 😊' },
+                  { kind: 'show_duck', label: '+ แสดงเป็ดน้อย 🦆' },
+                  { kind: 'show_number', label: '+ แสดงตัวเลข 7', value: 7 },
+                  { kind: 'play_tone', label: '+ เล่นเสียงโน้ต', value: 659 },
+                  { kind: 'pause_300', label: '+ หน่วงเวลา 0.3s' },
+                  { kind: 'clear_leds', label: '+ ล้างหน้าจอ' },
+                ] as Array<{ kind: CustomBlockKind; label: string; value?: number }>
+              ).map((opt) => (
+                <button
+                  key={opt.kind}
+                  type="button"
+                  onClick={() =>
+                    setCustomBlocks((prev) => [
+                      ...prev,
+                      { id: `cb_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, kind: opt.kind, value: opt.value },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3 text-indigo-500" />
+                  <span>{opt.label.replace('+ ', '')}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded-xl bg-white border border-slate-200 min-h-[48px]">
+              {customBlocks.length === 0 ? (
+                <span className="text-[11px] text-slate-400">คลิกปุ่มด้านบนเพื่อเพิ่มบล็อกคำสั่ง...</span>
+              ) : (
+                customBlocks.map((blk, idx) => (
+                  <div
+                    key={blk.id}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px] font-bold"
+                  >
+                    <span className="text-indigo-400 font-mono">{idx + 1}.</span>
+                    <span>
+                      {blk.kind === 'show_heart' && 'แสดง ❤️'}
+                      {blk.kind === 'show_smiley' && 'แสดง 😊'}
+                      {blk.kind === 'show_duck' && 'แสดง 🦆'}
+                      {blk.kind === 'show_number' && `เลข ${blk.value ?? 7}`}
+                      {blk.kind === 'play_tone' && `โน้ต ${blk.value ?? 523}Hz`}
+                      {blk.kind === 'pause_300' && 'รอ 300ms'}
+                      {blk.kind === 'clear_leds' && 'ล้างจอ'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCustomBlocks((prev) => prev.filter((item) => item.id !== blk.id))}
+                      className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                      aria-label="ลบบล็อก"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <pre className="p-3 rounded-xl bg-slate-900 text-emerald-300 font-mono text-[11px] overflow-x-auto">
+              {buildCustomBlocksCodeSummary()}
+            </pre>
+          </div>
         </div>
 
         {/* Right: Sensor Sliders and Dynamic MakeCode Explanation */}
@@ -1443,189 +1557,71 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
               </div>
             );
           })()}
-        </div>
-      </div>
-
-      {/* Custom MakeCode Block Composer + AI Vision Sensor Bridge */}
-      <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Custom MakeCode Block Composer */}
-        <div className="lg:col-span-7 p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h4 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                <Layers className="w-4 h-4 text-indigo-600" />
-                <span>ต่อบล็อกคำสั่ง MakeCode ด้วยตัวเอง (Custom Block Composer)</span>
-              </h4>
-              <p className="text-[11px] text-slate-500">
-                เลือกเหตุการณ์เริ่มต้นและเรียงคำสั่งให้บอร์ด Micro:bit ทำงานตามลำดับจริง
-              </p>
+          {/* Kids AI Studio Vision Sensor Bridge */}
+          <div className="p-5 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-bold text-indigo-950 flex items-center gap-1.5">
+                  <Brain className="w-4 h-4 text-indigo-600" />
+                  <span>เซ็นเซอร์ AI Vision (เชื่อมจาก Kids AI Studio)</span>
+                </h4>
+                <p className="text-[11px] text-indigo-700">
+                  ใช้โมเดล AI ที่นักเรียนเทรนเองมาสั่งงานไฟ LED และลำโพง Micro:bit
+                </p>
+              </div>
             </div>
-            <button
-              type="button"
-              disabled={isRunningCustomBlocks || customBlocks.length === 0}
-              onClick={() => void runCustomBlockSequence()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-            >
-              <Play className="w-3.5 h-3.5 fill-white" />
-              <span>{isRunningCustomBlocks ? 'กำลังทำงาน...' : 'รันบล็อกที่ต่อเอง'}</span>
-            </button>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="font-semibold text-slate-700">เมื่อเกิดเหตุการณ์:</span>
-            {(
-              [
-                { id: 'on_start', label: 'เริ่มโปรแกรม (On Start)' },
-                { id: 'on_button_a', label: 'กดปุ่ม A' },
-                { id: 'on_button_b', label: 'กดปุ่ม B' },
-                { id: 'on_shake', label: 'เขย่าบอร์ด' },
-              ] as const
-            ).map((tr) => (
-              <button
-                key={tr.id}
-                type="button"
-                onClick={() => setCustomTrigger(tr.id)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer border ${
-                  customTrigger === tr.id
-                    ? 'bg-sky-600 text-white border-sky-600'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                {tr.label}
-              </button>
-            ))}
-          </div>
+            {bridgeMeta?.hasBundle ? (
+              <div className="space-y-2.5">
+                <div className="p-2.5 rounded-xl bg-white border border-indigo-200 text-xs">
+                  <div className="font-bold text-slate-900">โมเดลที่เชื่อมต่อ: {bridgeMeta.missionTitle}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    ความแม่นยำฝึกสอน {bridgeMeta.trainingAccuracy}% · {bridgeMeta.classes.length} คลาส (
+                    {bridgeMeta.classes.map((c) => c.shortName).join(', ')})
+                  </div>
+                </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                { kind: 'show_heart', label: '+ แสดงหัวใจ ❤️' },
-                { kind: 'show_smiley', label: '+ แสดงหน้ายิ้ม 😊' },
-                { kind: 'show_duck', label: '+ แสดงเป็ดน้อย 🦆' },
-                { kind: 'show_number', label: '+ แสดงตัวเลข 7', value: 7 },
-                { kind: 'play_tone', label: '+ เล่นเสียงโน้ต', value: 659 },
-                { kind: 'pause_300', label: '+ หน่วงเวลา 0.3s' },
-                { kind: 'clear_leds', label: '+ ล้างหน้าจอ' },
-              ] as Array<{ kind: CustomBlockKind; label: string; value?: number }>
-            ).map((opt) => (
-              <button
-                key={opt.kind}
-                type="button"
-                onClick={() =>
-                  setCustomBlocks((prev) => [
-                    ...prev,
-                    { id: `cb_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, kind: opt.kind, value: opt.value },
-                  ])
-                }
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 text-[11px] font-semibold text-slate-700 cursor-pointer"
-              >
-                <Plus className="w-3 h-3 text-indigo-500" />
-                <span>{opt.label.replace('+ ', '')}</span>
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded-xl bg-white border border-slate-200 min-h-[48px]">
-            {customBlocks.length === 0 ? (
-              <span className="text-[11px] text-slate-400">คลิกปุ่มด้านบนเพื่อเพิ่มบล็อกคำสั่ง...</span>
-            ) : (
-              customBlocks.map((blk, idx) => (
-                <div
-                  key={blk.id}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px] font-bold"
-                >
-                  <span className="text-indigo-400 font-mono">{idx + 1}.</span>
-                  <span>
-                    {blk.kind === 'show_heart' && 'แสดง ❤️'}
-                    {blk.kind === 'show_smiley' && 'แสดง 😊'}
-                    {blk.kind === 'show_duck' && 'แสดง 🦆'}
-                    {blk.kind === 'show_number' && `เลข ${blk.value ?? 7}`}
-                    {blk.kind === 'play_tone' && `โน้ต ${blk.value ?? 523}Hz`}
-                    {blk.kind === 'pause_300' && 'รอ 300ms'}
-                    {blk.kind === 'clear_leds' && 'ล้างจอ'}
-                  </span>
+                <div className="flex flex-wrap gap-2">
+                  <label className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>อัปโหลดภาพสั่งงาน AI</span>
+                    <input type="file" accept="image/*" onChange={handleAiImageUpload} className="hidden" />
+                  </label>
                   <button
                     type="button"
-                    onClick={() => setCustomBlocks((prev) => prev.filter((item) => item.id !== blk.id))}
-                    className="text-slate-400 hover:text-rose-600 cursor-pointer"
-                    aria-label="ลบบล็อก"
+                    onClick={() => void handleToggleAiCamera()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-indigo-300 text-indigo-700 text-xs font-bold cursor-pointer"
                   >
-                    <Trash2 className="w-3 h-3" />
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>{isAiCameraOpen ? 'ปิดกล้อง' : 'ใช้กล้องทายภาพ'}</span>
                   </button>
                 </div>
-              ))
+
+                {isAiCameraOpen && (
+                  <div className="space-y-2">
+                    <video ref={aiVideoRef} className="w-full h-36 object-cover rounded-xl bg-slate-900" muted playsInline />
+                    <button
+                      type="button"
+                      onClick={() => void handleCaptureAiCameraAndRun()}
+                      className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      📸 สแกนภาพนี้สั่งงาน Micro:bit
+                    </button>
+                  </div>
+                )}
+
+                {aiVisionResult && (
+                  <div className="p-2.5 rounded-xl bg-emerald-100 border border-emerald-300 text-xs text-emerald-950 font-bold">
+                    🤖 ทายผลได้: {aiVisionResult.className} ({aiVisionResult.confidence}%) → แสดงรูปแบบที่ {aiVisionResult.classIdx + 1} บนบอร์ดแล้ว!
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl bg-white/80 border border-indigo-200 text-[11px] text-slate-600 leading-relaxed">
+                ยังไม่ได้เชื่อมต่อโมเดลจาก <strong>Kids AI Studio</strong> — เปิดห้องเรียน AI Vision Studio เทรนโมเดลแยกภาพ แล้วกดปุ่ม &ldquo;เชื่อมโมเดลสู่ Scratch &amp; Micro:bit&rdquo; ได้เลยครับ
+              </div>
             )}
           </div>
-
-          <pre className="p-3 rounded-xl bg-slate-900 text-emerald-300 font-mono text-[11px] overflow-x-auto">
-            {buildCustomBlocksCodeSummary()}
-          </pre>
-        </div>
-
-        {/* Kids AI Studio Vision Sensor Bridge */}
-        <div className="lg:col-span-5 p-5 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-3">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <h4 className="text-sm font-bold text-indigo-950 flex items-center gap-1.5">
-                <Brain className="w-4 h-4 text-indigo-600" />
-                <span>เซ็นเซอร์ AI Vision (เชื่อมจาก Kids AI Studio)</span>
-              </h4>
-              <p className="text-[11px] text-indigo-700">
-                ใช้โมเดล AI ที่นักเรียนเทรนเองมาสั่งงานไฟ LED และลำโพง Micro:bit
-              </p>
-            </div>
-          </div>
-
-          {bridgeMeta?.hasBundle ? (
-            <div className="space-y-2.5">
-              <div className="p-2.5 rounded-xl bg-white border border-indigo-200 text-xs">
-                <div className="font-bold text-slate-900">โมเดลที่เชื่อมต่อ: {bridgeMeta.missionTitle}</div>
-                <div className="text-[11px] text-slate-500 mt-0.5">
-                  ความแม่นยำฝึกสอน {bridgeMeta.trainingAccuracy}% · {bridgeMeta.classes.length} คลาส (
-                  {bridgeMeta.classes.map((c) => c.shortName).join(', ')})
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                <label className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>อัปโหลดภาพสั่งงาน AI</span>
-                  <input type="file" accept="image/*" onChange={handleAiImageUpload} className="hidden" />
-                </label>
-                <button
-                  type="button"
-                  onClick={() => void handleToggleAiCamera()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-indigo-300 text-indigo-700 text-xs font-bold cursor-pointer"
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>{isAiCameraOpen ? 'ปิดกล้อง' : 'ใช้กล้องทายภาพ'}</span>
-                </button>
-              </div>
-
-              {isAiCameraOpen && (
-                <div className="space-y-2">
-                  <video ref={aiVideoRef} className="w-full h-36 object-cover rounded-xl bg-slate-900" muted playsInline />
-                  <button
-                    type="button"
-                    onClick={() => void handleCaptureAiCameraAndRun()}
-                    className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-                  >
-                    📸 สแกนภาพนี้สั่งงาน Micro:bit
-                  </button>
-                </div>
-              )}
-
-              {aiVisionResult && (
-                <div className="p-2.5 rounded-xl bg-emerald-100 border border-emerald-300 text-xs text-emerald-950 font-bold">
-                  🤖 ทายผลได้: {aiVisionResult.className} ({aiVisionResult.confidence}%) → แสดงรูปแบบที่ {aiVisionResult.classIdx + 1} บนบอร์ดแล้ว!
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="p-3 rounded-xl bg-white/80 border border-indigo-200 text-[11px] text-slate-600 leading-relaxed">
-              ยังไม่ได้เชื่อมต่อโมเดลจาก <strong>Kids AI Studio</strong> — เปิดห้องเรียน AI Vision Studio เทรนโมเดลแยกภาพ แล้วกดปุ่ม &ldquo;เชื่อมโมเดลสู่ Scratch &amp; Micro:bit&rdquo; ได้เลยครับ
-            </div>
-          )}
         </div>
       </div>
 

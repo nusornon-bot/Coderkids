@@ -56,6 +56,7 @@ import { AudioNarratorButton } from './AudioNarratorButton.tsx';
 import { DailyLearningActivityStreakChart } from './DailyLearningActivityStreakChart.tsx';
 import { VisualSyllabusOverview } from './VisualSyllabusOverview.tsx';
 import { PointsSummaryCard } from './PointsSummaryCard.tsx';
+import { PendingMissionsReport } from './PendingMissionsReport.tsx';
 import { TeacherRealtimeNotificationPanel } from './TeacherRealtimeNotificationPanel.tsx';
 import { STEM_PROJECTS } from './StemProjectHub.tsx';
 import { STEM_PACKS } from './StemPacksModal.tsx';
@@ -134,6 +135,7 @@ interface DashboardProps {
   onOpenFullMockOnet?: () => void;
   battlePoints?: LiveBattlePointsState;
   showcaseProjects?: readonly ShowcaseProject[];
+  claimedActivities?: readonly string[];
 }
 
 export const getGoalDestination = (goalText: string, category?: string) => {
@@ -299,6 +301,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onOpenFullMockOnet,
   battlePoints,
   showcaseProjects = [],
+  claimedActivities,
 }) => {
   const [activeCategory, setActiveCategory] = useState<
     'all' | 'curriculum' | 'labs' | 'onet' | 'stem' | 'progress' | 'teacher'
@@ -3230,6 +3233,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 profile={profile}
                 onNavigate={onNavigate}
                 onOpenCertificate={onOpenCertificate}
+              />
+
+              <PendingMissionsReport
+                claimedActivities={claimedActivities}
+                onNavigate={onNavigate}
               />
 
               <PointsSummaryCard

@@ -2852,6 +2852,7 @@ export default function App() {
             onOpenParentSummary={() => setIsParentSummaryOpen(true)}
             onOpenFullMockOnet={() => setIsFullMockOnetOpen(true)}
             showcaseProjects={projects}
+            claimedActivities={claimedActivities}
           />
         )}
 

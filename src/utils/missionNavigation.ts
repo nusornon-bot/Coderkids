@@ -123,28 +123,9 @@ export const MODULE_SUBMISSIONS: Record<CoreModuleKey, SubMissionMeta[]> = {
     },
     {
       moduleKey: 'safety',
-      subTab: 'quiz',
-      order: 6,
-      label: '6. แบบทดสอบ',
-      activityKey: 'mod1_safety_quiz',
-      matchPrefix: true,
-      requiredActivityIds: [
-        'mod1_safety_quiz',
-        'mod1_safety_quiz_pdpa-safety',
-        'mod1_safety_quiz_digital-citizenship',
-      ],
-      partLabels: {
-        mod1_safety_quiz: 'แบบทดสอบปรนัย 13 ข้อ',
-        'mod1_safety_quiz_pdpa-safety': 'เลือกตอบเชิงซ้อน ชุดที่ 1 (PDPA)',
-        'mod1_safety_quiz_digital-citizenship': 'เลือกตอบเชิงซ้อน ชุดที่ 2 (พลเมืองดิจิทัล & AI)',
-      },
-      doneKey: 'mission_done_safety_quiz',
-    },
-    {
-      moduleKey: 'safety',
       subTab: 'pdpaGenerator',
-      order: 7,
-      label: '📜 7. สร้างหนังสือยินยอม PDPA',
+      order: 6,
+      label: '📜 6. สร้างหนังสือยินยอม PDPA',
       badgeText: 'PDF',
       badgeTone: 'emerald',
       activityKey: 'mod1_pdpa_generator',
@@ -153,8 +134,8 @@ export const MODULE_SUBMISSIONS: Record<CoreModuleKey, SubMissionMeta[]> = {
     {
       moduleKey: 'safety',
       subTab: 'digitalCitizenship',
-      order: 8,
-      label: '🌐 8. พลเมืองดิจิทัล (8 ภารกิจ)',
+      order: 7,
+      label: '🌐 7. พลเมืองดิจิทัล (8 ภารกิจ)',
       activityKey: 'mod1_dc_mission_',
       matchPrefix: true,
       requiredActivityIds: [
@@ -178,6 +159,25 @@ export const MODULE_SUBMISSIONS: Record<CoreModuleKey, SubMissionMeta[]> = {
         mod1_dc_mission_rightsHelp: 'ภารกิจ 8: พ.ร.บ. คอมฯ & การ์ดฉุกเฉิน',
       },
       doneKey: 'mission_done_safety_digitalCitizenship',
+    },
+    {
+      moduleKey: 'safety',
+      subTab: 'quiz',
+      order: 8,
+      label: '8. แบบทดสอบ',
+      activityKey: 'mod1_safety_quiz',
+      matchPrefix: true,
+      requiredActivityIds: [
+        'mod1_safety_quiz',
+        'mod1_safety_quiz_pdpa-safety',
+        'mod1_safety_quiz_digital-citizenship',
+      ],
+      partLabels: {
+        mod1_safety_quiz: 'แบบทดสอบปรนัย 13 ข้อ',
+        'mod1_safety_quiz_pdpa-safety': 'เลือกตอบเชิงซ้อน ชุดที่ 1 (PDPA)',
+        'mod1_safety_quiz_digital-citizenship': 'เลือกตอบเชิงซ้อน ชุดที่ 2 (พลเมืองดิจิทัล & AI)',
+      },
+      doneKey: 'mission_done_safety_quiz',
     },
   ],
   thinking: [
@@ -298,7 +298,7 @@ export const MODULE_SUBMISSIONS: Record<CoreModuleKey, SubMissionMeta[]> = {
         'mod3_music_lab_save',
       ],
       partLabels: {
-        mod3_music_lab_quest_quest_bell: 'ภารกิจ 1: เสียงระฆังโรงเรียน',
+        mod3_music_lab_quest_quest_bell: 'ภารกิจ 1: นับถอยหลังปล่อยจรวด',
         mod3_music_lab_quest_quest_jump: 'ภารกิจ 2: ซาวด์กระโดดเกมเรโทร',
         mod3_music_lab_quest_quest_birthday: 'ภารกิจ 3: ทำนองวันเกิดสุขสันต์',
         mod3_music_lab_save: 'ภารกิจ 4: บันทึกเพลงลงคลัง',
