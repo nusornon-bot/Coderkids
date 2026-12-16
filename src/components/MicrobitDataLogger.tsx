@@ -21,7 +21,7 @@ import {
   Ruler,
 } from 'lucide-react';
 import { AudioReaderButton } from './AudioReaderButton.tsx';
-import { getThailandDateKey, type PointAwardOptions } from '../utils/antiCheatGuard.ts';
+import { type PointAwardOptions } from '../utils/antiCheatGuard.ts';
 
 interface MicrobitDataLoggerProps {
   onBack: () => void;
@@ -238,8 +238,7 @@ export const MicrobitDataLogger: React.FC<MicrobitDataLoggerProps> = ({ onBack, 
     setExportedStatus(true);
     setTimeout(() => setExportedStatus(false), 3000);
     addPoints(20, 'ส่งออกชุดข้อมูลวิทยาศาสตร์ Micro:bit Data Logger', 'thinking', {
-      uniqueKey: `data_logger_export_${activeChannel}_${getThailandDateKey()}`,
-      maxPerDay: 1,
+      dailyActivityId: 'microbit_data_logger_export',
     });
   };
 

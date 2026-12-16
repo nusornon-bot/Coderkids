@@ -315,10 +315,8 @@ export const HomeworkDropzone: React.FC<HomeworkDropzoneProps> = ({
     confetti({ particleCount: 60, spread: 60 });
 
     if (onAwardPoints) {
-      const uniqueTitleKey = title.trim().toLowerCase().replace(/\s+/g, '_').slice(0, 40);
       onAwardPoints(20, `ส่งการบ้าน/ผลงานวิชาการ: "${title.trim()}" (+20 EXP)`, {
-        uniqueKey: `hw_drop_${topic.slice(0, 24)}_${uniqueTitleKey}`,
-        maxPerDay: 3,
+        dailyActivityId: 'homework_dropzone_submit',
       });
     }
 

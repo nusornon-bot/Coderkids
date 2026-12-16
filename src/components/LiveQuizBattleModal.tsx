@@ -538,7 +538,7 @@ export const LiveQuizBattleModal: React.FC<LiveQuizBattleModalProps> = ({
         onRewardPoints(25, 'รางวัลจบเกม Live Quiz Battle', {
           mode: 'quick',
           roomCode: roomPin,
-          uniqueKey: `live_quiz_battle_${getThailandDateKey()}_${roomPin}`,
+          uniqueKey: `live_quiz_battle_${getThailandDateKey()}`,
         });
       }
       if (isCloudRoomActive && role === 'host' && isCloudFirestoreReadyForUser()) {

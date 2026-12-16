@@ -1558,7 +1558,10 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
 
     setPosts((prev) => [newPost, ...prev]);
     setNewQuestionText('');
-    addPoints(10, 'ถามข้อสงสัยในบอร์ดห้องเรียน', 'classroom', { maxPerDay: 2, cooldownMs: 15000 });
+    addPoints(10, 'ถามข้อสงสัยในบอร์ดห้องเรียน', 'classroom', {
+      dailyActivityId: 'vc_post_question',
+      cooldownMs: 15000,
+    });
   };
 
   const handleLikePost = (postId: string) => {

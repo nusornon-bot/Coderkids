@@ -18,8 +18,11 @@ import {
   hasCompletedDailyCheckIn,
   loadDailyEarnedTracker,
   loadVerifiedStoredPoints,
+  makeAutoDailyActivityKey,
   makeDailyActivityKey,
   markDailyCheckInCompleted,
+  mergeClaimedActivitiesFromStorage,
+  persistClaimedActivitiesNow,
   persistPointsIntegrity,
   pruneExpiredDailyActivityKeys,
   saveDailyEarnedTracker,
@@ -242,13 +245,13 @@ describe('antiCheatGuard', () => {
       expect(bursted.reasonCode).toBe('burst_limit');
     });
 
-    it('enforces 1/day limit on one-shot keywords and 3/day on generic reasons', () => {
+    it('enforces strict 1/day limit on both one-shot keywords and generic student reasons', () => {
       const tracker: DailyEarnedTracker = {
         dateKey: getThailandDateKey(),
         totalEarned: 100,
         reasonCounts: {
           'quiz:ทำข้อสอบกลางภาค': 1,
-          'lab:ทดลองรันโค้ด': 3,
+          'lab:ทดลองรันโค้ด': 1,
         },
       };
 
@@ -275,6 +278,37 @@ describe('antiCheatGuard', () => {
       });
       expect(repeatGeneric.allowed).toBe(false);
       expect(repeatGeneric.reasonCode).toBe('daily_reason_limit');
+    });
+
+    it('auto-assigns a persisted daily claim key for generic student awards so clearing dailyTracker cannot bypass 1x/day', () => {
+      const dateKey = '2026-12-10';
+      const first = evaluatePointAward({
+        amount: 15,
+        reason: 'ทดลองรันโค้ด Scratch',
+        category: 'coding',
+        claimedActivities: [],
+        recentAwardTimestamps: [],
+        lastActionTimestamps: new Map(),
+        dailyTracker: { dateKey, totalEarned: 0, reasonCounts: {} },
+        nowMs: 100_000,
+      });
+      expect(first.allowed).toBe(true);
+      expect(first.claimKey).toBe(makeAutoDailyActivityKey('coding', 'ทดลองรันโค้ด Scratch', dateKey));
+      expect(first.claimKey!.length).toBeLessThanOrEqual(120);
+
+      // Even if the student clears localStorage dailyTracker, cloud-synced claimedActivities blocks repeat same day
+      const repeatAfterWipe = evaluatePointAward({
+        amount: 15,
+        reason: 'ทดลองรันโค้ด Scratch',
+        category: 'coding',
+        claimedActivities: [first.claimKey!],
+        recentAwardTimestamps: [],
+        lastActionTimestamps: new Map(),
+        dailyTracker: { dateKey, totalEarned: 0, reasonCounts: {} },
+        nowMs: 200_000,
+      });
+      expect(repeatAfterWipe.allowed).toBe(false);
+      expect(repeatAfterWipe.reasonCode).toBe('daily_activity_claimed');
     });
 
     it('caps remaining daily XP budget at MAX_DAILY_STUDENT_XP (600) and blocks when full', () => {
@@ -475,6 +509,16 @@ describe('antiCheatGuard', () => {
         'daily_mod_2026-12-05__mod1_pdpa_lab',
         'daily_mod_2026-12-10__mod1_pdpa_lab',
       ]);
+    });
+
+    it('merges claimedActivities synchronously from localStorage to block cross-tab double-claiming', () => {
+      // Tab A claims an activity and persists synchronously
+      persistClaimedActivitiesNow(['daily_mod_2026-12-10__buddy_cheer', 'module_complete_safety']);
+
+      // Tab B still has stale in-memory state ['module_complete_safety']
+      const merged = mergeClaimedActivitiesFromStorage(['module_complete_safety']);
+      expect(merged).toContain('daily_mod_2026-12-10__buddy_cheer');
+      expect(merged).toContain('module_complete_safety');
     });
   });
 });

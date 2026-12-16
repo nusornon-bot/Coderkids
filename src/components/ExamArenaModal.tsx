@@ -38,6 +38,7 @@ import {
 } from '../utils/onetMistakeBank.ts';
 import { recordExamAttempt } from '../utils/examHistoryStore.ts';
 import { printActiveModalOrElement } from '../utils/printDocument.ts';
+import { getThailandDateKey } from '../utils/antiCheatGuard.ts';
 
 export type { OnetExamSetId, ExamQuestion, ExamSetMeta };
 
@@ -2836,7 +2837,7 @@ export const REVIEW_LESSONS_BY_INDICATOR: ReviewLessonItem[] = [
 export interface ExamArenaModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAwardPoints?: (points: number, reason: string, options?: { uniqueKey?: string; maxPerDay?: number }) => void;
+  onAwardPoints?: (points: number, reason: string, options?: { uniqueKey?: string; dailyActivityId?: string; maxPerDay?: number }) => void;
   onCompleteExam?: (score: number, setId?: string) => void;
   studentName: string;
   onOpenFullMockOnet?: () => void;
@@ -3495,23 +3496,26 @@ export const ExamArenaModal: React.FC<ExamArenaModalProps> = ({
       soundEffects.playFanfare();
     }
 
-    const setKey = remedialQuestions ? `remedial_${new Date().toISOString().slice(0, 10)}` : selectedSetId;
+    const setKey = remedialQuestions ? `remedial_${getThailandDateKey()}` : selectedSetId;
     if (onCompleteExam) {
       onCompleteExam(score, setKey);
     }
     if (onAwardPoints && score > 0) {
       const examLabel = remedialQuestions ? remedialTitle : currentSet.title.split(':')[0];
+      const rewardOpts = remedialQuestions
+        ? { dailyActivityId: 'onet_exam_remedial' }
+        : { uniqueKey: `onet_exam_arena_${setKey}` };
       if (percent >= 70) {
         onAwardPoints(
           30,
           `พิชิตข้อสอบ O-NET 69 & สสวท. ป.6 (${examLabel}) ได้ ${score}/${currentQuestions.length} ข้อ (${points50} คะแนน)`,
-          { uniqueKey: `onet_exam_arena_${setKey}` }
+          rewardOpts
         );
       } else {
         onAwardPoints(
           15,
           `ทำข้อสอบ O-NET 69 & สสวท. ป.6 (${examLabel}) ได้ ${score}/${currentQuestions.length} ข้อ (${points50} คะแนน)`,
-          { uniqueKey: `onet_exam_arena_${setKey}` }
+          rewardOpts
         );
       }
     }

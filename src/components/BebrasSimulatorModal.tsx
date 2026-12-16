@@ -249,9 +249,8 @@ export const BebrasSimulatorModal: React.FC<BebrasSimulatorModalProps> = ({
 
     const earnedXp = Math.round(totalScore * 0.5);
     if (onRewardPoints && earnedXp > 0) {
-      const todayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date());
       onRewardPoints(earnedXp, `การทดสอบจำลอง Bebras International Challenge`, {
-        uniqueKey: `bebras_sim_${todayKey}`,
+        dailyActivityId: 'bebras_sim',
       });
     }
   };

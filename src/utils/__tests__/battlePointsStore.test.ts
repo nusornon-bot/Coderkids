@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  BATTLE_AWARD_COOLDOWN_MS,
   LIVE_BATTLE_POINTS_STORAGE_KEY,
+  MAX_DAILY_BATTLE_XP_TOTAL,
   MAX_SINGLE_BATTLE_POINT_AWARD,
   awardLiveBattlePoints,
   BATTLE_REWARD_ITEMS,
@@ -129,6 +131,7 @@ describe('battlePointsStore (isolated Live Battle XP ledger)', () => {
       mode: 'onet',
       amount: 99999,
       reason: 'โบนัสสูงสุด',
+      nowMs: Date.now() + 86_400_000,
     });
     expect(capped.awarded).toBe(true);
     expect(capped.awardedAmount).toBe(MAX_SINGLE_BATTLE_POINT_AWARD);
@@ -172,5 +175,81 @@ describe('battlePointsStore (isolated Live Battle XP ledger)', () => {
     expect(sanitized.transactions).toEqual([]);
     expect(sanitized.claimedKeys).toEqual(['key_a']);
     expect(sanitized.unlockedRewardIds).toEqual(['battle_title_lightning']);
+  });
+
+  it('blocks rapid-click spam, auto-deduplicates keyless daily awards, and enforces the 300/day Battle XP cap', () => {
+    const baseTime = 1_760_000_000_000;
+
+    // Auto-generated daily key blocks repeating the same keyless award on the same day
+    const firstKeyless = awardLiveBattlePoints({
+      mode: 'quick',
+      amount: 25,
+      reason: 'จบเกมด่วน',
+      nowMs: baseTime,
+    });
+    expect(firstKeyless.awarded).toBe(true);
+
+    const repeatKeyless = awardLiveBattlePoints({
+      mode: 'quick',
+      amount: 25,
+      reason: 'จบเกมด่วน',
+      nowMs: baseTime + BATTLE_AWARD_COOLDOWN_MS + 500,
+    });
+    expect(repeatKeyless.awarded).toBe(false);
+    expect(repeatKeyless.reasonCode).toBe('duplicate_unique_key');
+
+    // Rapid-click debounce blocks same-mode awards within BATTLE_AWARD_COOLDOWN_MS
+    const fast1 = awardLiveBattlePoints({
+      mode: 'coding',
+      amount: 100,
+      reason: 'รอบ 1',
+      uniqueKey: 'battle_round_1',
+      nowMs: baseTime + 10_000,
+    });
+    expect(fast1.awarded).toBe(true);
+
+    const fastSpam = awardLiveBattlePoints({
+      mode: 'coding',
+      amount: 100,
+      reason: 'รอบ 2 เร็วเกิน',
+      uniqueKey: 'battle_round_2',
+      nowMs: baseTime + 10_500,
+    });
+    expect(fastSpam.awarded).toBe(false);
+    expect(fastSpam.reasonCode).toBe('rate_limited');
+
+    // Daily Battle XP cap stops farming past MAX_DAILY_BATTLE_XP_TOTAL (300)
+    const r2 = awardLiveBattlePoints({
+      mode: 'onet',
+      amount: 150,
+      reason: 'รอบ O-NET 1',
+      uniqueKey: 'battle_onet_1',
+      nowMs: baseTime + 20_000,
+    });
+    expect(r2.awarded).toBe(true);
+    expect(r2.awardedAmount).toBe(150);
+
+    // Total so far: 25 + 100 + 150 = 275 -> next 100 should clamp to 25 (300 total)
+    const r3 = awardLiveBattlePoints({
+      mode: 'team',
+      amount: 100,
+      reason: 'รอบทีม 1',
+      uniqueKey: 'battle_team_1',
+      nowMs: baseTime + 30_000,
+    });
+    expect(r3.awarded).toBe(true);
+    expect(r3.awardedAmount).toBe(MAX_DAILY_BATTLE_XP_TOTAL - 275);
+    expect(r3.state.totalBattlePoints).toBe(MAX_DAILY_BATTLE_XP_TOTAL);
+
+    // Further awards on the same Thailand day are rejected
+    const overCap = awardLiveBattlePoints({
+      mode: 'team',
+      amount: 50,
+      reason: 'รอบทีม 2 เกินโควตา',
+      uniqueKey: 'battle_team_2',
+      nowMs: baseTime + 40_000,
+    });
+    expect(overCap.awarded).toBe(false);
+    expect(overCap.reasonCode).toBe('daily_battle_xp_cap');
   });
 });

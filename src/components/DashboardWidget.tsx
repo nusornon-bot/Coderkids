@@ -28,7 +28,6 @@ import { soundEffects } from '../utils/soundEffects.ts';
 import { fireConfetti, playCelebrationSound } from './ConfettiCelebration.tsx';
 import { getGoalDestination } from './Dashboard.tsx';
 import {
-  getThailandDateKey,
   hasCompletedDailyCheckIn,
   markDailyCheckInCompleted,
 } from '../utils/antiCheatGuard.ts';
@@ -164,7 +163,7 @@ export const DashboardWidget: React.FC<DashboardWidgetProps> = ({
     fireConfetti('burst');
     if (addPoints) {
       addPoints(15, 'เช็คอินเรียนรู้วันนี้ (Daily Streak Check-in)', 'classroom', {
-        uniqueKey: `daily_checkin_${getThailandDateKey()}`,
+        dailyActivityId: 'daily_checkin',
       });
     }
     if (onCelebrate) {

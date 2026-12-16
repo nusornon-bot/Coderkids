@@ -31,7 +31,9 @@ import {
   hasClaimedDailyActivity,
   loadDailyEarnedTracker,
   loadVerifiedStoredPoints,
+  mergeClaimedActivitiesFromStorage,
   normalizeReasonKey,
+  persistClaimedActivitiesNow,
   persistPointsIntegrity,
   pruneExpiredDailyActivityKeys,
   saveDailyEarnedTracker,
@@ -627,9 +629,17 @@ export default function App() {
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [pendingDestinationModule, setPendingDestinationModule] = useState<string | null>(null);
 
+  const claimedActivitiesRef = useRef<string[]>(claimedActivities);
+  const pointsRef = useRef<number>(points);
+
   useEffect(() => {
+    claimedActivitiesRef.current = claimedActivities;
     localStorage.setItem('coderkids_claimed_activities', JSON.stringify(claimedActivities));
   }, [claimedActivities]);
+
+  useEffect(() => {
+    pointsRef.current = points;
+  }, [points]);
 
   // Anti-Cheat Rate Limiting, Rolling Burst & Daily XP Cap Trackers
   const lastActionTimestampsRef = useRef<Map<string, number>>(new Map());
@@ -921,8 +931,14 @@ export default function App() {
     if (!todayGoal) return;
     const newCompleted = !todayGoal.completed;
     const nowTime = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
-    const goalUniqueKey = `daily_goal_${getThailandDateKey()}`;
-    const isAlreadyClaimed = Boolean(todayGoal.pointsClaimed || claimedActivities.includes(goalUniqueKey));
+    const todayKey = getThailandDateKey();
+    const legacyGoalKey = `daily_goal_${todayKey}`;
+    const mergedClaimed = mergeClaimedActivitiesFromStorage(claimedActivitiesRef.current);
+    const isAlreadyClaimed = Boolean(
+      todayGoal.pointsClaimed ||
+        mergedClaimed.includes(legacyGoalKey) ||
+        hasClaimedDailyActivity(mergedClaimed, 'daily_goal', todayKey)
+    );
 
     const updated: TodayLearningGoal = {
       ...todayGoal,
@@ -938,7 +954,7 @@ export default function App() {
           20,
           `ทำเป้าหมายการเรียนรู้วันนี้สำเร็จ: "${todayGoal.goal.substring(0, 35)}..."`,
           'classroom',
-          { uniqueKey: goalUniqueKey }
+          { dailyActivityId: 'daily_goal' }
         );
         confetti({ particleCount: 55, spread: 65, origin: { y: 0.6 } });
       } else {
@@ -1346,16 +1362,31 @@ export default function App() {
   ): boolean => {
     const now = Date.now();
     const todayKey = getThailandDateKey();
+    // Synchronously merge cross-tab daily tracker & claimedActivities from localStorage
+    const storedDaily = loadDailyEarnedTracker(todayKey);
     if (dailyEarnedRef.current.dateKey !== todayKey) {
-      dailyEarnedRef.current = loadDailyEarnedTracker(todayKey);
+      dailyEarnedRef.current = storedDaily;
+    } else {
+      const mergedReasonCounts: Record<string, number> = { ...storedDaily.reasonCounts };
+      for (const [k, v] of Object.entries(dailyEarnedRef.current.reasonCounts)) {
+        mergedReasonCounts[k] = Math.max(mergedReasonCounts[k] || 0, v);
+      }
+      dailyEarnedRef.current = {
+        dateKey: todayKey,
+        totalEarned: Math.max(dailyEarnedRef.current.totalEarned, storedDaily.totalEarned),
+        reasonCounts: mergedReasonCounts,
+      };
     }
+
+    const liveClaimed = mergeClaimedActivitiesFromStorage(claimedActivitiesRef.current);
+    claimedActivitiesRef.current = liveClaimed;
 
     const isVerifiedTeacherSession = Boolean(isAdmin && viewRoleMode === 'teacher');
     const evaluation = evaluatePointAward({
       amount,
       reason,
       category,
-      claimedActivities,
+      claimedActivities: liveClaimed,
       recentAwardTimestamps: recentAwardTimestampsRef.current,
       lastActionTimestamps: lastActionTimestampsRef.current,
       dailyTracker: dailyEarnedRef.current,
@@ -1371,12 +1402,19 @@ export default function App() {
       if (
         evaluation.reasonCode === 'daily_activity_claimed' ||
         evaluation.reasonCode === 'daily_reason_limit' ||
-        evaluation.reasonCode === 'daily_xp_cap'
+        evaluation.reasonCode === 'daily_xp_cap' ||
+        evaluation.reasonCode === 'duplicate_unique_key' ||
+        evaluation.reasonCode === 'rate_limited' ||
+        evaluation.reasonCode === 'burst_limit'
       ) {
         showDailyRewardToast(
           'info',
           evaluation.reasonCode === 'daily_xp_cap'
             ? 'สะสมแต้มวันนี้ครบโควตาสูงสุดแล้ว'
+            : evaluation.reasonCode === 'duplicate_unique_key'
+            ? 'ได้รับแต้มภารกิจนี้แล้ว'
+            : evaluation.reasonCode === 'rate_limited' || evaluation.reasonCode === 'burst_limit'
+            ? 'กรุณารอสักครู่ก่อนทำกิจกรรมถัดไป'
             : 'ทำกิจกรรมซ้ำได้ไม่จำกัด · รับแต้มครบแล้ววันนี้',
           evaluation.message ||
             'กิจกรรมนี้สะสมแต้มประจำวันนี้ครบ 1 ครั้งแล้ว สามารถทำซ้ำเพื่อทบทวนได้เต็มที่ และกลับมาสะสมแต้มใหม่พรุ่งนี้นะ'
@@ -1386,8 +1424,10 @@ export default function App() {
     }
 
     const awardedAmount = evaluation.sanitizedAmount;
-    const reasonKey = evaluation.claimKey || normalizeReasonKey(category, reason);
+    const normalizedReason = normalizeReasonKey(category, reason);
+    const reasonKey = evaluation.claimKey || normalizedReason;
     lastActionTimestampsRef.current.set(reasonKey, now);
+    lastActionTimestampsRef.current.set(normalizedReason, now);
     recentAwardTimestampsRef.current = [
       ...recentAwardTimestampsRef.current.filter((ts) => now - ts < BURST_WINDOW_MS),
       now,
@@ -1399,11 +1439,12 @@ export default function App() {
 
     if (evaluation.claimKey) {
       const keyToPersist = evaluation.claimKey;
-      setClaimedActivities((prev) =>
-        prev.includes(keyToPersist)
-          ? prev
-          : pruneExpiredDailyActivityKeys([...prev, keyToPersist])
-      );
+      const nextClaimed = liveClaimed.includes(keyToPersist)
+        ? liveClaimed
+        : pruneExpiredDailyActivityKeys([...liveClaimed, keyToPersist]);
+      claimedActivitiesRef.current = nextClaimed;
+      persistClaimedActivitiesNow(nextClaimed);
+      setClaimedActivities(nextClaimed);
     }
 
     if (options?.dailyActivityId) {
@@ -1414,12 +1455,14 @@ export default function App() {
       );
     }
 
-    const newTotal = points + awardedAmount;
+    const prevPoints = pointsRef.current;
+    const newTotal = prevPoints + awardedAmount;
+    pointsRef.current = newTotal;
     setPoints(newTotal);
     soundEffects.playSuccess();
 
     const newTx: PointTransaction = {
-      id: `tx_${Date.now()}`,
+      id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       description: reason,
       amount: awardedAmount,
       type: 'earn',
@@ -1523,7 +1566,7 @@ export default function App() {
 
   const spendPoints = (amount: number, description: string, rewardId: string): boolean => {
     const check = validatePointSpend({
-      currentPoints: points,
+      currentPoints: pointsRef.current,
       amount,
       rewardId,
       unlockedRewardIds: profile.unlockedRewardIds || [],
@@ -1534,7 +1577,9 @@ export default function App() {
     }
 
     const sanitizedAmount = check.sanitizedAmount;
-    setPoints((prev) => Math.max(0, prev - sanitizedAmount));
+    const nextBalance = Math.max(0, pointsRef.current - sanitizedAmount);
+    pointsRef.current = nextBalance;
+    setPoints(nextBalance);
     const newTx: PointTransaction = {
       id: `tx_${Date.now()}`,
       description,
@@ -1766,7 +1811,7 @@ export default function App() {
       });
 
       addPoints(15, `แนบส่งการบ้านห้องเรียน ${roomCode}: ${newProject.title}`, 'classroom', {
-        uniqueKey: `classroom_hw_export_${matchedAssignmentId}_${newProject.id}`,
+        dailyActivityId: 'classroom_hw_export',
       });
     }
     setShowcaseDraft(null);
@@ -2126,7 +2171,10 @@ export default function App() {
         }
 
         setTransactions(nextTransactions);
+        claimedActivitiesRef.current = nextClaimed;
+        persistClaimedActivitiesNow(nextClaimed);
         setClaimedActivities(nextClaimed);
+        pointsRef.current = nextPoints;
         setPoints(nextPoints);
         persistPointsIntegrity(nextPoints, nextTransactions.length, nextClaimed.length);
         setModuleProgress(nextModuleProgress);

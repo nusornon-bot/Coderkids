@@ -21,13 +21,12 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { soundEffects } from '../utils/soundEffects.ts';
-import { getThailandDateKey } from '../utils/antiCheatGuard.ts';
 import confetti from 'canvas-confetti';
 
 interface PairProgrammingArenaProps {
   isOpen: boolean;
   onClose: () => void;
-  onRewardPoints?: (points: number, reason: string, options?: { uniqueKey?: string; maxPerDay?: number }) => void;
+  onRewardPoints?: (points: number, reason: string, options?: { uniqueKey?: string; dailyActivityId?: string; maxPerDay?: number }) => void;
 }
 
 interface DuelChallenge {
@@ -243,8 +242,7 @@ export const PairProgrammingArena: React.FC<PairProgrammingArenaProps> = ({
           confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
           if (onRewardPoints) {
             onRewardPoints(40, 'จบการแข่งขัน Pair Programming Arena', {
-              uniqueKey: `pair_programming_arena_${getThailandDateKey()}`,
-              maxPerDay: 1,
+              dailyActivityId: 'pair_programming_arena',
             });
           }
         }

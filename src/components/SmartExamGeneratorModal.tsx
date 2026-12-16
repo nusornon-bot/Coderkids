@@ -46,7 +46,7 @@ import {
   isCloudFirestoreReadyForUser,
   listBattleQuestionsFromFirestore,
 } from '../services/firestoreService.ts';
-import { getThailandDateKey, type PointAwardOptions } from '../utils/antiCheatGuard.ts';
+import { type PointAwardOptions } from '../utils/antiCheatGuard.ts';
 
 interface SmartExamGeneratorModalProps {
   isOpen: boolean;
@@ -264,13 +264,12 @@ export const SmartExamGeneratorModal: React.FC<SmartExamGeneratorModalProps> = (
           correct * 10,
           `สอบสุ่มข้อสอบ ${sourceTitle} ได้ ${correct}/${examQuestions.length}`,
           {
-            uniqueKey: `smart_exam_${selectedSource}_${getThailandDateKey()}`,
-            maxPerDay: 1,
+            dailyActivityId: 'smart_exam_generator',
           }
         );
       }
     },
-    [calculateScore, examQuestions, userAnswers, onRewardPoints, sourceTitle, selectedSource]
+    [calculateScore, examQuestions, userAnswers, onRewardPoints, sourceTitle]
   );
 
   // Timer countdown with audio ticks for final warnings

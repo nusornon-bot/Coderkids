@@ -35,7 +35,6 @@ import confetti from 'canvas-confetti';
 import { soundEffects } from '../utils/soundEffects.ts';
 import { UserProfile } from '../types/index.ts';
 import {
-  getThailandDateKey,
   hasCompletedDailyCheckIn,
   markDailyCheckInCompleted,
 } from '../utils/antiCheatGuard.ts';
@@ -218,7 +217,7 @@ export const DailyLearningActivityStreakChart: React.FC<DailyLearningActivityStr
     });
     if (onAwardBonusPoints) {
       onAwardBonusPoints(15, 'เช็กชื่อเข้าเรียนรักษาสตรีคประจำวัน (+15 XP)', {
-        uniqueKey: `daily_checkin_${getThailandDateKey()}`,
+        dailyActivityId: 'daily_checkin',
       });
     }
   };

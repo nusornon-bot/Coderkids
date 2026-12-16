@@ -20,7 +20,6 @@ import {
 } from 'lucide-react';
 import { soundEffects } from '../utils/soundEffects.ts';
 import confetti from 'canvas-confetti';
-import { getThailandDateKey } from '../utils/antiCheatGuard.ts';
 
 interface CodeTyperModalProps {
   isOpen: boolean;
@@ -191,7 +190,7 @@ export const CodeTyperModal: React.FC<CodeTyperModalProps> = ({
         });
         if (onRewardPoints) {
           onRewardPoints(35, `สำเร็จภารกิจพิมพ์โค้ดดิ้ง: ${level.toUpperCase()}`, {
-            uniqueKey: `code_typer_${level}_${getThailandDateKey()}`,
+            dailyActivityId: 'code_typer_mission',
           });
         }
       }

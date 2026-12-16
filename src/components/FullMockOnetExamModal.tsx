@@ -51,7 +51,7 @@ interface FullMockOnetExamModalProps {
   onAwardPoints?: (
     amount: number,
     reason: string,
-    options?: { uniqueKey?: string; maxPerDay?: number }
+    options?: { uniqueKey?: string; dailyActivityId?: string; maxPerDay?: number }
   ) => void;
   onNavigateToLab?: (moduleKey: string, subSection?: string) => void;
 }
@@ -226,12 +226,11 @@ export const FullMockOnetExamModal: React.FC<FullMockOnetExamModalProps> = ({
     }
 
     if (onAwardPoints && correctCount > 0) {
-      const todayKey = new Date().toISOString().slice(0, 10);
       const rewardXp = Math.max(15, Math.min(50, Math.round(correctCount * 1.5)));
       onAwardPoints(
         rewardXp,
         `สอบจำลอง O-NET เสมือนจริง 30 ข้อ ได้ ${correctCount}/${mockQuestions.length} ข้อ (${percent}%)`,
-        { uniqueKey: `full_mock_onet_${todayKey}` }
+        { dailyActivityId: 'full_mock_onet' }
       );
     }
   }

@@ -21,7 +21,6 @@ import {
 import { UserProfile } from '../types/index.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
 import { fireConfetti } from './ConfettiCelebration.tsx';
-import { getThailandDateKey } from '../utils/antiCheatGuard.ts';
 import { printElementInIframe } from '../utils/printDocument.ts';
 
 interface RubricAssessmentModalProps {
@@ -145,7 +144,7 @@ export const RubricAssessmentModal: React.FC<RubricAssessmentModalProps> = ({
     setIsSaved(true);
     if (addPoints) {
       addPoints(20, 'ทำแบบประเมินตนเองตามเกณฑ์รูบริกส์ ว 4.2 สสวท. สำเร็จ', 'classroom', {
-        uniqueKey: `rubric_self_assess_${getThailandDateKey()}`,
+        dailyActivityId: 'rubric_self_assess',
       });
     }
     if (onCelebrate) {

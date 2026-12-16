@@ -3,12 +3,15 @@ import {
   loadBattlePointsFromFirestore,
   saveBattlePointsToFirestore,
 } from '../services/firestoreService.ts';
+import { computeIntegritySignature, getThailandDateKey } from './antiCheatGuard.ts';
 
 export type LiveBattleMode = 'coding' | 'onet' | 'team' | 'quick';
 
 export const LIVE_BATTLE_POINTS_STORAGE_KEY = 'coderkids_live_battle_points_v1';
 export const BATTLE_POINTS_UPDATED_EVENT = 'coderkids-battle-points-updated';
 export const MAX_SINGLE_BATTLE_POINT_AWARD = 300;
+export const MAX_DAILY_BATTLE_XP_TOTAL = 300;
+export const BATTLE_AWARD_COOLDOWN_MS = 1_500;
 const MAX_STORED_TRANSACTIONS = 100;
 const MAX_STORED_CLAIMED_KEYS = 200;
 
@@ -89,7 +92,7 @@ export interface AwardLiveBattlePointsParams {
 export interface AwardLiveBattlePointsResult {
   awarded: boolean;
   awardedAmount: number;
-  reasonCode?: 'invalid_amount' | 'duplicate_unique_key';
+  reasonCode?: 'invalid_amount' | 'duplicate_unique_key' | 'rate_limited' | 'daily_battle_xp_cap';
   state: LiveBattlePointsState;
 }
 
@@ -325,8 +328,25 @@ export function awardLiveBattlePoints(
     };
   }
 
-  const cleanUniqueKey = params.uniqueKey ? params.uniqueKey.trim().slice(0, 120) : '';
-  if (cleanUniqueKey && current.claimedKeys.includes(cleanUniqueKey)) {
+  const nowMs =
+    typeof params.nowMs === 'number' && Number.isFinite(params.nowMs) ? params.nowMs : Date.now();
+  const todayKey = getThailandDateKey(new Date(nowMs));
+  const cleanRoomCode = params.roomCode
+    ? params.roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 12)
+    : undefined;
+  const cleanReason = (params.reason || 'รางวัลการแข่งขัน Live Classroom Battle').trim().slice(0, 200);
+
+  // Always enforce a deterministic claim key (either explicit uniqueKey or date-scoped fallback)
+  const fallbackDigest = computeIntegritySignature(
+    `battle|${params.mode}|${cleanRoomCode || 'solo'}|${cleanReason.toLowerCase()}`
+  ).slice(0, 12);
+  const cleanUniqueKey = (
+    params.uniqueKey
+      ? params.uniqueKey.trim()
+      : `battle_daily_${todayKey}_${params.mode}_${fallbackDigest}`
+  ).slice(0, 120);
+
+  if (current.claimedKeys.includes(cleanUniqueKey)) {
     return {
       awarded: false,
       awardedAmount: 0,
@@ -335,16 +355,51 @@ export function awardLiveBattlePoints(
     };
   }
 
-  const nowMs = typeof params.nowMs === 'number' && Number.isFinite(params.nowMs) ? params.nowMs : Date.now();
-  const cleanRoomCode = params.roomCode
-    ? params.roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 12)
-    : undefined;
-  const cleanReason = (params.reason || 'รางวัลการแข่งขัน Live Classroom Battle').trim().slice(0, 200);
+  // Rapid double-click debounce for same battle mode
+  const recentSameMode = current.transactions.find(
+    (t) =>
+      t.mode === params.mode &&
+      !t.id.startsWith('btx_spend_') &&
+      t.createdAt > 0 &&
+      nowMs >= t.createdAt &&
+      nowMs - t.createdAt < BATTLE_AWARD_COOLDOWN_MS
+  );
+  if (recentSameMode) {
+    return {
+      awarded: false,
+      awardedAmount: 0,
+      reasonCode: 'rate_limited',
+      state: current,
+    };
+  }
+
+  // Daily Battle XP cap across all rooms/modes for the same Thailand calendar day
+  const earnedToday = current.transactions.reduce((sum, t) => {
+    if (t.id.startsWith('btx_spend_') || !t.createdAt) return sum;
+    return getThailandDateKey(new Date(t.createdAt)) === todayKey ? sum + t.amount : sum;
+  }, 0);
+  if (earnedToday >= MAX_DAILY_BATTLE_XP_TOTAL) {
+    return {
+      awarded: false,
+      awardedAmount: 0,
+      reasonCode: 'daily_battle_xp_cap',
+      state: current,
+    };
+  }
+  const cappedAmount = Math.min(cleanAmount, MAX_DAILY_BATTLE_XP_TOTAL - earnedToday);
+  if (cappedAmount <= 0) {
+    return {
+      awarded: false,
+      awardedAmount: 0,
+      reasonCode: 'daily_battle_xp_cap',
+      state: current,
+    };
+  }
 
   const tx: LiveBattlePointTransaction = {
     id: `btx_${nowMs}_${Math.random().toString(36).slice(2, 7)}`,
     mode: params.mode,
-    amount: cleanAmount,
+    amount: cappedAmount,
     reason: cleanReason,
     ...(cleanRoomCode ? { roomCode: cleanRoomCode } : {}),
     timestamp: `${formatThaiClock(nowMs)} น.`,
@@ -352,19 +407,19 @@ export function awardLiveBattlePoints(
   };
 
   const codingBattlePoints =
-    current.codingBattlePoints + (params.mode === 'coding' ? cleanAmount : 0);
+    current.codingBattlePoints + (params.mode === 'coding' ? cappedAmount : 0);
   const onetBattlePoints =
-    current.onetBattlePoints + (params.mode === 'onet' ? cleanAmount : 0);
+    current.onetBattlePoints + (params.mode === 'onet' ? cappedAmount : 0);
   const teamBattlePoints =
-    current.teamBattlePoints + (params.mode === 'team' ? cleanAmount : 0);
+    current.teamBattlePoints + (params.mode === 'team' ? cappedAmount : 0);
   const quickBattlePoints =
-    current.quickBattlePoints + (params.mode === 'quick' ? cleanAmount : 0);
+    current.quickBattlePoints + (params.mode === 'quick' ? cappedAmount : 0);
   const redeemedCost = BATTLE_REWARD_ITEMS.reduce(
     (sum, item) => sum + (current.unlockedRewardIds.includes(item.id) ? item.cost : 0),
     0
   );
   const totalBattlePoints = Math.max(
-    current.totalBattlePoints + cleanAmount,
+    current.totalBattlePoints + cappedAmount,
     Math.max(
       0,
       codingBattlePoints + onetBattlePoints + teamBattlePoints + quickBattlePoints - redeemedCost
@@ -379,15 +434,13 @@ export function awardLiveBattlePoints(
     quickBattlePoints,
     unlockedRewardIds: current.unlockedRewardIds,
     transactions: [tx, ...current.transactions].slice(0, MAX_STORED_TRANSACTIONS),
-    claimedKeys: cleanUniqueKey
-      ? [...current.claimedKeys, cleanUniqueKey].slice(-MAX_STORED_CLAIMED_KEYS)
-      : current.claimedKeys,
+    claimedKeys: [...current.claimedKeys, cleanUniqueKey].slice(-MAX_STORED_CLAIMED_KEYS),
   };
 
   saveBattlePointsState(nextState);
   return {
     awarded: true,
-    awardedAmount: cleanAmount,
+    awardedAmount: cappedAmount,
     state: nextState,
   };
 }

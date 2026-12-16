@@ -14,7 +14,7 @@ export const MAX_DAILY_STUDENT_XP = 600;
 export const BURST_WINDOW_MS = 60_000;
 export const MAX_AWARDS_PER_BURST_WINDOW = 6;
 export const DEFAULT_GENERIC_COOLDOWN_MS = 10_000;
-export const DEFAULT_MAX_GENERIC_SAME_REASON_PER_DAY = 3;
+export const DEFAULT_MAX_GENERIC_SAME_REASON_PER_DAY = 1;
 export const DAILY_MODULE_ACTIVITY_KEY_PREFIX = 'daily_mod_';
 
 const INTEGRITY_PEPPER = 'CK_OBEC_V42_ANTI_CHEAT_SALT_2026';
@@ -117,6 +117,61 @@ export function makeDailyActivityKey(
     .replace(/^_+|_+$/g, '')
     .slice(0, 90);
   return `${DAILY_MODULE_ACTIVITY_KEY_PREFIX}${cleanDate}__${cleanId || 'activity'}`;
+}
+
+/**
+ * Derives a deterministic ASCII Thailand-date-scoped daily claim key from category + reason
+ * so even activities without an explicit dailyActivityId are persisted in claimedActivities
+ * (synced across localStorage tabs and Cloud Firestore) and strictly limited to 1x/day.
+ */
+export function makeAutoDailyActivityKey(
+  category: string,
+  reason: string,
+  dateKey: string = getThailandDateKey()
+): string {
+  const cleanCat = String(category || 'act')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '_')
+    .slice(0, 20);
+  const canonical = normalizeReasonKey(category, reason);
+  const digest = computeIntegritySignature(`daily_auto|${canonical}`).slice(0, 12);
+  return makeDailyActivityKey(`auto_${cleanCat || 'act'}_${digest}`, dateKey);
+}
+
+/**
+ * Reads the latest claimedActivities from localStorage and merges with in-memory state
+ * to prevent cross-tab double-claiming when a student opens two browser tabs simultaneously.
+ */
+export function mergeClaimedActivitiesFromStorage(
+  inMemoryClaimed: readonly string[]
+): string[] {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return [...inMemoryClaimed];
+    }
+    const raw = localStorage.getItem(CLAIMED_ACTIVITIES_STORAGE_KEY);
+    if (!raw) return [...inMemoryClaimed];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [...inMemoryClaimed];
+    const storedStrings = parsed.filter((x): x is string => typeof x === 'string' && x.length > 0);
+    return Array.from(new Set([...inMemoryClaimed, ...storedStrings]));
+  } catch {
+    return [...inMemoryClaimed];
+  }
+}
+
+/**
+ * Synchronously persists claimedActivities to localStorage immediately upon point award
+ * so rapid double-clicks, instant page reloads, or second browser tabs cannot replay rewards.
+ */
+export function persistClaimedActivitiesNow(claimedActivities: readonly string[]): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(CLAIMED_ACTIVITIES_STORAGE_KEY, JSON.stringify(claimedActivities));
+  } catch {
+    // Ignore storage error
+  }
 }
 
 /**
@@ -485,16 +540,21 @@ export function evaluatePointAward(params: {
     };
   }
 
-  // 3. Explicit uniqueKey or date-scoped dailyActivityId deduplication
+  // 3. Explicit uniqueKey, explicit dailyActivityId, or auto-derived dailyActivityId for students
+  // Every non-teacher activity without a lifetime uniqueKey gets a deterministic Thailand-date
+  // daily claim key so it is strictly limited to 1x/day and persisted to Cloud Firestore.
+  const normalizedReasonKey = normalizeReasonKey(category, reason);
   const resolvedDailyKey = options?.dailyActivityId
     ? makeDailyActivityKey(options.dailyActivityId, dailyTracker.dateKey)
+    : !options?.uniqueKey && !options?.isTeacher
+    ? makeAutoDailyActivityKey(category, reason, dailyTracker.dateKey)
     : undefined;
   const effectiveClaimKey = resolvedDailyKey || options?.uniqueKey;
 
   if (resolvedDailyKey) {
     if (
       claimedActivities.includes(resolvedDailyKey) ||
-      (dailyTracker.reasonCounts[resolvedDailyKey] || 0) >= 1
+      (options?.dailyActivityId && (dailyTracker.reasonCounts[resolvedDailyKey] || 0) >= 1)
     ) {
       return {
         allowed: false,
@@ -502,6 +562,18 @@ export function evaluatePointAward(params: {
         reasonCode: 'daily_activity_claimed',
         message:
           'ทำกิจกรรมซ้ำเพื่อทบทวนได้เต็มที่! กิจกรรมนี้สะสมแต้มประจำวันนี้ครบ 1 ครั้งแล้ว กลับมาสะสมแต้มใหม่พรุ่งนี้นะ',
+      };
+    }
+    if (
+      !options?.dailyActivityId &&
+      ((dailyTracker.reasonCounts[resolvedDailyKey] || 0) >= 1 ||
+        (dailyTracker.reasonCounts[normalizedReasonKey] || 0) >= 1)
+    ) {
+      return {
+        allowed: false,
+        sanitizedAmount: 0,
+        reasonCode: 'daily_reason_limit',
+        message: 'คุณได้รับแต้มจากกิจกรรมนี้ครบ 1 ครั้งของวันนี้แล้ว กลับมาสะสมแต้มใหม่พรุ่งนี้นะ',
       };
     }
   } else if (options?.uniqueKey) {
@@ -515,11 +587,15 @@ export function evaluatePointAward(params: {
     }
   }
 
-  // 4. Per-action cooldown (debounce against rapid clicking)
-  const reasonKey = resolvedDailyKey || normalizeReasonKey(category, reason);
+  // 4. Per-action cooldown (debounce against rapid clicking / double-clicking)
+  const reasonKey = resolvedDailyKey || normalizedReasonKey;
+  const hasExplicitKey = Boolean(options?.uniqueKey || options?.dailyActivityId);
   const cooldownMs =
-    options?.cooldownMs ?? (effectiveClaimKey ? 1500 : DEFAULT_GENERIC_COOLDOWN_MS);
-  const lastActionMs = lastActionTimestamps.get(reasonKey) || 0;
+    options?.cooldownMs ?? (hasExplicitKey ? 1500 : DEFAULT_GENERIC_COOLDOWN_MS);
+  const lastActionMs = Math.max(
+    lastActionTimestamps.get(reasonKey) || 0,
+    lastActionTimestamps.get(normalizedReasonKey) || 0
+  );
   if (nowMs - lastActionMs < cooldownMs) {
     return {
       allowed: false,
@@ -542,15 +618,18 @@ export function evaluatePointAward(params: {
     }
   }
 
-  // 6. Per-reason daily repetition limit (blocks replaying the same quiz/lab endlessly)
-  const currentCountForReason = dailyTracker.reasonCounts[reasonKey] || 0;
-  const maxForReasonToday =
-    options?.maxPerDay ??
-    (effectiveClaimKey
-      ? 1
-      : isOneShotDailyReason(reason)
-      ? 1
-      : DEFAULT_MAX_GENERIC_SAME_REASON_PER_DAY);
+  // 6. Per-reason daily repetition limit (strict 1/day for students even if dailyTracker only)
+  const currentCountForReason = Math.max(
+    dailyTracker.reasonCounts[reasonKey] || 0,
+    !effectiveClaimKey ? dailyTracker.reasonCounts[normalizedReasonKey] || 0 : 0
+  );
+  const maxForReasonToday = options?.isTeacher
+    ? options?.maxPerDay ?? 50
+    : effectiveClaimKey
+    ? 1
+    : isOneShotDailyReason(reason)
+    ? 1
+    : DEFAULT_MAX_GENERIC_SAME_REASON_PER_DAY;
 
   if (!options?.isTeacher && !effectiveClaimKey && currentCountForReason >= maxForReasonToday) {
     return {
@@ -585,13 +664,18 @@ export function evaluatePointAward(params: {
     };
   }
 
+  const nextReasonCounts: Record<string, number> = {
+    ...dailyTracker.reasonCounts,
+    [reasonKey]: currentCountForReason + 1,
+  };
+  if (reasonKey !== normalizedReasonKey && !options?.dailyActivityId && !options?.uniqueKey) {
+    nextReasonCounts[normalizedReasonKey] = (dailyTracker.reasonCounts[normalizedReasonKey] || 0) + 1;
+  }
+
   const nextDailyTracker: DailyEarnedTracker = {
     dateKey: dailyTracker.dateKey,
     totalEarned: dailyTracker.totalEarned + sanitizedAmount,
-    reasonCounts: {
-      ...dailyTracker.reasonCounts,
-      [reasonKey]: currentCountForReason + 1,
-    },
+    reasonCounts: nextReasonCounts,
   };
 
   return {

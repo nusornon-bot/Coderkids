@@ -168,9 +168,9 @@ export const BuddySystem: React.FC<BuddySystemProps> = ({
     setCheerMessages((prev) => [newMsg, ...prev]);
     setCustomCheerText('');
 
-    // Award friendship points (rate-limited to prevent spam farming)
+    // Award friendship points (1x/day across all emojis & buddies to prevent spam farming)
     addPoints(5, `ส่งอิโมจิให้กำลังใจ ${activeBuddy.nickname} (${reaction.emoji})`, 'classroom', {
-      maxPerDay: 3,
+      dailyActivityId: 'buddy_cheer',
       cooldownMs: 15000,
     });
 
@@ -267,7 +267,7 @@ export const BuddySystem: React.FC<BuddySystemProps> = ({
       if (coopProgress.claimedBonus) return;
     }
     addPoints(20, 'รับโบนัสภารกิจคู่หูประจำวัน (Co-op Daily Mission)', 'classroom', {
-      uniqueKey: `buddy_coop_${todayKey}`,
+      dailyActivityId: 'buddy_coop_mission',
     });
     setCoopProgress((prev) => ({ ...prev, claimedBonus: true }));
     confetti({
@@ -813,7 +813,7 @@ export const BuddyDashboardWidget: React.FC<BuddyDashboardWidgetProps> = ({
   const handleQuickCheer = (emoji: string) => {
     setCheeredCount((prev) => prev + 1);
     addPoints(5, `ส่งอิโมจิ ${emoji} ให้ ${activeBuddy.nickname}`, 'classroom', {
-      maxPerDay: 3,
+      dailyActivityId: 'buddy_cheer',
       cooldownMs: 15000,
     });
     confetti({

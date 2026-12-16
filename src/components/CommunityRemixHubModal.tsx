@@ -224,8 +224,7 @@ export const CommunityRemixHubModal: React.FC<CommunityRemixHubModalProps> = ({
       confetti({ particleCount: 20, spread: 45, origin: { y: 0.8 } });
       if (onRewardPoints) {
         onRewardPoints(2, 'ให้กำลังใจเพื่อนในคอมมูนิตี้', {
-          uniqueKey: `community_like_${projectId}`,
-          maxPerDay: 5,
+          dailyActivityId: 'community_like',
         });
       }
     }
@@ -254,7 +253,7 @@ export const CommunityRemixHubModal: React.FC<CommunityRemixHubModalProps> = ({
 
     if (onRewardPoints) {
       onRewardPoints(10, `รีมิกซ์โค้ดผลงาน "${proj.title}"`, {
-        uniqueKey: `community_remix_${proj.id}`,
+        dailyActivityId: 'community_remix',
       });
     }
 
@@ -299,7 +298,7 @@ export const CommunityRemixHubModal: React.FC<CommunityRemixHubModalProps> = ({
 
     if (onRewardPoints) {
       onRewardPoints(8, 'ให้ข้อเสนอแนะเชิงสร้างสรรค์ 2 Stars & 1 Wish', {
-        uniqueKey: `community_review_${selectedProject.id}`,
+        dailyActivityId: 'community_review',
       });
     }
   };
@@ -338,7 +337,7 @@ export const CommunityRemixHubModal: React.FC<CommunityRemixHubModalProps> = ({
 
     if (onRewardPoints) {
       onRewardPoints(20, 'เผยแพร่โครงงานสู่คอมมูนิตี้', {
-        maxPerDay: 2,
+        dailyActivityId: 'community_publish_project',
       });
     }
   };
