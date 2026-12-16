@@ -38,6 +38,60 @@ interface ShowcaseGalleryProps {
   onUpdateProjectStage?: (projectId: string, newStage: ProjectStage) => void;
 }
 
+export type ShowcaseCategory = 'all' | 'scratch' | 'micro:bit' | 'python' | 'iot';
+
+export function matchesShowcaseCategory(
+  project: ShowcaseProject,
+  category: ShowcaseCategory
+): boolean {
+  if (category === 'all') return true;
+  const toolLower = (project.tool || '').toLowerCase();
+  const categoryLower = (project.category || '').toLowerCase();
+  const tagsLower = (project.tags || []).map((t) => t.toLowerCase());
+  const textBlob = `${project.title || ''} ${project.description || ''} ${project.codeHighlights || ''}`.toLowerCase();
+
+  if (category === 'scratch') {
+    return (
+      categoryLower === 'scratch' ||
+      toolLower.includes('scratch') ||
+      tagsLower.some((t) => t.includes('scratch'))
+    );
+  }
+  if (category === 'micro:bit') {
+    return (
+      categoryLower === 'micro:bit' ||
+      categoryLower === 'microbit' ||
+      toolLower.includes('micro:bit') ||
+      toolLower.includes('microbit') ||
+      tagsLower.some((t) => t.includes('micro:bit') || t.includes('microbit'))
+    );
+  }
+  if (category === 'python') {
+    return (
+      categoryLower === 'python' ||
+      toolLower.includes('python') ||
+      tagsLower.some((t) => t.includes('python')) ||
+      /\bpython\b/.test(textBlob)
+    );
+  }
+  if (category === 'iot') {
+    return (
+      categoryLower === 'iot' ||
+      toolLower.includes('iot') ||
+      tagsLower.some(
+        (t) =>
+          t.includes('iot') ||
+          t.includes('sensor') ||
+          t.includes('hardware') ||
+          t.includes('physical computing') ||
+          t.includes('smart school')
+      ) ||
+      /\biot\b|sensor|เซ็นเซอร์|smart\s+eco|อัจฉริยะ/.test(textBlob)
+    );
+  }
+  return true;
+}
+
 export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
   projects,
   onOpenSubmitModal,
@@ -46,7 +100,7 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
   likedProjectIds,
   onUpdateProjectStage,
 }) => {
-  const [filterTool, setFilterTool] = useState<string>('all');
+  const [filterCategory, setFilterCategory] = useState<ShowcaseCategory>('all');
   const [filterStage, setFilterStage] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showGrowthGuide, setShowGrowthGuide] = useState<boolean>(false);
@@ -75,11 +129,21 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
     return counts;
   }, [projects]);
 
+  const categoryCounts = useMemo(() => {
+    return {
+      all: projects.length,
+      scratch: projects.filter((p) => matchesShowcaseCategory(p, 'scratch')).length,
+      'micro:bit': projects.filter((p) => matchesShowcaseCategory(p, 'micro:bit')).length,
+      python: projects.filter((p) => matchesShowcaseCategory(p, 'python')).length,
+      iot: projects.filter((p) => matchesShowcaseCategory(p, 'iot')).length,
+    };
+  }, [projects]);
+
   // Filtered projects
   const filtered = useMemo(() => {
     return projects.filter((p) => {
-      // Tool filter
-      if (filterTool !== 'all' && !p.tool.toLowerCase().includes(filterTool.toLowerCase())) {
+      // Category filter (Scratch, Micro:bit, Python, IoT)
+      if (!matchesShowcaseCategory(p, filterCategory)) {
         return false;
       }
       // Stage filter
@@ -100,7 +164,7 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
       }
       return true;
     });
-  }, [projects, filterTool, filterStage, searchQuery]);
+  }, [projects, filterCategory, filterStage, searchQuery]);
 
   // Stage helper info
   const getStageMeta = (stage: ProjectStage) => {
@@ -368,28 +432,60 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
       )}
 
       {/* 4. Filters & Search Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-1">
-        {/* Tool Filter Tabs */}
-        <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-2xl w-fit">
-          <span className="text-[11px] font-semibold text-slate-500 px-2">เครื่องมือ:</span>
-          {[
-            { id: 'all', label: 'ทั้งหมด' },
-            { id: 'scratch', label: '🐱 Scratch' },
-            { id: 'micro:bit', label: '📟 Micro:bit' },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setFilterTool(t.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                filterTool === t.id
-                  ? 'bg-white text-indigo-700 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+      <div className="flex flex-col gap-3 pt-1">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          {/* Category Filter Tabs (Scratch, Micro:bit, Python, IoT) */}
+          <div
+            role="group"
+            aria-label="ตัวกรองหมวดหมู่ผลงาน"
+            className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-2xl w-fit max-w-full"
+          >
+            <span className="text-[11px] font-semibold text-slate-500 px-2">หมวดหมู่:</span>
+            {(
+              [
+                { id: 'all', label: 'ทั้งหมด' },
+                { id: 'scratch', label: '🐱 Scratch' },
+                { id: 'micro:bit', label: '📟 Micro:bit' },
+                { id: 'python', label: '🐍 Python' },
+                { id: 'iot', label: '📡 IoT' },
+              ] as const
+            ).map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                aria-pressed={filterCategory === cat.id}
+                onClick={() => setFilterCategory(cat.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  filterCategory === cat.id
+                    ? 'bg-white text-indigo-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {cat.label} ({categoryCounts[cat.id]})
+              </button>
+            ))}
+          </div>
+
+          {/* Search input */}
+          <div className="relative min-w-[200px] sm:min-w-[260px]">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="ค้นหาชื่อโครงงาน, ผู้สร้าง..."
+              className="w-full pl-9 pr-3.5 py-2 text-xs rounded-xl border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none"
+            />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs"
+              >
+                ✕
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Stage Filter Quick Pills */}
@@ -424,27 +520,6 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
             </button>
           ))}
         </div>
-
-        {/* Search input */}
-        <div className="relative min-w-[200px] sm:min-w-[240px]">
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="ค้นหาชื่อโครงงาน, ผู้สร้าง..."
-            className="w-full pl-9 pr-3.5 py-2 text-xs rounded-xl border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none"
-          />
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs"
-            >
-              ✕
-            </button>
-          )}
-        </div>
       </div>
 
       {/* 5. Project Cards Grid */}
@@ -455,16 +530,16 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
           </div>
           <h4 className="text-sm font-bold text-slate-800">ไม่พบผลงานที่ตรงกับเงื่อนไขการค้นหา</h4>
           <p className="text-xs text-slate-500 max-w-sm mx-auto">
-            ลองปรับเปลี่ยนคำค้นหา หรือเลือกตัวกรองระยะการพัฒนาเป็น &quot;ทุกระยะ&quot; เพื่อดูโครงงานทั้งหมด
+            ลองปรับเปลี่ยนคำค้นหา หรือเลือกตัวกรองหมวดหมู่/ระยะการพัฒนาเป็น &quot;ทั้งหมด&quot; เพื่อดูโครงงานทั้งหมด
           </p>
           <button
             type="button"
             onClick={() => {
-              setFilterTool('all');
+              setFilterCategory('all');
               setFilterStage('all');
               setSearchQuery('');
             }}
-            className="px-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-indigo-600 hover:bg-slate-100 transition-colors shadow-xs"
+            className="px-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-indigo-600 hover:bg-slate-100 transition-colors shadow-xs cursor-pointer"
           >
             ล้างตัวกรองทั้งหมด
           </button>

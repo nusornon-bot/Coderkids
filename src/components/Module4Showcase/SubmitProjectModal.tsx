@@ -25,7 +25,7 @@ export const SubmitProjectModal: React.FC<SubmitProjectModalProps> = ({
   const [title, setTitle] = useState('');
   const [studentName, setStudentName] = useState(defaultStudentName);
   const [grade, setGrade] = useState(defaultGrade);
-  const [tool, setTool] = useState<'Scratch' | 'Micro:bit' | 'Scratch & Micro:bit'>('Scratch');
+  const [tool, setTool] = useState<ShowcaseProject['tool']>('Scratch');
   const [stage, setStage] = useState<ProjectStage>('draft');
   const [projectUrl, setProjectUrl] = useState('');
   const [description, setDescription] = useState('');
@@ -258,12 +258,14 @@ export const SubmitProjectModal: React.FC<SubmitProjectModalProps> = ({
               </label>
               <select
                 value={tool}
-                onChange={(e) => setTool(e.target.value as any)}
+                onChange={(e) => setTool(e.target.value as ShowcaseProject['tool'])}
                 className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 bg-white text-slate-900 font-medium"
               >
                 <option value="Scratch">Scratch</option>
                 <option value="Micro:bit">Micro:bit</option>
                 <option value="Scratch & Micro:bit">Scratch &amp; Micro:bit</option>
+                <option value="Python">Python</option>
+                <option value="IoT">IoT</option>
               </select>
             </div>
           </div>

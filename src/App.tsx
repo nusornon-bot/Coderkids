@@ -1812,7 +1812,11 @@ export default function App() {
       authorAvatar: profile.avatarEmoji,
       grade: newProject.grade || profile.grade,
       category:
-        newProject.tool === 'Micro:bit' ? 'Micro:bit' : 'Scratch',
+        newProject.tool === 'Python'
+          ? 'Python'
+          : newProject.tool === 'Micro:bit' || newProject.tool === 'IoT'
+          ? 'Micro:bit'
+          : 'Scratch',
       title: newProject.title,
       description: newProject.description,
       projectUrl: newProject.projectUrl,
@@ -2566,6 +2570,48 @@ export default function App() {
     );
   };
 
+  const renderMissionIncompleteNotice = (moduleKey: CoreModuleKey, activeSubTab: string) => {
+    const stats = getModuleMissionStats(claimedActivities, moduleKey);
+    const isDone = Boolean(stats.completedMap[activeSubTab]);
+    const isSelfPacedStudy =
+      moduleKey === 'thinking' && (activeSubTab === 'pillars' || activeSubTab === 'controls');
+
+    if (isDone || isSelfPacedStudy) {
+      return null;
+    }
+
+    const currentMeta = findSubMissionMeta(moduleKey, activeSubTab);
+    const progress = currentMeta ? getSubMissionProgress(claimedActivities, currentMeta) : null;
+
+    return (
+      <div className="p-4 sm:p-5 rounded-2xl bg-amber-50/75 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800/70 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs sm:text-sm font-bold text-amber-900 dark:text-amber-200">
+            ภารกิจนี้ยังไม่เสร็จสมบูรณ์ — ตอบคำถามและทำกิจกรรมด้านล่างให้ครบก่อน เพื่อปลดล็อกลิงก์ไปยังภารกิจถัดไป
+          </div>
+          {progress && progress.total > 1 && (
+            <span className="px-2.5 py-1 rounded-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-xs font-extrabold text-amber-800 dark:text-amber-300 tabular-nums">
+              ทำไปแล้ว {progress.completed} / {progress.total} ส่วน
+            </span>
+          )}
+        </div>
+        {progress && progress.missingLabels.length > 0 && progress.total > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-amber-800 dark:text-amber-300">
+            <span className="font-semibold">ยังต้องทำเพิ่ม:</span>
+            {progress.missingLabels.map((missing) => (
+              <span
+                key={missing}
+                className="px-2 py-0.5 rounded-full bg-white/90 dark:bg-slate-900/80 border border-amber-200 dark:border-amber-800 font-medium"
+              >
+                ○ {missing}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const renderNextMissionFooter = (moduleKey: CoreModuleKey, activeSubTab: string) => {
     const stats = getModuleMissionStats(claimedActivities, moduleKey);
     const isDone = Boolean(stats.completedMap[activeSubTab]);
@@ -2620,36 +2666,7 @@ export default function App() {
       );
     }
 
-    const currentMeta = findSubMissionMeta(moduleKey, activeSubTab);
-    const progress = currentMeta ? getSubMissionProgress(claimedActivities, currentMeta) : null;
-
-    return (
-      <div className="p-4 sm:p-5 rounded-2xl bg-amber-50/75 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800/70 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-xs sm:text-sm font-bold text-amber-900 dark:text-amber-200">
-            ภารกิจนี้ยังไม่เสร็จสมบูรณ์ — ตอบคำถามและทำกิจกรรมด้านบนให้ครบก่อน เพื่อปลดล็อกลิงก์ไปยังภารกิจถัดไป
-          </div>
-          {progress && progress.total > 1 && (
-            <span className="px-2.5 py-1 rounded-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-xs font-extrabold text-amber-800 dark:text-amber-300 tabular-nums">
-              ทำไปแล้ว {progress.completed} / {progress.total} ส่วน
-            </span>
-          )}
-        </div>
-        {progress && progress.missingLabels.length > 0 && progress.total > 1 && (
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-amber-800 dark:text-amber-300">
-            <span className="font-semibold">ยังต้องทำเพิ่ม:</span>
-            {progress.missingLabels.map((missing) => (
-              <span
-                key={missing}
-                className="px-2 py-0.5 rounded-full bg-white/90 dark:bg-slate-900/80 border border-amber-200 dark:border-amber-800 font-medium"
-              >
-                ○ {missing}
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
-    );
+    return null;
   };
 
   return (
@@ -2983,6 +3000,8 @@ export default function App() {
               );
             })()}
 
+            {renderMissionIncompleteNotice('safety', safetySubTab)}
+
             {safetySubTab === 'pdpaLab' && (
               <PDPALab
                 addPoints={(pts, reason, _cat, opts) =>
@@ -3149,6 +3168,8 @@ export default function App() {
               );
             })()}
 
+            {renderMissionIncompleteNotice('thinking', thinkingSubTab)}
+
             {thinkingSubTab === 'pillars' && (
               <PillarsView
                 onOpenFlowchart={() => {
@@ -3253,6 +3274,8 @@ export default function App() {
                 </div>
               );
             })()}
+
+            {renderMissionIncompleteNotice('codingLab', codingSubTab)}
 
             {codingSubTab === 'scratch' && (
               <ScratchStudio
@@ -3417,6 +3440,8 @@ export default function App() {
                 </div>
               );
             })()}
+
+            {renderMissionIncompleteNotice('showcase', showcaseSubTab)}
 
             {showcaseSubTab === 'gallery' && (
               <ShowcaseGallery

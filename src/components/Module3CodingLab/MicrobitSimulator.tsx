@@ -969,7 +969,7 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
 
       <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left: The Micro:bit Board */}
-        <div className="lg:col-span-7 flex flex-col items-center">
+        <div className="lg:col-span-7 min-w-0 flex flex-col items-center">
           <div
             className={`relative w-full max-w-[420px] aspect-[420/330] rounded-3xl bg-[#111827] border-4 border-slate-700 shadow-2xl p-6 flex flex-col justify-between transition-transform ${
               isShaking ? 'animate-bounce' : ''
@@ -1075,7 +1075,7 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
         </div>
 
         {/* Right: Sensor Sliders and Dynamic MakeCode Explanation */}
-        <div className="lg:col-span-5 space-y-5">
+        <div className="lg:col-span-5 min-w-0 space-y-5">
           {/* Virtual Sensors */}
           <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
             <div className="text-xs font-semibold text-slate-700 uppercase tracking-wider">
@@ -1138,35 +1138,35 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
           {(() => {
             const exp = PRESET_EXPLANATIONS[activePresetId] || PRESET_EXPLANATIONS.heart;
             return (
-              <div className="p-5 rounded-2xl bg-slate-900 text-white space-y-3 font-mono text-xs shadow-xl border border-slate-800 transition-all">
+              <div className="p-4 sm:p-5 rounded-2xl bg-slate-900 text-white space-y-3 font-mono text-xs shadow-xl border border-slate-800 transition-all min-w-0 overflow-hidden">
                 {/* Header */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
-                  <div className="flex items-center gap-2">
-                    <span className="p-1 rounded-md bg-indigo-500/20 text-indigo-400">
+                <div className="flex flex-col gap-3 border-b border-slate-800 pb-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <span className="p-1.5 rounded-md bg-indigo-500/20 text-indigo-400 shrink-0 mt-0.5">
                       <Code className="w-4 h-4" />
                     </span>
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <div className="text-[10px] uppercase tracking-wider text-slate-400 font-sans font-semibold">
                         คำอธิบายโค้ดบล็อก MakeCode
                       </div>
-                      <div className="text-sm font-bold font-sans text-amber-300 flex items-center gap-2">
-                        <span>{exp.name}</span>
-                        <span className="text-[10px] font-normal px-2 py-0.5 rounded-full bg-slate-800 text-emerald-400 border border-slate-700">
+                      <div className="text-sm font-bold font-sans text-amber-300 flex flex-wrap items-center gap-1.5 mt-0.5">
+                        <span className="break-words">{exp.name}</span>
+                        <span className="text-[10px] font-normal px-2 py-0.5 rounded-full bg-slate-800 text-emerald-400 border border-slate-700 whitespace-nowrap">
                           {exp.badge}
                         </span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 w-full">
                     {/* Cloud Save/Load button */}
                     <button
                       type="button"
                       onClick={() => setIsCloudModalOpen(true)}
-                      className="self-start sm:self-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white transition-colors text-[11px] font-sans font-bold cursor-pointer shadow-sm"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white transition-colors text-[11px] font-sans font-bold cursor-pointer shadow-sm whitespace-nowrap"
                       title="บันทึกหรือเปิดโปรเจกต์ Micro:bit จาก Cloud Firestore / ในเครื่อง"
                     >
-                      <Cloud className="w-3.5 h-3.5" />
+                      <Cloud className="w-3.5 h-3.5 shrink-0" />
                       <span>บันทึก / โหลด Cloud</span>
                     </button>
 
@@ -1174,10 +1174,10 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
                     <button
                       type="button"
                       onClick={() => setIsExportModalOpen(true)}
-                      className="self-start sm:self-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white transition-colors text-[11px] font-sans font-bold cursor-pointer shadow-sm"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white transition-colors text-[11px] font-sans font-bold cursor-pointer shadow-sm whitespace-nowrap"
                       title="ส่งออกโค้ด Micro:bit เป็นสคริปต์ Python 3 สำหรับ Junior Code Playground"
                     >
-                      <FileCode2 className="w-3.5 h-3.5" />
+                      <FileCode2 className="w-3.5 h-3.5 shrink-0" />
                       <span>Export to Python</span>
                     </button>
 
@@ -1192,10 +1192,10 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
                           sourceCode: exp.rawCode,
                         });
                       }}
-                      className="self-start sm:self-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition-colors text-[11px] font-sans font-bold cursor-pointer shadow-sm"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition-colors text-[11px] font-sans font-bold cursor-pointer shadow-sm whitespace-nowrap"
                       title="ดาวน์โหลดไฟล์ .HEX เพื่อนำไปใส่ในบอร์ด Micro:bit จริงผ่าน USB"
                     >
-                      <Download className="w-3.5 h-3.5" />
+                      <Download className="w-3.5 h-3.5 shrink-0" />
                       <span>โหลด .HEX แฟลชบอร์ดจริง</span>
                     </button>
 
@@ -1204,14 +1204,14 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
                       type="button"
                       disabled={isFlashingUsb}
                       onClick={() => void handleDirectWebUsbFlash(exp.name, exp.rawCode)}
-                      className="self-start sm:self-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white transition-colors text-[11px] font-sans font-bold cursor-pointer shadow-sm"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white transition-colors text-[11px] font-sans font-bold cursor-pointer shadow-sm whitespace-nowrap"
                       title={
                         isWebUsbSupported()
                           ? 'แฟลชโค้ดเข้าสู่บอร์ด Micro:bit จริงผ่านสาย USB โดยตรง'
                           : 'เบราว์เซอร์ไม่รองรับ WebUSB จะดาวน์โหลด .HEX ให้อัตโนมัติ'
                       }
                     >
-                      <Usb className="w-3.5 h-3.5" />
+                      <Usb className="w-3.5 h-3.5 shrink-0" />
                       <span>{isFlashingUsb ? 'กำลังแฟลช...' : 'Flash USB โดยตรง'}</span>
                     </button>
 
@@ -1219,17 +1219,17 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
                     <button
                       type="button"
                       onClick={() => handleCopyCode(exp.rawCode)}
-                      className="self-start sm:self-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition-colors text-[11px] font-sans cursor-pointer shrink-0"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition-colors text-[11px] font-sans cursor-pointer whitespace-nowrap"
                       title="คัดลอกโค้ด MakeCode"
                     >
                       {copied ? (
                         <>
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                           <span className="text-emerald-400 font-medium">คัดลอกแล้ว!</span>
                         </>
                       ) : (
                         <>
-                          <Copy className="w-3.5 h-3.5 text-slate-400" />
+                          <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span>คัดลอกโค้ด</span>
                         </>
                       )}
@@ -1281,13 +1281,13 @@ export const MicrobitSimulator: React.FC<MicrobitSimulatorProps> = ({
                     {exp.codeBlocks.map((block, bIdx) => (
                       <div
                         key={bIdx}
-                        className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 shadow-inner space-y-1.5"
+                        className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 shadow-inner space-y-1.5 min-w-0"
                       >
-                        <div className="flex items-center justify-between text-[11px] font-sans text-slate-400 border-b border-slate-800/80 pb-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-sans text-slate-400 border-b border-slate-800/80 pb-1.5">
                           <span className="font-semibold text-slate-300">{block.title}</span>
                           <span className="text-[10px] text-slate-500 font-mono">{block.description}</span>
                         </div>
-                        <div className="font-mono text-xs leading-relaxed space-y-0.5">
+                        <div className="font-mono text-xs leading-relaxed space-y-0.5 overflow-x-auto">
                           {block.lines.map((line, lIdx) => (
                             <div
                               key={lIdx}

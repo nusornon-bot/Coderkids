@@ -75,7 +75,8 @@ export interface ShowcaseProject {
   title: string;
   studentName: string;
   grade: string;
-  tool: 'Scratch' | 'Micro:bit' | 'Scratch & Micro:bit';
+  tool: 'Scratch' | 'Micro:bit' | 'Scratch & Micro:bit' | 'Python' | 'IoT';
+  category?: 'Scratch' | 'Micro:bit' | 'Python' | 'IoT';
   description: string;
   thumbnailUrl: string;
   images?: string[];

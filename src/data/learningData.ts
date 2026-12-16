@@ -731,6 +731,44 @@ export const INITIAL_SHOWCASE_PROJECTS: ShowcaseProject[] = [
       },
     },
   },
+  {
+    id: 'proj_6',
+    title: 'โปรแกรมคำนวณโภชนาการและน้ำตาลอาหารกลางวัน (Python)',
+    studentName: 'ด.ญ. พิมพ์ชนก วัฒนากูล',
+    grade: 'ชั้นประถมศึกษาปีที่ 6/1',
+    tool: 'Python',
+    category: 'Python',
+    description: 'เขียนสคริปต์ Python รับค่าปริมาณน้ำตาลและแคลอรีของเมนูอาหาร 5 วัน พร้อมคำนวณค่าเฉลี่ยและแจ้งเตือนเมนูที่น้ำตาลเกินเกณฑ์อัตโนมัติ',
+    thumbnailUrl: '/src/assets/images/hero_computing_education_1791966913783.jpg',
+    tags: ['Python', 'Data Analysis', 'Junior Playground'],
+    likes: 22,
+    featured: true,
+    codeHighlights: 'ใช้ List, Loop for และฟังก์ชัน avg_sugar = sum(sugars) / len(sugars) พร้อมเงื่อนไข if-else แจ้งเตือน',
+    reflectionNote: 'ได้ฝึกแปลผังงาน Flowchart มาเป็นโค้ด Python จริง และใช้ Loop ช่วยลดการเขียนโค้ดซ้ำซ้อน',
+    stage: 'final',
+    stageHistory: {
+      idea: {
+        date: '2 สัปดาห์ก่อน',
+        note: 'นำโจทย์ตารางอาหารกลางวันในโมดูล 4 มาต่อยอดเขียนเป็นโปรแกรมคำนวณด้วย Python',
+        milestonesDone: ['กำหนดเป้าหมายและปัญหาที่ต้องการแก้ไข', 'เขียนขั้นตอนวิธี (Algorithm) แบบลำลอง'],
+      },
+      draft: {
+        date: '1 สัปดาห์ก่อน',
+        note: 'เขียนฟังก์ชันคำนวณค่าเฉลี่ยและทดสอบใน Junior Code Playground สำเร็จ',
+        milestonesDone: ['สร้างกลไกการเคลื่อนที่หรือการแสดงผลหลัก', 'ทดลองรันโค้ดรอบแรก (Alpha Prototype)'],
+      },
+      review: {
+        date: '3 วันก่อน',
+        note: 'เพื่อนแนะนำให้เพิ่มข้อความแนะนำเมนูทางเลือกเมื่อพบน้ำตาลสูงเกิน 15 กรัม',
+        milestonesDone: ['รับข้อเสนอแนะ 2 สิ่งที่ชอบ + 1 สิ่งที่อยากให้พัฒนา', 'ตรวจสอบและแก้ไขจุดบกพร่อง (Debugging)'],
+      },
+      final: {
+        date: 'เมื่อวานนี้',
+        note: 'ทดสอบข้อมูลครบทั้ง 5 เมนู ผลลัพธ์แม่นยำและอ่านเข้าใจง่าย',
+        milestonesDone: ['ระบบทำงานได้สมบูรณ์ตามวัตถุประสงค์', 'เขียนคำอธิบายแนวคิดและวิธีการใช้งานชัดเจน', 'นำเสนอสู่คลังผลงานพร้อมรับเกียรติบัตร'],
+      },
+    },
+  },
 ];
 
 // Rubric Criteria definitions
