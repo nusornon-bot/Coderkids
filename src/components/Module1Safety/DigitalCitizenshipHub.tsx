@@ -145,10 +145,8 @@ export const DigitalCitizenshipHub: React.FC<DigitalCitizenshipHubProps> = ({
       if (!prev.includes(missionId)) {
         saveCompletedCitizenshipMissions(next);
       }
-      if (next.length >= 4) {
-        onComplete();
-      }
       if (next.length === totalMissions) {
+        onComplete();
         addPoints(50, 'โบนัสสำเร็จครบทั้ง 8 ภารกิจพลเมืองดิจิทัล (DQ Master)', {
           dailyActivityId: 'mod1_dc_all8_bonus',
         });
@@ -198,7 +196,7 @@ export const DigitalCitizenshipHub: React.FC<DigitalCitizenshipHubProps> = ({
             <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
               {completedCount === totalMissions
                 ? 'ครบทั้ง 8 ภารกิจแล้ว! (+50 XP โบนัส DQ Master)'
-                : `ผ่านครบ 4 ภารกิจนับผ่านโมดูล 1 · ครบ 8 ภารกิจรับโบนัส +50 XP`}
+                : `ทำครบทั้ง ${totalMissions} ภารกิจเพื่อผ่านด่านนี้และรับโบนัส +50 XP`}
             </div>
           </div>
         </div>
@@ -368,7 +366,7 @@ export const DigitalCitizenshipHub: React.FC<DigitalCitizenshipHubProps> = ({
               <span>ถัดไป: {MISSIONS[activeIndex + 1].shortTitle}</span>
               <ChevronRight className="w-4 h-4" />
             </button>
-          ) : onNextMission ? (
+          ) : completedCount === totalMissions && onNextMission ? (
             <button
               type="button"
               onClick={onNextMission}
@@ -378,14 +376,9 @@ export const DigitalCitizenshipHub: React.FC<DigitalCitizenshipHubProps> = ({
               <ArrowRight className="w-4 h-4" />
             </button>
           ) : (
-            <button
-              type="button"
-              disabled
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-600 cursor-not-allowed"
-            >
-              <span>ภารกิจสุดท้าย</span>
-              <ChevronRight className="w-4 h-4" />
-            </button>
+            <span className="text-xs font-semibold text-amber-700 dark:text-amber-300 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800">
+              เหลืออีก {totalMissions - completedCount} ภารกิจเพื่อปลดล็อกด่านถัดไป
+            </span>
           )}
         </div>
       </div>

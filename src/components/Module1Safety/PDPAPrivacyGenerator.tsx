@@ -33,6 +33,7 @@ interface PDPAPrivacyGeneratorProps {
     options?: { uniqueKey?: string; dailyActivityId?: string }
   ) => void;
   onBackToLab?: () => void;
+  onComplete?: () => void;
 }
 
 // Preset digital project templates
@@ -83,6 +84,7 @@ export const PDPAPrivacyGenerator: React.FC<PDPAPrivacyGeneratorProps> = ({
   currentProfile,
   addPoints,
   onBackToLab,
+  onComplete,
 }) => {
   // Form State
   const [studentName, setStudentName] = useState(currentProfile?.name || 'ด.ช. กิตติภพ สุริยวงศ์');
@@ -202,6 +204,7 @@ export const PDPAPrivacyGenerator: React.FC<PDPAPrivacyGeneratorProps> = ({
           dailyActivityId: 'mod1_pdpa_generator',
         });
       }
+      onComplete?.();
     } catch (err) {
       console.error('PDF export error:', err);
       // Fallback: Trigger clean A4 print dialog
@@ -211,6 +214,7 @@ export const PDPAPrivacyGenerator: React.FC<PDPAPrivacyGeneratorProps> = ({
         marginMm: 10,
         preserveColors: true,
       });
+      onComplete?.();
     } finally {
       setIsExportingPdf(false);
     }
@@ -229,6 +233,7 @@ export const PDPAPrivacyGenerator: React.FC<PDPAPrivacyGeneratorProps> = ({
         dailyActivityId: 'mod1_pdpa_generator',
       });
     }
+    onComplete?.();
   };
 
   // Copy Plain Text Summary

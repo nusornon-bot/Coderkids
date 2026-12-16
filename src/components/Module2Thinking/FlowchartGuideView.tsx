@@ -74,6 +74,7 @@ interface FlowchartGuideViewProps {
   addPoints?: (points: number, subKey?: string) => void;
   onOpenPythonLab?: (code: string, title: string) => void;
   onExportToShowcase?: (draft: LabShowcaseDraft) => void;
+  onComplete?: () => void;
 }
 
 const SymbolGraphic: React.FC<{
@@ -270,6 +271,7 @@ export const FlowchartGuideView: React.FC<FlowchartGuideViewProps> = ({
   addPoints,
   onOpenPythonLab,
   onExportToShowcase,
+  onComplete,
 }) => {
   const initialSharedData = React.useMemo(() => readSharedFlowchartFromUrl(), []);
   const editorSectionRef = React.useRef<HTMLDivElement | null>(null);
@@ -396,6 +398,13 @@ export const FlowchartGuideView: React.FC<FlowchartGuideViewProps> = ({
   const [quizRewarded, setQuizRewarded] = useState<boolean>(false);
   const [complexQuizAns, setComplexQuizAns] = useState<Record<number, boolean>>({});
   const [complexQuizChecked, setComplexQuizChecked] = useState<boolean>(false);
+  const [complexQuizPassed, setComplexQuizPassed] = useState<boolean>(false);
+
+  const checkFlowchartMissionDone = (nextQuiz: boolean, nextEditor: boolean, nextComplex: boolean) => {
+    if (nextQuiz && nextEditor && nextComplex) {
+      onComplete?.();
+    }
+  };
 
   const selectedSymbol = FLOWCHART_SYMBOLS.find((s) => s.id === selectedSymbolId) || FLOWCHART_SYMBOLS[0];
 
@@ -550,9 +559,10 @@ export const FlowchartGuideView: React.FC<FlowchartGuideViewProps> = ({
     setQuizAnswers(next);
     if (!quizRewarded && Object.keys(next).length === FLOWCHART_QUIZ.length) {
       const score = FLOWCHART_QUIZ.reduce((acc, q, i) => (next[i] === q.correct ? acc + 1 : acc), 0);
-      if (score >= 3 && addPoints) {
+      if (score >= 3) {
         setQuizRewarded(true);
-        addPoints(20, 'quiz');
+        if (addPoints) addPoints(20, 'quiz');
+        checkFlowchartMissionDone(true, editorRewarded, complexQuizPassed);
       }
     }
   };
@@ -1642,10 +1652,11 @@ export const FlowchartGuideView: React.FC<FlowchartGuideViewProps> = ({
           : `🎉 ยอดเยี่ยมมาก! ผังงานของคุณมีโครงสร้างถูกต้องตามกฎทองครบทุกข้อ (ทั้งหมด ${editorNodes.length} ขั้นตอน)`,
         tips: ['ลองบันทึกภาพหน้าจอ คัดลอกโค้ด Python ไปรัน หรืออธิบายลำดับขั้นให้เพื่อนฟังได้เลย!'],
       });
+      setEditorRewarded(true);
       if (addPoints) {
-        setEditorRewarded(true);
         addPoints(25, 'editor');
       }
+      checkFlowchartMissionDone(quizRewarded, true, complexQuizPassed);
     } else {
       setEditorValidation({
         valid: false,
@@ -3706,19 +3717,52 @@ export const FlowchartGuideView: React.FC<FlowchartGuideViewProps> = ({
                   ) : (
                     <span className="text-[11px] text-slate-500">เลือกคำตอบครบ 3 ข้อย่อยแล้วกดตรวจ</span>
                   )}
-                  {!complexQuizChecked && (
-                    <button
-                      type="button"
-                      disabled={!allPicked}
-                      onClick={() => {
-                        setComplexQuizChecked(true);
-                        if (allOk && addPoints) addPoints(10, 'complex_quiz');
-                      }}
-                      className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white text-xs font-bold cursor-pointer"
-                    >
-                      ตรวจข้อเลือกตอบเชิงซ้อน
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {complexQuizChecked && !allOk && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setComplexQuizAns({});
+                          setComplexQuizChecked(false);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-bold cursor-pointer flex items-center gap-1"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>ลองทำชุดนี้ใหม่</span>
+                      </button>
+                    )}
+                    {!complexQuizChecked && (
+                      <button
+                        type="button"
+                        disabled={!allPicked}
+                        onClick={() => {
+                          setComplexQuizChecked(true);
+                          if (allOk) {
+                            setComplexQuizPassed(true);
+                            if (addPoints) addPoints(10, 'complex_quiz');
+                            checkFlowchartMissionDone(quizRewarded, editorRewarded, true);
+                          }
+                        }}
+                        className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white text-xs font-bold cursor-pointer"
+                      >
+                        ตรวจข้อเลือกตอบเชิงซ้อน
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-indigo-200/70 flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="font-bold text-indigo-900">
+                    ความคืบหน้าภารกิจผังงาน: {[editorRewarded, quizRewarded, complexQuizPassed].filter(Boolean).length} / 3 ส่วน
+                  </span>
+                  <span className={`px-2 py-0.5 rounded-full font-semibold ${editorRewarded ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-slate-500 border border-slate-200'}`}>
+                    {editorRewarded ? '✓' : '○'} รันตรวจ Flowchart Editor
+                  </span>
+                  <span className={`px-2 py-0.5 rounded-full font-semibold ${quizRewarded ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-slate-500 border border-slate-200'}`}>
+                    {quizRewarded ? '✓' : '○'} แบบฝึกหัด 5 ข้อ (≥3 ข้อ)
+                  </span>
+                  <span className={`px-2 py-0.5 rounded-full font-semibold ${complexQuizPassed ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-slate-500 border border-slate-200'}`}>
+                    {complexQuizPassed ? '✓' : '○'} โจทย์เชิงซ้อน O-NET
+                  </span>
                 </div>
               </div>
             );

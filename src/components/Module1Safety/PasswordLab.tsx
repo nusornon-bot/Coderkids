@@ -1,11 +1,19 @@
 import React, { useState } from 'react';
-import { Lock, Eye, EyeOff, Check, X, ShieldAlert, Sparkles } from 'lucide-react';
+import { Lock, Eye, EyeOff, Check, X, ShieldAlert, Sparkles, ArrowRight, CheckCircle2 } from 'lucide-react';
 
 interface PasswordLabProps {
   addPoints: (points: number) => void;
+  onComplete?: () => void;
+  onNextMission?: () => void;
+  nextMissionLabel?: string;
 }
 
-export const PasswordLab: React.FC<PasswordLabProps> = ({ addPoints }) => {
+export const PasswordLab: React.FC<PasswordLabProps> = ({
+  addPoints,
+  onComplete,
+  onNextMission,
+  nextMissionLabel,
+}) => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [hasAwardedPoints, setHasAwardedPoints] = useState(false);
@@ -41,6 +49,20 @@ export const PasswordLab: React.FC<PasswordLabProps> = ({ addPoints }) => {
     crackTime = 'ประมาณ 2-5 นาที';
   }
 
+  const checkManualStrongPassword = (val: string) => {
+    const ok =
+      val.length >= 10 &&
+      /[A-Z]/.test(val) &&
+      /[a-z]/.test(val) &&
+      /[0-9]/.test(val) &&
+      /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(val);
+    if (ok && !hasAwardedPoints) {
+      addPoints(15);
+      setHasAwardedPoints(true);
+      onComplete?.();
+    }
+  };
+
   const handleGenerateStrong = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*';
     let res = '';
@@ -50,6 +72,7 @@ export const PasswordLab: React.FC<PasswordLabProps> = ({ addPoints }) => {
     setPassword(res);
     addPoints(15);
     setHasAwardedPoints(true);
+    onComplete?.();
   };
 
   return (
@@ -75,7 +98,11 @@ export const PasswordLab: React.FC<PasswordLabProps> = ({ addPoints }) => {
               <input
                 type={showPassword ? 'text' : 'password'}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPassword(val);
+                  checkManualStrongPassword(val);
+                }}
                 placeholder="พิมพ์รหัสผ่านเพื่อทดสอบ เช่น Hero_Pass@2026"
                 className="w-full px-4 py-3 pr-24 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm font-mono tracking-wide"
               />
@@ -185,6 +212,25 @@ export const PasswordLab: React.FC<PasswordLabProps> = ({ addPoints }) => {
           </div>
         </div>
       </div>
+
+      {hasAwardedPoints && (
+        <div className="mt-6 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-emerald-900">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+            <span>ผ่านภารกิจสร้างรหัสผ่านที่แข็งแกร่งครบทั้ง 5 เกณฑ์แล้ว! (+15 XP)</span>
+          </div>
+          {onNextMission && (
+            <button
+              type="button"
+              onClick={onNextMission}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm cursor-pointer"
+            >
+              <span>{nextMissionLabel || 'ไปยังภารกิจถัดไป'}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 };

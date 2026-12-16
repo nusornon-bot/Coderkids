@@ -1,12 +1,20 @@
 import React, { useState } from 'react';
 import { NETIQUETTE_SCENARIOS } from '../../data/learningData.ts';
-import { CheckCircle2, AlertCircle, RotateCcw } from 'lucide-react';
+import { CheckCircle2, AlertCircle, RotateCcw, ArrowRight } from 'lucide-react';
 
 interface NetiquetteScenariosProps {
   addPoints: (points: number, scenarioId?: string) => void;
+  onComplete?: () => void;
+  onNextMission?: () => void;
+  nextMissionLabel?: string;
 }
 
-export const NetiquetteScenarios: React.FC<NetiquetteScenariosProps> = ({ addPoints }) => {
+export const NetiquetteScenarios: React.FC<NetiquetteScenariosProps> = ({
+  addPoints,
+  onComplete,
+  onNextMission,
+  nextMissionLabel,
+}) => {
   const [activeScenarioId, setActiveScenarioId] = useState<string>(NETIQUETTE_SCENARIOS[0].id);
   const [selectedAnswers, setSelectedAnswers] = useState<{ [scenarioId: string]: number }>({});
   const [awardedScenarios, setAwardedScenarios] = useState<string[]>([]);
@@ -23,7 +31,11 @@ export const NetiquetteScenarios: React.FC<NetiquetteScenariosProps> = ({ addPoi
     if (activeScenario.options[idx].isAppropriate) {
       addPoints(10, activeScenario.id);
       if (!awardedScenarios.includes(activeScenario.id)) {
-        setAwardedScenarios((prev) => [...prev, activeScenario.id]);
+        const nextAwarded = [...awardedScenarios, activeScenario.id];
+        setAwardedScenarios(nextAwarded);
+        if (nextAwarded.length >= NETIQUETTE_SCENARIOS.length) {
+          onComplete?.();
+        }
       }
     }
   };
@@ -46,14 +58,19 @@ export const NetiquetteScenarios: React.FC<NetiquetteScenariosProps> = ({ addPoi
             วิเคราะห์ 4 สถานการณ์จริงในชีวิตประจำวันเพื่อตัดสินใจอย่างมีจริยธรรม เคารพสิทธิผู้อื่น และต่อต้าน Cyberbullying
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleResetScenarios}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors shrink-0 cursor-pointer"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          <span>ทำซ้ำใหม่ทั้งหมด</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <span className="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 tabular-nums">
+            ผ่านแล้ว {awardedScenarios.length} / {NETIQUETTE_SCENARIOS.length} สถานการณ์
+          </span>
+          <button
+            type="button"
+            onClick={handleResetScenarios}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>ทำซ้ำใหม่ทั้งหมด</span>
+          </button>
+        </div>
       </div>
 
       {/* Scenario navigation tabs */}
@@ -143,6 +160,25 @@ export const NetiquetteScenarios: React.FC<NetiquetteScenariosProps> = ({ addPoi
           </div>
         )}
       </div>
+
+      {awardedScenarios.length >= NETIQUETTE_SCENARIOS.length && (
+        <div className="mt-5 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-emerald-900">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+            <span>ทำภารกิจมารยาทดิจิทัลครบทั้ง {NETIQUETTE_SCENARIOS.length} สถานการณ์เรียบร้อยแล้ว!</span>
+          </div>
+          {onNextMission && (
+            <button
+              type="button"
+              onClick={onNextMission}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm cursor-pointer"
+            >
+              <span>{nextMissionLabel || 'ไปยังภารกิจถัดไป'}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 };

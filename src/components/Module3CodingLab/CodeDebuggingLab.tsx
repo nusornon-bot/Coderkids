@@ -313,7 +313,7 @@ export const CodeDebuggingLab: React.FC<CodeDebuggingLabProps> = ({ addPoints, o
       if (!solvedIds.includes(challenge.id)) {
         const nextSolved = [...solvedIds, challenge.id];
         setSolvedIds(nextSolved);
-        if (nextSolved.length >= 3) {
+        if (nextSolved.length >= DEBUG_CHALLENGES.length) {
           onComplete?.();
         }
       }

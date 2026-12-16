@@ -135,6 +135,8 @@ export const DataProcessingLab: React.FC<DataProcessingLabProps> = ({ addPoints,
 
   // Software task matcher
   const [swAnswers, setSwAnswers] = useState<Record<string, number>>({});
+  const [menuDone, setMenuDone] = useState<boolean>(false);
+  const [softwareDone, setSoftwareDone] = useState<boolean>(false);
 
   // Live Student Blog / Web Page Builder (ป.5/4)
   const [blogTitle, setBlogTitle] = useState<string>('รายงานผลสำรวจเมนูอาหารกลางวัน 5 วัน เพื่อสุขภาพเด็ก ป.6');
@@ -147,6 +149,12 @@ export const DataProcessingLab: React.FC<DataProcessingLabProps> = ({ addPoints,
   const [quizAns, setQuizAns] = useState<Record<number, boolean>>({});
   const [quizSubmitted, setQuizSubmitted] = useState<boolean>(false);
   const [rewarded, setRewarded] = useState<boolean>(false);
+
+  const checkAllDone = (nextMenu: boolean, nextSoftware: boolean, nextQuiz: boolean) => {
+    if (nextMenu && nextSoftware && nextQuiz) {
+      onComplete?.();
+    }
+  };
 
   const filteredAndSortedRows = useMemo(() => {
     const base =
@@ -198,7 +206,7 @@ export const DataProcessingLab: React.FC<DataProcessingLabProps> = ({ addPoints,
       addPoints(25, 'ผ่านแบบประเมินการรวบรวมและประมวลผลข้อมูล ป.4/4–ป.5/4', {
         dailyActivityId: 'mod4_data_lab_quiz',
       });
-      onComplete?.();
+      checkAllDone(menuDone, softwareDone, true);
     } else {
       soundEffects.play('error');
     }
@@ -269,6 +277,32 @@ export const DataProcessingLab: React.FC<DataProcessingLabProps> = ({ addPoints,
             4. โจทย์ O-NET เชิงซ้อน
           </button>
         </div>
+      </div>
+
+      {/* 3-part completion progress strip */}
+      <div className="flex flex-wrap items-center gap-2 p-3 rounded-2xl bg-purple-50/70 dark:bg-purple-950/25 border border-purple-200/80 dark:border-purple-800/60 text-[11px]">
+        <span className="font-bold text-purple-900 dark:text-purple-200 mr-1">
+          ความคืบหน้าภารกิจ: {[menuDone, softwareDone, rewarded].filter(Boolean).length} / 3 ส่วน
+        </span>
+        {[
+          { label: '1. เลือกทางเลือกเมนูสุขภาพ', done: menuDone, tab: 'spreadsheet' as const },
+          { label: '3. จับคู่ซอฟต์แวร์ (ครบ 3 ข้อ)', done: softwareDone, tab: 'blog' as const },
+          { label: '4. โจทย์ O-NET เชิงซ้อน', done: rewarded, tab: 'quiz' as const },
+        ].map((item) => (
+          <button
+            key={item.label}
+            type="button"
+            onClick={() => setActiveTab(item.tab)}
+            className={`px-2.5 py-1 rounded-full font-semibold cursor-pointer transition-colors ${
+              item.done
+                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-purple-400'
+            }`}
+          >
+            {item.done ? '✓ ' : '○ '}
+            {item.label}
+          </button>
+        ))}
       </div>
 
       {/* TAB 1: SPREADSHEET & ALTERNATIVE EVALUATION (ป.4/4) */}
@@ -393,9 +427,11 @@ export const DataProcessingLab: React.FC<DataProcessingLabProps> = ({ addPoints,
                 onClick={() => {
                   soundEffects.play('correct');
                   setSelectedAlternative('healthy');
+                  setMenuDone(true);
                   addPoints(10, 'ประเมินและเลือกทางเลือกเมนูสุขภาพถูกต้อง (ป.4/4)', {
                     dailyActivityId: 'mod4_data_lab_menu',
                   });
+                  checkAllDone(true, softwareDone, rewarded);
                 }}
                 className={`p-4 rounded-xl border text-left transition-all cursor-pointer ${
                   selectedAlternative === 'healthy'
@@ -551,12 +587,17 @@ export const DataProcessingLab: React.FC<DataProcessingLabProps> = ({ addPoints,
                             key={oIdx}
                             type="button"
                             onClick={() => {
-                              soundEffects.play(oIdx === item.correctIdx ? 'correct' : 'error');
-                              setSwAnswers((prev) => ({ ...prev, [item.id]: oIdx }));
-                              if (oIdx === item.correctIdx) {
-                                addPoints(5, 'เลือกใช้ซอฟต์แวร์เหมาะสมกับงานข้อมูล', {
+                              const isRightOption = oIdx === item.correctIdx;
+                              soundEffects.play(isRightOption ? 'correct' : 'error');
+                              const nextSw = { ...swAnswers, [item.id]: oIdx };
+                              setSwAnswers(nextSw);
+                              const allSwRight = SOFTWARE_TASKS.every((t) => nextSw[t.id] === t.correctIdx);
+                              if (isRightOption && allSwRight) {
+                                setSoftwareDone(true);
+                                addPoints(15, 'เลือกใช้ซอฟต์แวร์เหมาะสมกับงานข้อมูลครบทั้ง 3 ข้อ', {
                                   dailyActivityId: 'mod4_data_lab_software',
                                 });
+                                checkAllDone(menuDone, true, rewarded);
                               }
                             }}
                             className={`w-full text-left p-2.5 rounded-lg border text-[11px] cursor-pointer flex items-center justify-between gap-2 ${cls}`}

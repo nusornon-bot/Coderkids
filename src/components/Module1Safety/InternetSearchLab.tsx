@@ -299,6 +299,7 @@ export const InternetSearchLab: React.FC<InternetSearchLabProps> = ({ addPoints,
   const [complexChoices, setComplexChoices] = useState<Record<number, boolean>>({});
   const [complexSubmitted, setComplexSubmitted] = useState<boolean>(false);
   const [rewardClaimed, setRewardClaimed] = useState<boolean>(false);
+  const [solvedCaseIds, setSolvedCaseIds] = useState<Record<string, boolean>>({});
 
   // Real interactive query parser supporting "", -, OR, site:, filetype:
   const filteredResults = useMemo(() => {
@@ -386,15 +387,25 @@ export const InternetSearchLab: React.FC<InternetSearchLabProps> = ({ addPoints,
     setInspectedResultId(null);
   };
 
+  const checkAllPartsDone = (nextCases: Record<string, boolean>, nextComplexDone: boolean) => {
+    const allCasesSolved = CROSS_CHECK_CASES.every((c) => Boolean(nextCases[c.id]));
+    if (allCasesSolved && nextComplexDone) {
+      onComplete?.();
+    }
+  };
+
   const handleSelectSummary = (caseId: string, idx: number) => {
     soundEffects.play('click');
     setSelectedSummary((prev) => ({ ...prev, [caseId]: idx }));
     const targetCase = CROSS_CHECK_CASES.find((c) => c.id === caseId);
     if (targetCase && idx === targetCase.bestSummaryIdx) {
       soundEffects.play('correct');
+      const nextCases = { ...solvedCaseIds, [caseId]: true };
+      setSolvedCaseIds(nextCases);
       addPoints(15, 'สรุปใจความสำคัญจากการสืบค้นหลายแหล่งถูกต้อง (ป.6/3)', {
         dailyActivityId: `mod1_search_summary_${caseId}`,
       });
+      checkAllPartsDone(nextCases, rewardClaimed);
     }
   };
 
@@ -408,11 +419,15 @@ export const InternetSearchLab: React.FC<InternetSearchLabProps> = ({ addPoints,
       addPoints(25, 'ผ่านแบบประเมินเลือกตอบเชิงซ้อน การสืบค้นข้อมูล ป.6/3', {
         dailyActivityId: 'mod1_search_complex_quiz',
       });
-      onComplete?.();
+      checkAllPartsDone(solvedCaseIds, true);
     } else {
       soundEffects.play('error');
     }
   };
+
+  const completedPartsCount =
+    CROSS_CHECK_CASES.filter((c) => Boolean(solvedCaseIds[c.id])).length + (rewardClaimed ? 1 : 0);
+  const totalPartsCount = CROSS_CHECK_CASES.length + 1;
 
   return (
     <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 md:p-8 shadow-sm space-y-6">
@@ -466,7 +481,51 @@ export const InternetSearchLab: React.FC<InternetSearchLabProps> = ({ addPoints,
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
             }`}
           >
-            3. โจทย์เลือกตอบเชิงซ้อน O-NET
+            3. โจทย์เลือกตอบเชิงซ้อน O-NET {rewardClaimed ? '✓' : ''}
+          </button>
+        </div>
+      </div>
+
+      {/* 3-Part Mission Progress Strip */}
+      <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="font-bold text-slate-800 dark:text-slate-200">
+          ความคืบหน้าภารกิจนี้: ทำครบแล้ว{' '}
+          <span className="text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
+            {completedPartsCount} / {totalPartsCount}
+          </span>{' '}
+          ส่วน
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {CROSS_CHECK_CASES.map((c, idx) => {
+            const ok = Boolean(solvedCaseIds[c.id]);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => {
+                  setActiveSection('crosscheck');
+                  setActiveCaseIdx(idx);
+                }}
+                className={`px-2.5 py-1 rounded-lg font-semibold border transition-colors cursor-pointer ${
+                  ok
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-400'
+                }`}
+              >
+                {ok ? '✓' : '○'} ส่วนที่ 2: เคสที่ {idx + 1}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setActiveSection('assessment')}
+            className={`px-2.5 py-1 rounded-lg font-semibold border transition-colors cursor-pointer ${
+              rewardClaimed
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300'
+                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
+            }`}
+          >
+            {rewardClaimed ? '✓' : '○'} ส่วนที่ 3: โจทย์ O-NET เชิงซ้อน
           </button>
         </div>
       </div>
@@ -693,23 +752,29 @@ export const InternetSearchLab: React.FC<InternetSearchLabProps> = ({ addPoints,
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-2">
-              {CROSS_CHECK_CASES.map((c, idx) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => {
-                    soundEffects.play('click');
-                    setActiveCaseIdx(idx);
-                  }}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                    activeCaseIdx === idx
-                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                      : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                  }`}
-                >
-                  {c.topic}
-                </button>
-              ))}
+              {CROSS_CHECK_CASES.map((c, idx) => {
+                const isSolved = Boolean(solvedCaseIds[c.id]);
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      soundEffects.play('click');
+                      setActiveCaseIdx(idx);
+                    }}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                      activeCaseIdx === idx
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                        : isSolved
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                        : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    {isSolved && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                    <span>{c.topic}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -900,10 +965,27 @@ export const InternetSearchLab: React.FC<InternetSearchLabProps> = ({ addPoints,
 
               <div className="flex flex-wrap items-center justify-between gap-3">
                 {complexSubmitted ? (
-                  <div className="flex-1 p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-950 flex items-start gap-2">
-                    <Sparkles className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                  <div
+                    className={`flex-1 p-3.5 rounded-xl border text-xs flex items-start gap-2 ${
+                      rewardClaimed
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                        : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+                    }`}
+                  >
+                    {rewardClaimed ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    ) : (
+                      <XCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    )}
                     <div>
-                      <strong>คำอธิบาย:</strong> {quiz.explanation}
+                      <div className="font-bold mb-0.5">
+                        {rewardClaimed
+                          ? 'ตอบถูกต้องครบทั้ง 4 ข้อย่อยแล้ว! (+25 XP)'
+                          : 'ยังมีข้อย่อยที่ตอบไม่ถูกต้อง กรุณากด "ทำใหม่" เพื่อตอบให้ถูกต้องครบทั้ง 4 ข้อ'}
+                      </div>
+                      <div>
+                        <strong>คำอธิบาย:</strong> {quiz.explanation}
+                      </div>
                     </div>
                   </div>
                 ) : (

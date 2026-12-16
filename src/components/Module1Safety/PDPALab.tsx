@@ -282,16 +282,24 @@ export const PDPALab: React.FC<PDPALabProps> = ({
     setShowExplanation(false);
     if (currentIndex + 1 < filteredScenarios.length) {
       setCurrentIndex((prev) => prev + 1);
-    } else {
-      setIsCompletedAll(true);
-      if (totalLabPoints > 0) {
-        addPoints(totalLabPoints, 'ทำกิจกรรมจำลองสถานการณ์ PDPA Lab สำเร็จ', 'safety', {
-          dailyActivityId: 'mod1_pdpa_lab',
-        });
-      }
-      if (onComplete) onComplete();
-      confetti({ particleCount: 90, spread: 80, origin: { y: 0.5 } });
+      return;
     }
+
+    const unansweredAllIdx = PDPA_SCENARIOS.findIndex((s) => !userAnswers[s.id]);
+    if (unansweredAllIdx !== -1) {
+      setSelectedFilter('all');
+      setCurrentIndex(unansweredAllIdx);
+      return;
+    }
+
+    setIsCompletedAll(true);
+    if (totalLabPoints > 0) {
+      addPoints(totalLabPoints, 'ทำกิจกรรมจำลองสถานการณ์ PDPA Lab สำเร็จ', 'safety', {
+        dailyActivityId: 'mod1_pdpa_lab',
+      });
+    }
+    if (onComplete) onComplete();
+    confetti({ particleCount: 90, spread: 80, origin: { y: 0.5 } });
   };
 
   // Reset lab
@@ -305,7 +313,7 @@ export const PDPALab: React.FC<PDPALabProps> = ({
 
   const correctAnswersCount = Object.values(userAnswers).filter((a) => a.isCorrect).length;
   const answeredCount = Object.keys(userAnswers).length;
-  const progressPercent = Math.round((answeredCount / filteredScenarios.length) * 100);
+  const progressPercent = Math.round((answeredCount / PDPA_SCENARIOS.length) * 100);
 
   return (
     <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 md:p-8 shadow-sm space-y-6 animate-fade-in">
@@ -381,7 +389,7 @@ export const PDPALab: React.FC<PDPALabProps> = ({
         {/* Progress Bar */}
         <div className="flex items-center gap-3 shrink-0">
           <div className="text-xs text-slate-500 font-medium">
-            ผ่านแล้ว <strong className="text-emerald-600 font-bold font-mono">{correctAnswersCount}</strong> / {filteredScenarios.length} เคส
+            ทำแล้ว <strong className="text-emerald-600 font-bold font-mono">{answeredCount}</strong> / {PDPA_SCENARIOS.length} เคส (ถูก {correctAnswersCount})
           </div>
           <div className="w-28 sm:w-36 h-2 bg-slate-200 rounded-full overflow-hidden">
             <div
@@ -586,7 +594,11 @@ export const PDPALab: React.FC<PDPALabProps> = ({
                   className="inline-flex items-center gap-2 px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-2xl text-xs sm:text-sm shadow-md transition-all active:scale-95"
                 >
                   <span>
-                    {currentIndex + 1 < filteredScenarios.length ? 'ไปสถานการณ์ถัดไป' : 'ดูสรุปผลการประเมินแล็บ'}
+                    {currentIndex + 1 < filteredScenarios.length
+                      ? 'ไปสถานการณ์ถัดไป'
+                      : answeredCount < PDPA_SCENARIOS.length
+                      ? `ทำเคสที่เหลือ (${answeredCount}/${PDPA_SCENARIOS.length})`
+                      : 'ดูสรุปผลการประเมินแล็บ'}
                   </span>
                   <ArrowRight className="w-4 h-4" />
                 </button>

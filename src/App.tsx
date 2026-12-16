@@ -208,9 +208,13 @@ import {
   type CoreModuleKey,
   MODULE_SUBMISSIONS,
   findSubMissionByActivityId,
+  findSubMissionMeta,
   getModuleMissionStats,
   getNextMissionStep,
+  getSubMissionProgress,
+  hasCompletedSubMission,
   makeSubMissionDoneKey,
+  makeSubPartDoneKey,
 } from './utils/missionNavigation.ts';
 import confetti from 'canvas-confetti';
 
@@ -1409,9 +1413,13 @@ export default function App() {
       if (!activityId) return baseList;
       const coreKeys: CoreModuleKey[] = ['safety', 'thinking', 'codingLab', 'showcase'];
       let updated = baseList;
+      const subPartKey = makeSubPartDoneKey(activityId);
+      if (subPartKey && !updated.includes(subPartKey)) {
+        updated = [...updated, subPartKey];
+      }
       for (const mk of coreKeys) {
         const match = findSubMissionByActivityId(mk, activityId);
-        if (match && !updated.includes(match.doneKey)) {
+        if (match && !updated.includes(match.doneKey) && hasCompletedSubMission(updated, match)) {
           updated = [...updated, match.doneKey];
         }
       }
@@ -1419,7 +1427,14 @@ export default function App() {
     };
 
     if (!evaluation.allowed) {
-      if (evaluation.reasonCode === 'daily_activity_claimed' && options?.dailyActivityId) {
+      if (
+        options?.dailyActivityId &&
+        (evaluation.reasonCode === 'daily_activity_claimed' ||
+          evaluation.reasonCode === 'daily_reason_limit' ||
+          evaluation.reasonCode === 'daily_xp_cap' ||
+          evaluation.reasonCode === 'rate_limited' ||
+          evaluation.reasonCode === 'burst_limit')
+      ) {
         const withDone = collectDoneKeysForActivity(options.dailyActivityId, liveClaimed);
         if (withDone !== liveClaimed) {
           claimedActivitiesRef.current = withDone;
@@ -2401,11 +2416,33 @@ export default function App() {
     }
   };
 
-  const markSubMissionDone = (moduleKey: CoreModuleKey, subTab: string) => {
+  const markSubMissionDone = (
+    moduleKey: CoreModuleKey,
+    subTab: string,
+    options?: { markAllRequiredSubParts?: boolean }
+  ) => {
+    const meta = findSubMissionMeta(moduleKey, subTab);
     const doneKey = makeSubMissionDoneKey(moduleKey, subTab);
     const liveClaimed = mergeClaimedActivitiesFromStorage(claimedActivitiesRef.current);
-    if (liveClaimed.includes(doneKey)) return;
-    const nextClaimed = pruneExpiredDailyActivityKeys([...liveClaimed, doneKey]);
+
+    let additions: string[] = [];
+    if (options?.markAllRequiredSubParts && meta?.requiredActivityIds?.length) {
+      for (const reqId of meta.requiredActivityIds) {
+        const subKey = makeSubPartDoneKey(reqId);
+        if (!liveClaimed.includes(subKey)) {
+          additions.push(subKey);
+        }
+      }
+    } else if (meta?.requiredActivityIds?.length && !hasCompletedSubMission(liveClaimed, meta)) {
+      return;
+    }
+
+    if (!liveClaimed.includes(doneKey)) {
+      additions.push(doneKey);
+    }
+    if (additions.length === 0) return;
+
+    const nextClaimed = pruneExpiredDailyActivityKeys([...liveClaimed, ...additions]);
     claimedActivitiesRef.current = nextClaimed;
     persistClaimedActivitiesNow(nextClaimed);
     setClaimedActivities(nextClaimed);
@@ -2583,19 +2620,34 @@ export default function App() {
       );
     }
 
+    const currentMeta = findSubMissionMeta(moduleKey, activeSubTab);
+    const progress = currentMeta ? getSubMissionProgress(claimedActivities, currentMeta) : null;
+
     return (
-      <div className="px-4 py-3 rounded-2xl bg-slate-100/90 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-        <span className="text-xs text-slate-600 dark:text-slate-400">
-          ทำภารกิจด้านบนให้ครบเพื่อเปลี่ยนแถบเมนูเป็นสีเขียว หรือข้ามไปดูภารกิจถัดไปก่อนได้
-        </span>
-        <button
-          type="button"
-          onClick={() => goToNextMission(moduleKey, activeSubTab)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-xs font-bold transition-colors cursor-pointer shrink-0"
-        >
-          <span>{nextStep.fullLabel}</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </button>
+      <div className="p-4 sm:p-5 rounded-2xl bg-amber-50/75 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800/70 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs sm:text-sm font-bold text-amber-900 dark:text-amber-200">
+            ภารกิจนี้ยังไม่เสร็จสมบูรณ์ — ตอบคำถามและทำกิจกรรมด้านบนให้ครบก่อน เพื่อปลดล็อกลิงก์ไปยังภารกิจถัดไป
+          </div>
+          {progress && progress.total > 1 && (
+            <span className="px-2.5 py-1 rounded-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-xs font-extrabold text-amber-800 dark:text-amber-300 tabular-nums">
+              ทำไปแล้ว {progress.completed} / {progress.total} ส่วน
+            </span>
+          )}
+        </div>
+        {progress && progress.missingLabels.length > 0 && progress.total > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-amber-800 dark:text-amber-300">
+            <span className="font-semibold">ยังต้องทำเพิ่ม:</span>
+            {progress.missingLabels.map((missing) => (
+              <span
+                key={missing}
+                className="px-2 py-0.5 rounded-full bg-white/90 dark:bg-slate-900/80 border border-amber-200 dark:border-amber-800 font-medium"
+              >
+                ○ {missing}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     );
   };
@@ -2964,26 +3016,38 @@ export default function App() {
             )}
             {safetySubTab === 'password' && (
               <PasswordLab
+                onComplete={() => {
+                  markSubMissionDone('safety', 'password');
+                  markModuleComplete('safety');
+                }}
                 addPoints={(pts) =>
                   addPoints(pts, 'ทดสอบสร้างรหัสผ่านปลอดภัย', 'safety', {
                     dailyActivityId: 'mod1_password_lab',
                   })
                 }
+                onNextMission={() => goToNextMission('safety', 'password')}
+                nextMissionLabel={getNextMissionStep('safety', 'password').fullLabel}
               />
             )}
             {safetySubTab === 'netiquette' && (
               <NetiquetteScenarios
+                onComplete={() => {
+                  markSubMissionDone('safety', 'netiquette', { markAllRequiredSubParts: true });
+                  markModuleComplete('safety');
+                }}
                 addPoints={(pts, scenarioId) =>
                   addPoints(pts, 'ตอบสถานการณ์มารยาทดิจิทัลถูกต้อง', 'safety', {
                     dailyActivityId: scenarioId ? `mod1_netiquette_${scenarioId}` : 'mod1_netiquette',
                   })
                 }
+                onNextMission={() => goToNextMission('safety', 'netiquette')}
+                nextMissionLabel={getNextMissionStep('safety', 'netiquette').fullLabel}
               />
             )}
             {safetySubTab === 'searchLab' && (
               <InternetSearchLab
                 onComplete={() => {
-                  markSubMissionDone('safety', 'searchLab');
+                  markSubMissionDone('safety', 'searchLab', { markAllRequiredSubParts: true });
                   markModuleComplete('safety');
                 }}
                 addPoints={(pts, reason, opts) =>
@@ -2997,7 +3061,7 @@ export default function App() {
             {safetySubTab === 'quiz' && (
               <SafetyQuiz
                 onComplete={() => {
-                  markSubMissionDone('safety', 'quiz');
+                  markSubMissionDone('safety', 'quiz', { markAllRequiredSubParts: true });
                   markModuleComplete('safety');
                 }}
                 addPoints={(pts, subKey) =>
@@ -3017,6 +3081,10 @@ export default function App() {
             {safetySubTab === 'pdpaGenerator' && (
               <PDPAPrivacyGenerator
                 currentProfile={profile}
+                onComplete={() => {
+                  markSubMissionDone('safety', 'pdpaGenerator');
+                  markModuleComplete('safety');
+                }}
                 addPoints={(pts, reason, _cat, opts) =>
                   addPoints(pts, reason || 'สร้างหนังสือยินยอม PDPA สำเร็จ', 'safety', {
                     ...opts,
@@ -3035,7 +3103,7 @@ export default function App() {
                   })
                 }
                 onComplete={() => {
-                  markSubMissionDone('safety', 'digitalCitizenship');
+                  markSubMissionDone('safety', 'digitalCitizenship', { markAllRequiredSubParts: true });
                   markModuleComplete('safety');
                 }}
                 onNextMission={() => goToNextMission('safety', 'digitalCitizenship')}
@@ -3095,6 +3163,10 @@ export default function App() {
             )}
             {thinkingSubTab === 'flowchart' && (
               <FlowchartGuideView
+                onComplete={() => {
+                  markSubMissionDone('thinking', 'flowchart', { markAllRequiredSubParts: true });
+                  markModuleComplete('thinking');
+                }}
                 addPoints={(pts, subKey) =>
                   addPoints(pts, 'ทำแบบฝึกหัดผังงาน Flowchart ป.4-ป.6 ผ่าน', 'thinking', {
                     dailyActivityId: subKey ? `mod2_flowchart_${subKey}` : 'mod2_flowchart_general',
@@ -3112,7 +3184,7 @@ export default function App() {
             {thinkingSubTab === 'puzzle' && (
               <AlgorithmPuzzleGame
                 onComplete={() => {
-                  markSubMissionDone('thinking', 'puzzle');
+                  markSubMissionDone('thinking', 'puzzle', { markAllRequiredSubParts: true });
                   markModuleComplete('thinking');
                 }}
                 addPoints={(pts, levelId) =>
@@ -3127,7 +3199,7 @@ export default function App() {
             {thinkingSubTab === 'logicLab' && (
               <LogicAndStoryboardLab
                 onComplete={() => {
-                  markSubMissionDone('thinking', 'logicLab');
+                  markSubMissionDone('thinking', 'logicLab', { markAllRequiredSubParts: true });
                   markModuleComplete('thinking');
                 }}
                 addPoints={(pts, reason, opts) =>
@@ -3160,7 +3232,7 @@ export default function App() {
                   ? hasClaimedDailyActivity(claimedActivities, 'mod3_music_lab_save', todayKey) &&
                     countClaimedDailyActivitiesByPrefix(claimedActivities, 'mod3_music_lab_quest_', todayKey) >= 3
                   : codingSubTab === 'examplesGallery'
-                  ? countClaimedDailyActivitiesByPrefix(claimedActivities, 'mod3_code_example_', todayKey) >= 6
+                  ? countClaimedDailyActivitiesByPrefix(claimedActivities, 'mod3_code_example_', todayKey) >= 9
                   : countClaimedDailyActivitiesByPrefix(claimedActivities, 'mod3_debug_lab_', todayKey) >= 5;
               return (
                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/60 text-xs">
@@ -3224,6 +3296,10 @@ export default function App() {
             {codingSubTab === 'musicLab' && (
               <MicrobitMusicLab
                 onBack={() => setCodingSubTab('microbit')}
+                onComplete={() => {
+                  markSubMissionDone('codingLab', 'musicLab', { markAllRequiredSubParts: true });
+                  markModuleComplete('codingLab');
+                }}
                 addPoints={(pts, reason, _cat, opts) =>
                   addPoints(pts, reason || 'สร้างทำนองเพลงใน Micro:bit Music Lab', 'coding', {
                     dailyActivityId: opts?.dailyActivityId || opts?.uniqueKey || 'mod3_music_lab',
@@ -3234,6 +3310,10 @@ export default function App() {
             )}
             {codingSubTab === 'examplesGallery' && (
               <CodeExamplesGallery
+                onComplete={() => {
+                  markSubMissionDone('codingLab', 'examplesGallery', { markAllRequiredSubParts: true });
+                  markModuleComplete('codingLab');
+                }}
                 onNavigateToSimulator={(platform) => {
                   if (platform === 'scratch') {
                     setCodingSubTab('scratch');
@@ -3252,7 +3332,7 @@ export default function App() {
             {codingSubTab === 'debugLab' && (
               <CodeDebuggingLab
                 onComplete={() => {
-                  markSubMissionDone('codingLab', 'debugLab');
+                  markSubMissionDone('codingLab', 'debugLab', { markAllRequiredSubParts: true });
                   markModuleComplete('codingLab');
                 }}
                 addPoints={(pts, reason, opts) =>
@@ -3404,7 +3484,7 @@ export default function App() {
             {showcaseSubTab === 'dataLab' && (
               <DataProcessingLab
                 onComplete={() => {
-                  markSubMissionDone('showcase', 'dataLab');
+                  markSubMissionDone('showcase', 'dataLab', { markAllRequiredSubParts: true });
                   markModuleComplete('showcase');
                 }}
                 addPoints={(pts, reason, opts) =>

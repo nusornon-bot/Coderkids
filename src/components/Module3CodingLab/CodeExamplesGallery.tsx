@@ -35,6 +35,7 @@ interface CodeExamplesGalleryProps {
   onSelectMicrobitPreset?: (presetId: string) => void;
   onNavigateToSimulator?: (platform: 'scratch' | 'microbit', presetId?: string) => void;
   addPoints: (points: number, reason: string, category?: string, options?: PointAwardOptions) => void;
+  onComplete?: () => void;
 }
 
 export const CodeExamplesGallery: React.FC<CodeExamplesGalleryProps> = ({
@@ -42,6 +43,7 @@ export const CodeExamplesGallery: React.FC<CodeExamplesGalleryProps> = ({
   onSelectMicrobitPreset,
   onNavigateToSimulator,
   addPoints,
+  onComplete,
 }) => {
   const [selectedExample, setSelectedExample] = useState<CodeExampleChallenge | null>(null);
   const [platformFilter, setPlatformFilter] = useState<'all' | 'scratch' | 'microbit'>('all');
@@ -127,6 +129,11 @@ export const CodeExamplesGallery: React.FC<CodeExamplesGalleryProps> = ({
         const nextClaimed = [...claimedRewardIds, selectedExample.id];
         setClaimedRewardIds(nextClaimed);
         localStorage.setItem('coderkids_claimed_gallery_rewards', JSON.stringify(nextClaimed));
+        if (nextClaimed.length >= CODE_EXAMPLES_GALLERY_DATA.length) {
+          onComplete?.();
+        }
+      } else if (claimedRewardIds.length >= CODE_EXAMPLES_GALLERY_DATA.length) {
+        onComplete?.();
       }
       confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
     } else {

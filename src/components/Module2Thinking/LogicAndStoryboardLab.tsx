@@ -133,6 +133,7 @@ export const LogicAndStoryboardLab: React.FC<LogicAndStoryboardLabProps> = ({ ad
       addPoints(15, 'พิชิตภารกิจ Binary Search 1–1,000,000 (ป.6/1)', {
         dailyActivityId: 'mod2_logic_binary',
       });
+      maybeCompleteMission({ binary: true });
     } else if (mid < targetNum) {
       setLow(mid + 1);
       setLastFeedback(`คำถามที่ ${nextCount}: ถามว่า "มากกว่า ${mid.toLocaleString()} หรือไม่?" -> ตอบ "ใช่ (มากกว่า)" ตัดช่วงล่างทิ้งทันที!`);
@@ -163,6 +164,7 @@ export const LogicAndStoryboardLab: React.FC<LogicAndStoryboardLabProps> = ({ ad
   // --- TAB 2: OX Game, Initial State Comparator & Mini Sudoku (ป.4/1, ป.5/1) ---
   const [oxBoard, setOxBoard] = useState<(string | null)[]>(Array(9).fill(null));
   const [oxLogs, setOxLogs] = useState<string[]>([]);
+  const [oxWon, setOxWon] = useState<boolean>(false);
   const [initialFirstCorner, setInitialFirstCorner] = useState<'center' | 'corner'>('center');
 
   const checkOxWinner = (b: (string | null)[]) => {
@@ -199,9 +201,11 @@ export const LogicAndStoryboardLab: React.FC<LogicAndStoryboardLabProps> = ({ ad
     setOxLogs(nextLogs);
     if (checkOxWinner(next) === 'X') {
       soundEffects.play('correct');
+      setOxWon(true);
       addPoints(10, 'ชนะเกม OX ด้วยการวางแผนเชิงตรรกะ (ป.4/1)', {
         dailyActivityId: 'mod2_logic_ox',
       });
+      maybeCompleteMission({ ox: true });
     }
   };
 
@@ -286,6 +290,29 @@ export const LogicAndStoryboardLab: React.FC<LogicAndStoryboardLabProps> = ({ ad
   // --- TAB 3: Storyboard Builder & Broadcast Preview (ป.4/1, ป.4/2) ---
   const [scenes, setScenes] = useState<StoryScene[]>(DEFAULT_SCENES);
   const [playingSceneIdx, setPlayingSceneIdx] = useState<number | null>(null);
+  const [storyboardPlayed, setStoryboardPlayed] = useState<boolean>(false);
+
+  // --- TAB 4: Checkpoint Complex Choice ---
+  const [cpChoices, setCpChoices] = useState<Record<number, boolean>>({});
+  const [cpSubmitted, setCpSubmitted] = useState<boolean>(false);
+  const [cpRewarded, setCpRewarded] = useState<boolean>(false);
+
+  const maybeCompleteMission = (override?: {
+    binary?: boolean;
+    ox?: boolean;
+    sudoku?: boolean;
+    storyboard?: boolean;
+    cp?: boolean;
+  }) => {
+    const b = override?.binary ?? foundBinary;
+    const o = override?.ox ?? oxWon;
+    const s = override?.sudoku ?? solvedSudokuIds.size > 0;
+    const st = override?.storyboard ?? storyboardPlayed;
+    const c = override?.cp ?? cpRewarded;
+    if (b && o && s && st && c) {
+      onComplete?.();
+    }
+  };
 
   const playStoryboard = async () => {
     for (let i = 0; i < scenes.length; i++) {
@@ -294,15 +321,12 @@ export const LogicAndStoryboardLab: React.FC<LogicAndStoryboardLabProps> = ({ ad
       await new Promise((r) => setTimeout(r, 1400));
     }
     soundEffects.play('correct');
+    setStoryboardPlayed(true);
     addPoints(10, 'ทดลองรัน Storyboard นิทานโต้ตอบสำเร็จ (ป.4/2)', {
       dailyActivityId: 'mod2_logic_storyboard',
     });
+    maybeCompleteMission({ storyboard: true });
   };
-
-  // --- TAB 4: Checkpoint Complex Choice ---
-  const [cpChoices, setCpChoices] = useState<Record<number, boolean>>({});
-  const [cpSubmitted, setCpSubmitted] = useState<boolean>(false);
-  const [cpRewarded, setCpRewarded] = useState<boolean>(false);
 
   const handleCheckCp = () => {
     setCpSubmitted(true);
@@ -313,7 +337,7 @@ export const LogicAndStoryboardLab: React.FC<LogicAndStoryboardLabProps> = ({ ad
       addPoints(25, 'ผ่านแบบประเมินตรรกะและสตอรีบอร์ด O-NET ป.4–ป.6', {
         dailyActivityId: 'mod2_logic_checkpoint',
       });
-      onComplete?.();
+      maybeCompleteMission({ cp: true });
     } else {
       soundEffects.play('error');
     }
@@ -338,6 +362,34 @@ export const LogicAndStoryboardLab: React.FC<LogicAndStoryboardLabProps> = ({ ad
               ฝึกทำนายผลลัพธ์เมื่อเงื่อนไขเริ่มต้นต่างกัน ทดลอง Binary Search ทายเลข 1–1,000,000 เล่นเกม OX / Sudoku และออกแบบ Storyboard นิทานโต้ตอบ
             </p>
           </div>
+        </div>
+
+        {/* 5-part progress strip */}
+        <div className="flex flex-wrap items-center gap-2 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px]">
+          <span className="font-bold text-slate-800 dark:text-slate-200 mr-1">
+            ความคืบหน้าครบชุด: {[foundBinary, oxWon, solvedSudokuIds.size > 0, storyboardPlayed, cpRewarded].filter(Boolean).length} / 5 กิจกรรมย่อย
+          </span>
+          {[
+            { label: '1. Binary Search', done: foundBinary, tab: 'binary' as LabTab },
+            { label: '2. ชนะเกม OX', done: oxWon, tab: 'games' as LabTab },
+            { label: '2. ไข Sudoku', done: solvedSudokuIds.size > 0, tab: 'games' as LabTab },
+            { label: '3. รัน Storyboard', done: storyboardPlayed, tab: 'storyboard' as LabTab },
+            { label: '4. O-NET เชิงซ้อน', done: cpRewarded, tab: 'checkpoint' as LabTab },
+          ].map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              onClick={() => setActiveTab(item.tab)}
+              className={`px-2.5 py-1 rounded-full font-semibold cursor-pointer transition-colors ${
+                item.done
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-sky-400'
+              }`}
+            >
+              {item.done ? '✓ ' : '○ '}
+              {item.label}
+            </button>
+          ))}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2 p-1.5 bg-slate-100 dark:bg-slate-800/80 rounded-2xl border border-slate-200/70 dark:border-slate-700/70">
@@ -860,6 +912,7 @@ export const LogicAndStoryboardLab: React.FC<LogicAndStoryboardLabProps> = ({ ad
                       `ไขปริศนา Sudoku ${SUDOKU_DIFFICULTY_META[sudokuDifficulty].label} (${currentSudoku.size}×${currentSudoku.size}) สำเร็จ (ป.5/1)`,
                       { dailyActivityId: 'mod2_logic_sudoku' }
                     );
+                    maybeCompleteMission({ sudoku: true });
                   } else {
                     soundEffects.play('error');
                   }

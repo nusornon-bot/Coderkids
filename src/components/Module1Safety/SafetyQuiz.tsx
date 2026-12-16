@@ -80,7 +80,18 @@ export const SafetyQuiz: React.FC<SafetyQuizProps> = ({
 
   const [complexAns, setComplexAns] = useState<Record<string, Record<number, boolean>>>({});
   const [complexSubmitted, setComplexSubmitted] = useState<Record<string, boolean>>({});
-  const [awardedComplexIds, setAwardedComplexIds] = useState<Record<string, boolean>>({});
+  const [passedComplexIds, setPassedComplexIds] = useState<Record<string, boolean>>({});
+
+  const checkAllQuizCompleted = (
+    isMainDone: boolean,
+    mainScore: number,
+    nextPassedComplex: Record<string, boolean>
+  ) => {
+    const allComplexPassed = COMPLEX_CHOICE_SETS.every((s) => Boolean(nextPassedComplex[s.id]));
+    if (isMainDone && mainScore > 0 && allComplexPassed) {
+      onComplete();
+    }
+  };
 
   const handleSelect = (qId: number, optIdx: number) => {
     if (submitted) return;
@@ -102,12 +113,12 @@ export const SafetyQuiz: React.FC<SafetyQuizProps> = ({
 
   const handleSubmit = () => {
     setSubmitted(true);
-    const score = calculateScore();
-    if (score > 0) {
-      addPoints(score * 10);
+    const currentScore = calculateScore();
+    if (currentScore > 0) {
+      addPoints(currentScore * 10);
       setHasAwardedPoints(true);
     }
-    onComplete();
+    checkAllQuizCompleted(true, currentScore, passedComplexIds);
   };
 
   const handleReset = () => {
@@ -120,6 +131,8 @@ export const SafetyQuiz: React.FC<SafetyQuizProps> = ({
   const score = calculateScore();
   const answeredCount = SAFETY_QUIZ.filter((q) => selectedAnswers[q.id] !== undefined).length;
   const allAnswered = answeredCount === SAFETY_QUIZ.length;
+  const allComplexPassed = COMPLEX_CHOICE_SETS.every((s) => Boolean(passedComplexIds[s.id]));
+  const isAllQuizCompleted = submitted && score > 0 && allComplexPassed;
 
   return (
     <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 md:p-8">
@@ -347,15 +360,21 @@ export const SafetyQuiz: React.FC<SafetyQuizProps> = ({
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 {isSetSubmitted ? (
-                  <div className="text-xs font-semibold text-indigo-900 dark:text-indigo-200">
-                    {allSetRight ? 'ตอบถูกครบทุกข้อย่อย! (+15 XP)' : set.failHint}
+                  <div
+                    className={`text-xs font-semibold ${
+                      allSetRight
+                        ? 'text-emerald-700 dark:text-emerald-300'
+                        : 'text-rose-700 dark:text-rose-300'
+                    }`}
+                  >
+                    {allSetRight ? '✓ ตอบถูกครบทุกข้อย่อย! (+15 XP)' : set.failHint}
                   </div>
                 ) : (
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">
                     เลือกคำตอบครบ {set.statements.length} ข้อย่อยแล้วกดตรวจ
                   </span>
                 )}
-                {!isSetSubmitted && (
+                {!isSetSubmitted ? (
                   <button
                     type="button"
                     disabled={!allSetAnswered}
@@ -363,44 +382,62 @@ export const SafetyQuiz: React.FC<SafetyQuizProps> = ({
                       setComplexSubmitted((prev) => ({ ...prev, [set.id]: true }));
                       if (allSetRight) {
                         addPoints(15, set.id);
-                        setAwardedComplexIds((prev) => ({ ...prev, [set.id]: true }));
+                        const nextPassed = { ...passedComplexIds, [set.id]: true };
+                        setPassedComplexIds(nextPassed);
+                        checkAllQuizCompleted(submitted, score, nextPassed);
                       }
                     }}
                     className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-xs font-bold cursor-pointer disabled:cursor-not-allowed"
                   >
                     ตรวจข้อเลือกตอบเชิงซ้อน
                   </button>
-                )}
+                ) : !allSetRight ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setComplexAns((prev) => ({ ...prev, [set.id]: {} }));
+                      setComplexSubmitted((prev) => ({ ...prev, [set.id]: false }));
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-300 hover:bg-rose-50 text-xs font-bold cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>ลองทำชุดนี้ใหม่</span>
+                  </button>
+                ) : null}
               </div>
             </div>
           );
         })}
       </div>
 
-      <div className="mt-8 flex justify-end">
+      <div className="mt-8 flex flex-col gap-3">
         {!submitted ? (
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={!allAnswered}
-            className={`inline-flex items-center gap-2 px-6 py-3 rounded-xl font-semibold text-sm transition-all shadow-sm ${
-              allAnswered
-                ? 'bg-indigo-600 hover:bg-indigo-700 text-white active:scale-95 cursor-pointer'
-                : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
-            }`}
-          >
-            <Award className="w-4 h-4" />
-            <span>
-              {allAnswered
-                ? `ส่งคำตอบและตรวจคะแนน (${SAFETY_QUIZ.length} ข้อ)`
-                : `ตอบให้ครบอีก ${SAFETY_QUIZ.length - answeredCount} ข้อเพื่อส่งคำตอบ`}
-            </span>
-          </button>
-        ) : (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={!allAnswered}
+              className={`inline-flex items-center gap-2 px-6 py-3 rounded-xl font-semibold text-sm transition-all shadow-sm ${
+                allAnswered
+                  ? 'bg-indigo-600 hover:bg-indigo-700 text-white active:scale-95 cursor-pointer'
+                  : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+              }`}
+            >
+              <Award className="w-4 h-4" />
+              <span>
+                {allAnswered
+                  ? `ส่งคำตอบแบบปรนัยและตรวจคะแนน (${SAFETY_QUIZ.length} ข้อ)`
+                  : `ตอบแบบปรนัยให้ครบอีก ${SAFETY_QUIZ.length - answeredCount} ข้อเพื่อส่งคำตอบ`}
+              </span>
+            </button>
+          </div>
+        ) : isAllQuizCompleted ? (
           <div className="w-full flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800">
             <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-emerald-800 dark:text-emerald-200">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span>ตรวจคำตอบเรียบร้อยแล้ว ได้คะแนน {score} / {SAFETY_QUIZ.length} ข้อ</span>
+              <span>
+                ทำแบบทดสอบครบทั้ง 2 รูปแบบเรียบร้อย! ได้คะแนนปรนัย {score} / {SAFETY_QUIZ.length} ข้อ และผ่านเลือกตอบเชิงซ้อนครบ 2 ชุด
+              </span>
             </div>
             {onNextMission && (
               <button
@@ -412,6 +449,14 @@ export const SafetyQuiz: React.FC<SafetyQuizProps> = ({
                 <ArrowRight className="w-4 h-4" />
               </button>
             )}
+          </div>
+        ) : (
+          <div className="w-full flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-800">
+            <div className="text-xs sm:text-sm font-semibold text-amber-900 dark:text-amber-200">
+              {score === 0
+                ? 'คะแนนแบบปรนัยได้ 0 ข้อ กดรีเซ็ตด้านบนเพื่อทำแบบทดสอบใหม่'
+                : `ตรวจแบบปรนัยแล้ว (${score}/${SAFETY_QUIZ.length} ข้อ) · กรุณาตอบและกดตรวจข้อเลือกตอบเชิงซ้อน O-NET ด้านบนให้ถูกต้องครบทั้ง ${COMPLEX_CHOICE_SETS.length} ชุด (ผ่านแล้ว ${COMPLEX_CHOICE_SETS.filter((s) => passedComplexIds[s.id]).length}/${COMPLEX_CHOICE_SETS.length} ชุด)`}
+            </div>
           </div>
         )}
       </div>

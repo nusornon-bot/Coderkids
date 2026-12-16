@@ -429,12 +429,14 @@ interface MicrobitMusicLabProps {
     options?: PointAwardOptions
   ) => void;
   onNavigateCodingLab?: () => void;
+  onComplete?: () => void;
 }
 
 export const MicrobitMusicLab: React.FC<MicrobitMusicLabProps> = ({
   onBack,
   addPoints,
   onNavigateCodingLab,
+  onComplete,
 }) => {
   // Web Audio Context & Nodes refs
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -1163,7 +1165,8 @@ export const MicrobitMusicLab: React.FC<MicrobitMusicLabProps> = ({
 
   // Trigger Quest Completion
   const triggerQuestComplete = (questId: string, questTitle: string) => {
-    setCompletedQuests((prev) => ({ ...prev, [questId]: true }));
+    const nextQuests = { ...completedQuests, [questId]: true };
+    setCompletedQuests(nextQuests);
     soundEffects.playFanfare();
     confetti({
       particleCount: 60,
@@ -1174,6 +1177,10 @@ export const MicrobitMusicLab: React.FC<MicrobitMusicLabProps> = ({
       addPoints(15, `ผ่านภารกิจเสียงดนตรี: ${questTitle}`, 'coding', {
         dailyActivityId: `mod3_music_lab_quest_${questId}`,
       });
+    }
+    const requiredMusicQuests = ['quest_bell', 'quest_jump', 'quest_birthday', 'quest_custom_save'];
+    if (requiredMusicQuests.every((id) => Boolean(nextQuests[id]))) {
+      onComplete?.();
     }
   };
 
