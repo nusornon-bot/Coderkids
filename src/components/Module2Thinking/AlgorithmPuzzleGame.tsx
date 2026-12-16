@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { ALGORITHM_LEVELS } from '../../data/learningData.ts';
-import { Play, RotateCcw, Plus, Trash2, CheckCircle2, AlertTriangle, Sparkles, HelpCircle } from 'lucide-react';
+import { Play, RotateCcw, Plus, Trash2, CheckCircle2, AlertTriangle, HelpCircle, ArrowRight } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 interface AlgorithmPuzzleGameProps {
   onComplete: () => void;
   addPoints: (points: number, levelId?: number) => void;
+  onNextMission?: () => void;
+  nextMissionLabel?: string;
 }
 
 type CommandType = 'move' | 'turn_left' | 'turn_right' | 'repeat_2';
@@ -17,7 +19,12 @@ interface CommandItem {
   color: string;
 }
 
-export const AlgorithmPuzzleGame: React.FC<AlgorithmPuzzleGameProps> = ({ onComplete, addPoints }) => {
+export const AlgorithmPuzzleGame: React.FC<AlgorithmPuzzleGameProps> = ({
+  onComplete,
+  addPoints,
+  onNextMission,
+  nextMissionLabel,
+}) => {
   const [currentLevelIdx, setCurrentLevelIdx] = useState(0);
   const [commands, setCommands] = useState<CommandItem[]>([]);
   const [isRunning, setIsRunning] = useState(false);
@@ -203,28 +210,31 @@ export const AlgorithmPuzzleGame: React.FC<AlgorithmPuzzleGameProps> = ({ onComp
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 p-6 md:p-8">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-slate-100 gap-4">
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 md:p-8">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-slate-100 dark:border-slate-800 gap-4">
         <div>
-          <span className="text-xs font-semibold text-indigo-600 uppercase tracking-wider">มินิเกมฝึกออกแบบอัลกอริทึม</span>
-          <h3 className="text-xl font-bold text-slate-900 mt-0.5">
+          <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider">มินิเกมฝึกออกแบบอัลกอริทึม</span>
+          <h3 className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">
             หุ่นยนต์แก้ปัญหาเขาวงกต (Algorithm Maze Challenge)
           </h3>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             นำหลักการลำดับขั้นตอน เงื่อนไข และการวนซ้ำมาวางบล็อกคำสั่งสั่งการให้หุ่นยนต์เดินถึงเป้าหมาย
           </p>
         </div>
 
         {/* Level Switcher */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {ALGORITHM_LEVELS.map((lvl, idx) => (
             <button
+              type="button"
               key={lvl.id}
               onClick={() => setCurrentLevelIdx(idx)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 currentLevelIdx === idx
                   ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  : completedLevels.includes(lvl.id)
+                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
               }`}
             >
               ด่าน {lvl.id} {completedLevels.includes(lvl.id) && '✓'}
@@ -320,20 +330,59 @@ export const AlgorithmPuzzleGame: React.FC<AlgorithmPuzzleGameProps> = ({ onComp
           {/* Status Message */}
           {statusMessage && (
             <div
-              className={`mt-3 w-full p-3 rounded-xl text-xs font-medium border flex items-center gap-2 ${
+              className={`mt-3 w-full p-3.5 rounded-xl text-xs font-medium border flex flex-wrap items-center justify-between gap-2 ${
                 statusMessage.type === 'success'
-                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
                   : statusMessage.type === 'error'
-                  ? 'bg-rose-50 border-rose-300 text-rose-800'
-                  : 'bg-blue-50 border-blue-200 text-blue-800'
+                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200'
+                  : 'bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200'
               }`}
             >
-              {statusMessage.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              ) : (
-                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <div className="flex items-center gap-2">
+                {statusMessage.type === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                )}
+                <span>{statusMessage.text}</span>
+              </div>
+              {statusMessage.type === 'success' && (
+                currentLevelIdx + 1 < ALGORITHM_LEVELS.length ? (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentLevelIdx((prev) => prev + 1)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer shrink-0"
+                  >
+                    <span>ไปด่านที่ {currentLevelIdx + 2}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                ) : onNextMission ? (
+                  <button
+                    type="button"
+                    onClick={onNextMission}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer shrink-0"
+                  >
+                    <span>{nextMissionLabel || 'ไปยังภารกิจถัดไป'}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                ) : null
               )}
-              <span>{statusMessage.text}</span>
+            </div>
+          )}
+          {completedLevels.length >= ALGORITHM_LEVELS.length && onNextMission && (
+            <div className="mt-3 w-full p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>พิชิตเกมเขาวงกตครบทั้ง {ALGORITHM_LEVELS.length} ด่านแล้ว!</span>
+              </div>
+              <button
+                type="button"
+                onClick={onNextMission}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm cursor-pointer"
+              >
+                <span>{nextMissionLabel || 'ไปยังภารกิจถัดไป'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
             </div>
           )}
         </div>

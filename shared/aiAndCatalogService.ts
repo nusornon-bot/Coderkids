@@ -14,14 +14,177 @@ export interface ExternalCatalogBook {
 
 export function isQuotaOrRateLimitError(err: any): boolean {
   const msg = String(err?.message || err?.status || err || '');
+  const lower = msg.toLowerCase();
   return (
     err?.status === 429 ||
     err?.code === 429 ||
+    err?.status === 402 ||
+    err?.code === 402 ||
     msg.includes('429') ||
+    msg.includes('402') ||
     msg.includes('RESOURCE_EXHAUSTED') ||
-    msg.includes('quota') ||
-    msg.includes('rate-limit')
+    lower.includes('credits are depleted') ||
+    lower.includes('quota') ||
+    lower.includes('rate-limit')
   );
+}
+
+export interface ClassifiedGeminiError {
+  httpStatus: number;
+  errorCode:
+    | 'MISSING_API_KEY'
+    | 'QUOTA_DEPLETED'
+    | 'RATE_LIMITED'
+    | 'API_KEY_INVALID'
+    | 'MODEL_NOT_FOUND'
+    | 'TIMEOUT'
+    | 'UPSTREAM_ERROR';
+  userMessageThai: string;
+  isQuotaCooldown: boolean;
+}
+
+export function classifyGeminiError(err: any): ClassifiedGeminiError {
+  const rawMessage = String(err?.message || err || '').trim();
+  const lower = rawMessage.toLowerCase();
+  const status = Number(err?.status ?? err?.code ?? 0);
+
+  if (status === 402 || rawMessage.includes('"code":402') || lower.includes('credits are depleted')) {
+    return {
+      httpStatus: 402,
+      errorCode: 'QUOTA_DEPLETED',
+      userMessageThai:
+        'ขออภัยครับ เครดิตการใช้งาน Gemini API ของโปรเจกต์หมดชั่วคราว (402) กรุณาตรวจสอบ Project / Billing หรือลองใหม่อีกครั้งหลังจากเติมเครดิตแล้วครับ',
+      isQuotaCooldown: true,
+    };
+  }
+
+  if (
+    status === 429 ||
+    rawMessage.includes('429') ||
+    rawMessage.includes('RESOURCE_EXHAUSTED') ||
+    lower.includes('quota') ||
+    lower.includes('rate-limit')
+  ) {
+    return {
+      httpStatus: 429,
+      errorCode: 'RATE_LIMITED',
+      userMessageThai:
+        'ขณะนี้มีผู้ใช้งานระบบ AI พร้อมกันจำนวนมากหรือถึงขีดจำกัดการใช้งานชั่วคราว (429) กรุณารอสักครู่แล้วลองส่งคำถามใหม่อีกครั้งนะครับ',
+      isQuotaCooldown: true,
+    };
+  }
+
+  if (
+    status === 403 ||
+    status === 401 ||
+    rawMessage.includes('API_KEY_INVALID') ||
+    rawMessage.includes('PERMISSION_DENIED') ||
+    (status === 400 && lower.includes('api key'))
+  ) {
+    return {
+      httpStatus: 403,
+      errorCode: 'API_KEY_INVALID',
+      userMessageThai:
+        'ไม่สามารถยืนยันสิทธิ์การเชื่อมต่อ Gemini API ได้ กรุณาตรวจสอบ API Key ใน Settings > Secrets ของโปรเจกต์ครับ',
+      isQuotaCooldown: false,
+    };
+  }
+
+  if (status === 404 || rawMessage.includes('NOT_FOUND')) {
+    return {
+      httpStatus: 404,
+      errorCode: 'MODEL_NOT_FOUND',
+      userMessageThai: 'ไม่พบโมเดล AI ที่ระบุบนเซิร์ฟเวอร์ กรุณาลองใหม่อีกครั้งครับ',
+      isQuotaCooldown: false,
+    };
+  }
+
+  if (lower.includes('timeout') || lower.includes('timed out') || lower.includes('abort')) {
+    return {
+      httpStatus: 504,
+      errorCode: 'TIMEOUT',
+      userMessageThai:
+        'ครูพี่โค้ดดิ้งใช้เวลาประมวลผลนานกว่าปกติ กรุณาลองกดส่งคำถามใหม่อีกครั้งนะครับ',
+      isQuotaCooldown: false,
+    };
+  }
+
+  return {
+    httpStatus: 502,
+    errorCode: 'UPSTREAM_ERROR',
+    userMessageThai:
+      'เกิดข้อขัดข้องชั่วคราวในการเชื่อมต่อระบบ Gemini AI กรุณาลองส่งคำถามใหม่อีกครั้งนะครับ',
+    isQuotaCooldown: false,
+  };
+}
+
+export interface TutorHistoryItem {
+  role: 'user' | 'model';
+  text: string;
+  isError?: boolean;
+}
+
+export type TutorInteractionStep =
+  | { type: 'user_input'; content: Array<{ type: 'text'; text: string }> }
+  | { type: 'model_output'; content: Array<{ type: 'text'; text: string }> };
+
+export function sanitizeTutorHistory(
+  history: unknown,
+  maxTurns = 10
+): Array<{ role: 'user' | 'model'; text: string }> {
+  if (!Array.isArray(history)) return [];
+
+  const cleaned: Array<{ role: 'user' | 'model'; text: string }> = [];
+  for (const item of history.slice(-Math.max(1, maxTurns))) {
+    if (!item || typeof item !== 'object') continue;
+    const candidate = item as Partial<TutorHistoryItem>;
+    if (candidate.isError) continue;
+    if (candidate.role !== 'user' && candidate.role !== 'model') continue;
+    const text = clampString(candidate.text, 4000);
+    if (!text) continue;
+
+    // Strip any leading model greeting (e.g. initial welcome bubble)
+    if (cleaned.length === 0 && candidate.role === 'model') continue;
+
+    // Ensure alternating user/model turns
+    const prev = cleaned[cleaned.length - 1];
+    if (prev && prev.role === candidate.role) {
+      prev.text = `${prev.text}\n${text}`;
+    } else {
+      cleaned.push({ role: candidate.role, text });
+    }
+  }
+
+  // History preceding a new user turn must end on 'model'
+  if (cleaned.length > 0 && cleaned[cleaned.length - 1].role === 'user') {
+    cleaned.pop();
+  }
+
+  return cleaned;
+}
+
+export function buildTutorInteractionInput(
+  history: unknown,
+  message: string
+): string | TutorInteractionStep[] {
+  const cleanMessage = clampString(message, 4000);
+  const turns = sanitizeTutorHistory(history, 10);
+  if (turns.length === 0) {
+    return cleanMessage;
+  }
+
+  const steps: TutorInteractionStep[] = turns.map((turn) =>
+    turn.role === 'user'
+      ? { type: 'user_input', content: [{ type: 'text', text: turn.text }] }
+      : { type: 'model_output', content: [{ type: 'text', text: turn.text }] }
+  );
+
+  steps.push({
+    type: 'user_input',
+    content: [{ type: 'text', text: cleanMessage }],
+  });
+
+  return steps;
 }
 
 export function clampString(val: unknown, maxLen: number, fallback = ''): string {
@@ -30,10 +193,17 @@ export function clampString(val: unknown, maxLen: number, fallback = ''): string
 
 export function buildTutorSystemInstruction(studentContext?: {
   name?: string;
+  nickname?: string;
   grade?: string;
+  school?: string;
   points?: number;
   activeModule?: string;
 }): string {
+  const displayName = clampString(studentContext?.nickname, 60) || clampString(studentContext?.name, 80) || 'ผู้เรียน';
+  const grade = clampString(studentContext?.grade, 40) || 'ป.4-ป.6';
+  const activeModule = clampString(studentContext?.activeModule, 80) || 'Dashboard';
+  const points = typeof studentContext?.points === 'number' && Number.isFinite(studentContext.points) ? studentContext.points : 0;
+
   return `คุณคือ "ครูพี่โค้ดดิ้ง (Coder Kids AI Tutor)" ผู้ช่วยสอนและที่ปรึกษาโครงงานวิชาวิทยาการคำนวณและเทคโนโลยี (มาตรฐานหลักสูตรแกนกลาง สพฐ. และ สสวท.) สำหรับนักเรียนชั้นประถมศึกษา (ป.4 - ป.6) และมัธยมศึกษาตอนต้น
 
 บทบาทและลักษณะการตอบ:
@@ -48,13 +218,9 @@ export function buildTutorSystemInstruction(studentContext?: {
    - ยกตัวอย่างบล็อกคำสั่ง Scratch, Micro:bit MakeCode หรือคำสั่ง Python 3 ที่เกี่ยวข้องอย่างชัดเจน
    - ถ้าถามเรื่องความปลอดภัย ให้ชี้แนะข้อควรระวังตามหลัก PDPA
 4. ใช้อิโมจิน่ารัก เช่น 🐱 💻 🛡️ 🧩 🚀 💡 ✨ 🤖 เพื่อสร้างบรรยากาศสนุกสนาน
-5. ตอบภาษาไทยเป็นหลัก พร้อมคำศัพท์คอมพิวเตอร์ภาษาอังกฤษควบคู่${
+5. ตอบภาษาไทยเป็นหลัก พร้อมคำศัพท์คอมพิวเตอร์ภาษาอังกฤษควบคู่ และตอบให้ตรงคำถามของผู้เรียนโดยตรง${
     studentContext
-      ? `\nข้อมูลบริบทผู้เรียนปัจจุบัน: ชื่อ: ${studentContext.name || 'ผู้เรียน'}, ระดับชั้น: ${
-          studentContext.grade || 'ป.4-ป.6'
-        }, แต้มสะสม: ${studentContext.points || 0} แต้ม, โมดูลที่กำลังเรียน: ${
-          studentContext.activeModule || 'Dashboard'
-        }`
+      ? `\nข้อมูลบริบทผู้เรียนปัจจุบัน: ชื่อ: ${displayName}, ระดับชั้น: ${grade}, แต้มสะสม: ${points} แต้ม, โมดูลที่กำลังเรียน: ${activeModule}`
       : ''
   }`;
 }

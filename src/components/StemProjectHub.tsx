@@ -799,7 +799,7 @@ export const StemProjectHub: React.FC<StemProjectHubProps> = ({
       <div className="flex flex-col gap-3 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           {/* Grade filter */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400 mr-1 shrink-0">ระดับชั้น:</span>
             {(['All', 'ป.4', 'ป.5', 'ป.6'] as const).map((grade) => (
               <button
@@ -820,7 +820,7 @@ export const StemProjectHub: React.FC<StemProjectHubProps> = ({
           </div>
 
         {/* Tab switch inside project view */}
-        <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl self-start sm:self-auto">
           <button
             onClick={() => {
               soundEffects.playClick();
@@ -876,7 +876,7 @@ export const StemProjectHub: React.FC<StemProjectHubProps> = ({
         </div>
 
         {/* Category filter */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-slate-100 dark:border-slate-800">
+        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
           <span className="text-xs font-bold text-slate-500 dark:text-slate-400 mr-1 shrink-0">หมวดนวัตกรรม:</span>
           {(
             [

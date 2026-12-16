@@ -1,19 +1,23 @@
 import React, { useState } from 'react';
 import { RUBRIC_CRITERIA } from '../../data/learningData.ts';
-import { ReflectionEntry, RubricScore } from '../../types/index.ts';
-import { BookOpen, CheckCircle2, Award, Printer, Sparkles } from 'lucide-react';
+import { RubricScore } from '../../types/index.ts';
+import { BookOpen, CheckCircle2, Award, ArrowRight } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 interface ReflectionJournalProps {
   onComplete: () => void;
   addPoints: (points: number) => void;
   onOpenCertificate: () => void;
+  onNextMission?: () => void;
+  nextMissionLabel?: string;
 }
 
 export const ReflectionJournal: React.FC<ReflectionJournalProps> = ({
   onComplete,
   addPoints,
   onOpenCertificate,
+  onNextMission,
+  nextMissionLabel,
 }) => {
   // 3-2-1 Reflection fields
   const [learning1, setLearning1] = useState('การแยกแยะข้อมูลส่วนบุคคลตามกฎหมาย PDPA และการตั้งรหัสผ่านที่ซับซ้อน');
@@ -56,14 +60,14 @@ export const ReflectionJournal: React.FC<ReflectionJournalProps> = ({
     rubricScores.collaboration;
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 p-6 md:p-8 space-y-10">
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 md:p-8 space-y-10">
       {/* Header */}
-      <div className="pb-4 border-b border-slate-100">
-        <span className="text-xs font-semibold text-emerald-600 uppercase tracking-wider">สะท้อนผลการเรียนรู้</span>
-        <h3 className="text-xl font-bold text-slate-900 mt-0.5">
+      <div className="pb-4 border-b border-slate-100 dark:border-slate-800">
+        <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">สะท้อนผลการเรียนรู้</span>
+        <h3 className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">
           สมุดสะท้อนคิดการเรียนรู้ (3-2-1 Reflection Journal) &amp; แบบประเมินตนเอง
         </h3>
-        <p className="text-sm text-slate-500 mt-1">
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
           กระบวนการสรุปความคิด ทบทวนสิ่งที่ได้เรียนรู้ และประเมินสมรรถนะตามตัวชี้วัดวิทยาการคำนวณ
         </p>
       </div>
@@ -169,24 +173,36 @@ export const ReflectionJournal: React.FC<ReflectionJournalProps> = ({
             />
           </div>
 
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <button
               type="submit"
-              className="inline-flex items-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-sm transition-all"
+              className="inline-flex items-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-sm transition-all cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>{isSaved ? 'บันทึกสะท้อนคิดเรียบร้อยแล้ว' : 'บันทึกการสะท้อนคิด (+25 แต้ม)'}</span>
             </button>
 
             {isSaved && (
-              <button
-                type="button"
-                onClick={onOpenCertificate}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-semibold hover:bg-indigo-100 transition-colors"
-              >
-                <Award className="w-4 h-4" />
-                <span>ไปรับเกียรติบัตร</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onOpenCertificate}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 rounded-xl text-xs font-semibold hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors cursor-pointer"
+                >
+                  <Award className="w-4 h-4" />
+                  <span>ไปรับเกียรติบัตร</span>
+                </button>
+                {onNextMission && (
+                  <button
+                    type="button"
+                    onClick={onNextMission}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-colors cursor-pointer"
+                  >
+                    <span>{nextMissionLabel || 'ไปยังภารกิจถัดไป'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </form>

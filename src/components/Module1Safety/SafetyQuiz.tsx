@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { SAFETY_QUIZ } from '../../data/learningData.ts';
-import { CheckCircle2, XCircle, RotateCcw, Award } from 'lucide-react';
+import { CheckCircle2, XCircle, RotateCcw, Award, ArrowRight } from 'lucide-react';
 
 interface SafetyQuizProps {
   onComplete: () => void;
   addPoints: (points: number, subKey?: string) => void;
+  onNextMission?: () => void;
+  nextMissionLabel?: string;
 }
 
 interface ComplexChoiceSet {
@@ -66,7 +68,12 @@ const COMPLEX_CHOICE_SETS: ComplexChoiceSet[] = [
   },
 ];
 
-export const SafetyQuiz: React.FC<SafetyQuizProps> = ({ onComplete, addPoints }) => {
+export const SafetyQuiz: React.FC<SafetyQuizProps> = ({
+  onComplete,
+  addPoints,
+  onNextMission,
+  nextMissionLabel,
+}) => {
   const [selectedAnswers, setSelectedAnswers] = useState<{ [qId: number]: number }>({});
   const [submitted, setSubmitted] = useState(false);
   const [hasAwardedPoints, setHasAwardedPoints] = useState(false);
@@ -390,8 +397,21 @@ export const SafetyQuiz: React.FC<SafetyQuizProps> = ({ onComplete, addPoints })
             </span>
           </button>
         ) : (
-          <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2">
-            <span>ตรวจคำตอบเรียบร้อยแล้ว ได้รับคะแนนสะสมแล้ว</span>
+          <div className="w-full flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800">
+            <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-emerald-800 dark:text-emerald-200">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span>ตรวจคำตอบเรียบร้อยแล้ว ได้คะแนน {score} / {SAFETY_QUIZ.length} ข้อ</span>
+            </div>
+            {onNextMission && (
+              <button
+                type="button"
+                onClick={onNextMission}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer"
+              >
+                <span>{nextMissionLabel || 'ไปยังภารกิจถัดไป'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
           </div>
         )}
       </div>

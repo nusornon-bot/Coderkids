@@ -178,7 +178,7 @@ export const GoogleAppsScriptExportModal: React.FC<GoogleAppsScriptExportModalPr
         {/* File Tabs & Actions Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
           {/* File Switcher Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
+          <div className="flex flex-wrap items-center gap-1.5">
             {GAS_EXPORT_TEMPLATES.map((file, idx) => (
               <button
                 key={file.filename}

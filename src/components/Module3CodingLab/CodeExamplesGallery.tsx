@@ -481,7 +481,7 @@ export const CodeExamplesGallery: React.FC<CodeExamplesGalleryProps> = ({
             </div>
 
             {/* Modal Sub-navigation Tabs */}
-            <div className="flex items-center gap-1 p-2 bg-slate-100 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-800 overflow-x-auto scrollbar-none">
+            <div className="flex flex-wrap items-center gap-1 p-2 bg-slate-100 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => setModalTab('blocks')}

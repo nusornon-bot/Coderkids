@@ -865,7 +865,7 @@ export const DailyJournal: React.FC<DailyJournalProps> = ({
             </div>
 
             {/* Category Filter Pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
               <button
                 onClick={() => setSelectedFilterCategory('all')}
                 className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap transition-colors ${

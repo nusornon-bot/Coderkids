@@ -13,8 +13,9 @@ import {
 import {
   clampString,
   isQuotaOrRateLimitError,
+  classifyGeminiError,
   buildTutorSystemInstruction,
-  buildTutorFallbackReply,
+  buildTutorInteractionInput,
   buildFallbackBookSummary,
   CREDIBLE_CS_BOOK_CATALOG,
   DEFAULT_GROUNDING_SOURCES,
@@ -90,78 +91,90 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-// Track temporary 429 quota cooldown so we don't hammer the API when rate-limited
+// Track temporary 429/402 quota cooldown so we don't hammer the API when rate-limited
 let geminiQuotaCooldownUntil = 0;
+let lastQuotaClassifiedError: ReturnType<typeof classifyGeminiError> | null = null;
 const bookSummaryCache = new Map<string, any>();
 const bookCatalogCache = new Map<string, any>();
 
 // ------------------ AI TUTOR CHAT API ROUTE ------------------
 app.post('/api/tutor', async (req, res) => {
   try {
-    const { message, history, studentContext } = req.body;
+    const { message, history, studentContext } = req.body || {};
+    const cleanMessage = clampString(message, 4000);
 
-    if (!message || typeof message !== 'string') {
-      return res.status(400).json({ error: 'Message is required' });
+    if (!cleanMessage) {
+      return res.status(400).json({
+        success: false,
+        errorCode: 'INVALID_MESSAGE',
+        error: 'กรุณาพิมพ์คำถามก่อนส่งถึงครูพี่โค้ดดิ้งครับ',
+      });
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
-
-    // If GEMINI_API_KEY is not configured yet, provide immediate friendly educational response
     if (!apiKey) {
-      return res.json({ reply: buildTutorFallbackReply(message) });
+      return res.status(503).json({
+        success: false,
+        errorCode: 'MISSING_API_KEY',
+        error: 'ยังไม่ได้ตั้งค่าคีย์เชื่อมต่อระบบ Gemini AI บนเซิร์ฟเวอร์ (Settings > Secrets)',
+      });
+    }
+
+    if (Date.now() < geminiQuotaCooldownUntil && lastQuotaClassifiedError) {
+      return res.status(lastQuotaClassifiedError.httpStatus).json({
+        success: false,
+        errorCode: lastQuotaClassifiedError.errorCode,
+        error: lastQuotaClassifiedError.userMessageThai,
+      });
     }
 
     const systemInstruction = buildTutorSystemInstruction(studentContext);
-
-    // Format chat history for Gemini API
-    const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
-
-    if (Array.isArray(history)) {
-      for (const item of history.slice(-10)) {
-        if (item && (item.role === 'user' || item.role === 'model') && item.text) {
-          contents.push({
-            role: item.role,
-            parts: [{ text: item.text }],
-          });
-        }
-      }
-    }
-
-    contents.push({
-      role: 'user',
-      parts: [{ text: message }],
-    });
-
-    if (Date.now() < geminiQuotaCooldownUntil) {
-      throw new Error('Quota cooldown active');
-    }
+    const input = buildTutorInteractionInput(history, cleanMessage);
 
     const ai = getGeminiClient(apiKey);
 
     const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('Gemini API timeout')), 8000)
+      setTimeout(() => reject(new Error('Gemini API timeout')), 15000)
     );
 
-    const generatePromise = ai.models.generateContent({
+    const interactionPromise = ai.interactions.create({
       model: 'gemini-4-hydrogen',
-      contents,
-      config: {
-        systemInstruction,
+      input,
+      system_instruction: systemInstruction,
+      generation_config: {
+        thinking_level: 'low',
       },
+      store: false,
     });
 
-    const response = await Promise.race([generatePromise, timeoutPromise]);
+    const interaction = await Promise.race([interactionPromise, timeoutPromise]);
+    const reply = (interaction.output_text ?? '').trim();
 
-    const reply = response.text || buildTutorFallbackReply(message);
-    return res.json({ reply });
-  } catch (error: any) {
-    if (isQuotaOrRateLimitError(error)) {
-      geminiQuotaCooldownUntil = Date.now() + 60_000;
-      console.log('[Gemini Tutor] Quota limit reached (429), serving built-in educational response.');
-    } else {
-      console.log('[Gemini Tutor] Using built-in educational response:', error?.message || 'fallback');
+    if (!reply) {
+      return res.status(502).json({
+        success: false,
+        errorCode: 'EMPTY_RESPONSE',
+        error: 'ครูพี่โค้ดดิ้งไม่ได้รับข้อความตอบกลับจากระบบ AI กรุณาลองถามใหม่อีกครั้งนะครับ',
+      });
     }
-    return res.json({ reply: buildTutorFallbackReply(req.body?.message || '') });
+
+    return res.json({
+      success: true,
+      reply,
+      model: 'gemini-4-hydrogen',
+    });
+  } catch (error: any) {
+    const classified = classifyGeminiError(error);
+    if (classified.isQuotaCooldown) {
+      geminiQuotaCooldownUntil = Date.now() + 60_000;
+      lastQuotaClassifiedError = classified;
+    }
+    console.warn(`[Gemini Tutor] ${classified.errorCode} (${classified.httpStatus}):`, error?.message || error);
+    return res.status(classified.httpStatus).json({
+      success: false,
+      errorCode: classified.errorCode,
+      error: classified.userMessageThai,
+    });
   }
 });
 

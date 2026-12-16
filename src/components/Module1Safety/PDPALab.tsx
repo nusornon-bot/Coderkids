@@ -225,9 +225,16 @@ interface PDPALabProps {
     options?: { dailyActivityId?: string }
   ) => void;
   onComplete?: () => void;
+  onNextMission?: () => void;
+  nextMissionLabel?: string;
 }
 
-export const PDPALab: React.FC<PDPALabProps> = ({ addPoints, onComplete }) => {
+export const PDPALab: React.FC<PDPALabProps> = ({
+  addPoints,
+  onComplete,
+  onNextMission,
+  nextMissionLabel,
+}) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'social' | 'gaming' | 'app' | 'school'>('all');
   const [userAnswers, setUserAnswers] = useState<{
@@ -301,38 +308,39 @@ export const PDPALab: React.FC<PDPALabProps> = ({ addPoints, onComplete }) => {
   const progressPercent = Math.round((answeredCount / filteredScenarios.length) * 100);
 
   return (
-    <div className="bg-white rounded-3xl border border-slate-200 p-6 md:p-8 shadow-sm space-y-6 animate-fade-in">
+    <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 md:p-8 shadow-sm space-y-6 animate-fade-in">
       {/* 1. Header & Live Points Tracker */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-slate-100 gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-slate-100 dark:border-slate-800 gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-emerald-600 uppercase tracking-wider mb-1">
+          <div className="flex items-center gap-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider mb-1">
             <ShieldCheck className="w-4 h-4 text-emerald-500" />
             <span>PDPA DECISION SIMULATION LAB</span>
           </div>
-          <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+          <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
             ห้องปฏิบัติการจำลองสถานการณ์ข้อมูลส่วนบุคคล (PDPA Lab)
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-2xl leading-relaxed">
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-2xl leading-relaxed">
             สวมบทบาทเป็นผู้พิทักษ์ข้อมูล วิเคราะห์สถานการณ์จริงในชีวิตดิจิทัล แล้วตัดสินใจว่า{' '}
-            <strong className="text-rose-600 font-bold">ข้อมูลใดห้ามเปิดเผย (Keep Private)</strong> หรือ{' '}
-            <strong className="text-emerald-600 font-bold">ข้อมูลใดปลอดภัยที่จะแชร์ (Safe to Disclose)</strong>
+            <strong className="text-rose-600 dark:text-rose-400 font-bold">ข้อมูลใดห้ามเปิดเผย (Keep Private)</strong> หรือ{' '}
+            <strong className="text-emerald-600 dark:text-emerald-400 font-bold">ข้อมูลใดปลอดภัยที่จะแชร์ (Safe to Disclose)</strong>
           </p>
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
-          <div className="px-4 py-2.5 bg-amber-50 border border-amber-200 rounded-2xl flex items-center gap-2 shadow-xs">
-            <Coins className="w-4 h-4 text-amber-600" />
+          <div className="px-4 py-2.5 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-2xl flex items-center gap-2 shadow-xs">
+            <Coins className="w-4 h-4 text-amber-600 dark:text-amber-400" />
             <div className="text-right">
-              <div className="text-[10px] text-amber-800 font-semibold uppercase">แต้มที่ได้จากแล็บนี้</div>
-              <div className="text-base font-extrabold text-amber-700 font-mono tabular-nums leading-none">
+              <div className="text-[10px] text-amber-800 dark:text-amber-300 font-semibold uppercase">แต้มที่ได้จากแล็บนี้</div>
+              <div className="text-base font-extrabold text-amber-700 dark:text-amber-300 font-mono tabular-nums leading-none">
                 +{totalLabPoints} XP
               </div>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={handleReset}
-            className="p-2.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors border border-slate-200"
+            className="p-2.5 text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors border border-slate-200 dark:border-slate-700 cursor-pointer"
             title="เริ่มทำแล็บใหม่"
           >
             <RotateCcw className="w-4 h-4" />
@@ -588,34 +596,34 @@ export const PDPALab: React.FC<PDPALabProps> = ({ addPoints, onComplete }) => {
         </div>
       ) : (
         /* 4. Complete Lab Summary View */
-        <div className="p-8 sm:p-12 text-center space-y-6 max-w-xl mx-auto bg-gradient-to-b from-emerald-50/50 to-white rounded-3xl border border-emerald-200 shadow-sm animate-fade-in">
-          <div className="w-20 h-20 rounded-3xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto text-3xl shadow-sm ring-4 ring-emerald-200">
-            <ShieldCheck className="w-10 h-10 text-emerald-600" />
+        <div className="p-8 sm:p-10 text-center space-y-6 max-w-xl mx-auto bg-gradient-to-b from-emerald-50/60 to-white dark:from-emerald-950/40 dark:to-slate-900 rounded-3xl border border-emerald-200 dark:border-emerald-800 shadow-sm animate-fade-in">
+          <div className="w-20 h-20 rounded-3xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-600 dark:text-emerald-300 flex items-center justify-center mx-auto text-3xl shadow-sm ring-4 ring-emerald-200 dark:ring-emerald-800/70">
+            <ShieldCheck className="w-10 h-10 text-emerald-600 dark:text-emerald-300" />
           </div>
 
           <div className="space-y-2">
-            <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold text-xs">
+            <span className="inline-block px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-900/70 text-emerald-800 dark:text-emerald-200 font-bold text-xs">
               LAB COMPLETED • สำเร็จหลักสูตรจำลองสถานการณ์
             </span>
-            <h3 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+            <h3 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">
               ยินดีด้วย! คุณผ่านการทดสอบ PDPA Lab
             </h3>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
               คุณได้เรียนรู้การตัดสินใจและคุ้มครองข้อมูลส่วนบุคคลในหลากหลายสถานการณ์จริง
               สร้างภูมิคุ้มกันดิจิทัลที่เข้มแข็งให้ตนเองและคนรอบข้าง
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 p-4 rounded-2xl bg-white border border-emerald-200 text-left">
+          <div className="grid grid-cols-2 gap-3 p-4 rounded-2xl bg-white dark:bg-slate-800/80 border border-emerald-200 dark:border-emerald-800 text-left">
             <div>
-              <div className="text-xs text-slate-400">ตอบถูกต้องทั้งหมด</div>
-              <div className="text-2xl font-black text-emerald-600 font-mono">
+              <div className="text-xs text-slate-500 dark:text-slate-400">ตอบถูกต้องทั้งหมด</div>
+              <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
                 {correctAnswersCount} / {filteredScenarios.length} เคส
               </div>
             </div>
             <div>
-              <div className="text-xs text-slate-400">แต้มสะสมที่ได้รับ</div>
-              <div className="text-2xl font-black text-amber-600 font-mono">
+              <div className="text-xs text-slate-500 dark:text-slate-400">แต้มสะสมที่ได้รับ</div>
+              <div className="text-2xl font-black text-amber-600 dark:text-amber-400 font-mono tabular-nums">
                 +{totalLabPoints} XP
               </div>
             </div>
@@ -625,11 +633,21 @@ export const PDPALab: React.FC<PDPALabProps> = ({ addPoints, onComplete }) => {
             <button
               type="button"
               onClick={handleReset}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs transition-colors"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold rounded-xl text-xs transition-colors border border-slate-200 dark:border-slate-700 cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
               <span>ฝึกซ้ำอีกรอบ</span>
             </button>
+            {onNextMission && (
+              <button
+                type="button"
+                onClick={onNextMission}
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs sm:text-sm shadow-sm transition-all cursor-pointer"
+              >
+                <span>{nextMissionLabel || 'ไปยังภารกิจถัดไป'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
       )}

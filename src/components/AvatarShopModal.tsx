@@ -544,7 +544,7 @@ export const AvatarShopModal: React.FC<AvatarShopModalProps> = ({
             {/* Right: Items Catalog */}
             <div className="lg:col-span-8 space-y-4">
               {/* Category Filter Tabs */}
-              <div className="flex gap-1.5 overflow-x-auto pb-1 text-xs custom-scrollbar">
+              <div className="flex flex-wrap gap-1.5 text-xs">
                 {[
                   { id: 'all', label: 'ทั้งหมด' },
                   { id: 'hat', label: '🧢 หมวก & แว่นตา' },

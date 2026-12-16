@@ -13,6 +13,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Globe,
+  ArrowRight,
 } from 'lucide-react';
 import {
   loadCompletedCitizenshipMissions,
@@ -36,6 +37,8 @@ interface DigitalCitizenshipHubProps {
     opts?: { uniqueKey?: string; dailyActivityId?: string }
   ) => void;
   onComplete: () => void;
+  onNextMission?: () => void;
+  nextMissionLabel?: string;
 }
 
 interface MissionMeta {
@@ -117,6 +120,8 @@ const MISSIONS: MissionMeta[] = [
 export const DigitalCitizenshipHub: React.FC<DigitalCitizenshipHubProps> = ({
   addPoints,
   onComplete,
+  onNextMission,
+  nextMissionLabel,
 }) => {
   const [activeMission, setActiveMission] = useState<DigitalCitizenshipMissionId>('wellness');
   const [completedMissions, setCompletedMissions] = useState<DigitalCitizenshipMissionId[]>(() =>
@@ -199,11 +204,23 @@ export const DigitalCitizenshipHub: React.FC<DigitalCitizenshipHubProps> = ({
         </div>
 
         {completedCount === totalMissions && (
-          <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center gap-3 text-emerald-900 dark:text-emerald-200">
-            <Award className="w-6 h-6 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <div className="text-xs sm:text-sm font-semibold">
-              ยอดเยี่ยมมาก! คุณผ่านการฝึกฝนทักษะความเป็นพลเมืองดิจิทัลครบทั้ง 8 ภารกิจ พร้อมรับมือโลกออนไลน์อย่างรู้เท่าทันและสร้างสรรค์
+          <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex flex-wrap items-center justify-between gap-3 text-emerald-900 dark:text-emerald-200">
+            <div className="flex items-center gap-3 min-w-0">
+              <Award className="w-6 h-6 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <div className="text-xs sm:text-sm font-semibold">
+                ยอดเยี่ยมมาก! คุณผ่านการฝึกฝนทักษะความเป็นพลเมืองดิจิทัลครบทั้ง 8 ภารกิจ พร้อมรับมือโลกออนไลน์อย่างรู้เท่าทันและสร้างสรรค์
+              </div>
             </div>
+            {onNextMission && (
+              <button
+                type="button"
+                onClick={onNextMission}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer shrink-0"
+              >
+                <span>{nextMissionLabel || 'ไปต่อโมดูล 2'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
           </div>
         )}
 
@@ -342,25 +359,34 @@ export const DigitalCitizenshipHub: React.FC<DigitalCitizenshipHubProps> = ({
             </span>
           </button>
 
-          <button
-            type="button"
-            disabled={activeIndex >= MISSIONS.length - 1}
-            onClick={() => {
-              if (activeIndex < MISSIONS.length - 1) goToMission(MISSIONS[activeIndex + 1].id);
-            }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-              activeIndex < MISSIONS.length - 1
-                ? 'bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 text-white cursor-pointer'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-600 cursor-not-allowed'
-            }`}
-          >
-            <span>
-              {activeIndex < MISSIONS.length - 1
-                ? `ถัดไป: ${MISSIONS[activeIndex + 1].shortTitle}`
-                : 'ภารกิจสุดท้าย'}
-            </span>
-            <ChevronRight className="w-4 h-4" />
-          </button>
+          {activeIndex < MISSIONS.length - 1 ? (
+            <button
+              type="button"
+              onClick={() => goToMission(MISSIONS[activeIndex + 1].id)}
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 text-white cursor-pointer"
+            >
+              <span>ถัดไป: {MISSIONS[activeIndex + 1].shortTitle}</span>
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          ) : onNextMission ? (
+            <button
+              type="button"
+              onClick={onNextMission}
+              className="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm cursor-pointer"
+            >
+              <span>{nextMissionLabel || 'ไปยังภารกิจถัดไป'}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-600 cursor-not-allowed"
+            >
+              <span>ภารกิจสุดท้าย</span>
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
     </div>

@@ -2458,7 +2458,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           {/* Search & Category Filter Pills */}
           <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
             {/* Category Pills */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-2 md:pb-0 scrollbar-none">
+            <div className="flex flex-wrap items-center gap-2">
               {categories.map((cat) => (
                 <button
                   key={cat.id}

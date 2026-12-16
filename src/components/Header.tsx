@@ -2331,7 +2331,7 @@ export const Header: React.FC<HeaderProps> = ({
       {activeTab !== 'dashboard' && (
         <div className="w-full bg-slate-50/80 dark:bg-slate-900/80 border-t border-slate-200/60 dark:border-slate-800/60 px-4 sm:px-6 lg:px-8 py-1.5 transition-colors">
           <div className="max-w-7xl mx-auto flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400 overflow-x-auto no-scrollbar py-0.5">
+            <div className="flex flex-wrap items-center gap-2 text-slate-500 dark:text-slate-400 py-0.5 min-w-0">
               <button
                 onClick={() => handleSelectTab('dashboard')}
                 className="hover:text-indigo-600 dark:hover:text-indigo-400 font-medium flex items-center gap-1 shrink-0"

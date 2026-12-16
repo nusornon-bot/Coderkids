@@ -240,15 +240,19 @@ export const JuniorCodePlayground: React.FC<JuniorCodePlaygroundProps> = ({
           studentContext: { activeModule: 'Junior Code Playground' },
         }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.reply) {
-          setAiDeepHint(String(data.reply));
-        }
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.reply) {
+        setAiDeepHint(String(data.reply));
+      } else {
+        setAiDeepHint(
+          typeof data?.error === 'string' && data.error.trim()
+            ? data.error.trim()
+            : 'ไม่สามารถรับคำแนะนำจากครูพี่โค้ดดิ้งได้ในขณะนี้ ลองตรวจสอบคำใบ้ทีละขั้นด้านบนก่อนนะครับ!'
+        );
       }
     } catch {
       setAiDeepHint(
-        'ครูพี่โค้ดแนะนำให้ลองตรวจสอบคำใบ้ทีละขั้นด้านบน และทดสอบแก้ทีละ 1 บรรทัดแล้วกดรันดูผลลัพธ์นะ!'
+        'ไม่สามารถเชื่อมต่อระบบ AI Tutor ได้ในขณะนี้ ลองตรวจสอบคำใบ้ทีละขั้นด้านบน และทดสอบแก้ทีละ 1 บรรทัดแล้วกดรันดูผลลัพธ์นะ!'
       );
     } finally {
       setIsAskingAiHint(false);

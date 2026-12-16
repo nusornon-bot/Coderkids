@@ -196,7 +196,7 @@ import {
   initAuth,
   googleLogout,
 } from './services/googleSheetsService.ts';
-import { ArrowLeft, Share2, Check } from 'lucide-react';
+import { ArrowLeft, Share2, Check, CheckCircle2, ArrowRight } from 'lucide-react';
 import {
   parseRouteFromUrl,
   syncRouteToUrl,
@@ -204,6 +204,14 @@ import {
   parseDeepLinkAction,
   clearDeepLinkParamsFromUrl,
 } from './utils/urlRouter.ts';
+import {
+  type CoreModuleKey,
+  MODULE_SUBMISSIONS,
+  findSubMissionByActivityId,
+  getModuleMissionStats,
+  getNextMissionStep,
+  makeSubMissionDoneKey,
+} from './utils/missionNavigation.ts';
 import confetti from 'canvas-confetti';
 
 // Helper: Filter out legacy mock profiles (กวินท์, ณิชารีย์, CK-2569-4102, ฯลฯ)
@@ -1397,7 +1405,28 @@ export default function App() {
       nowMs: now,
     });
 
+    const collectDoneKeysForActivity = (activityId: string | undefined, baseList: string[]): string[] => {
+      if (!activityId) return baseList;
+      const coreKeys: CoreModuleKey[] = ['safety', 'thinking', 'codingLab', 'showcase'];
+      let updated = baseList;
+      for (const mk of coreKeys) {
+        const match = findSubMissionByActivityId(mk, activityId);
+        if (match && !updated.includes(match.doneKey)) {
+          updated = [...updated, match.doneKey];
+        }
+      }
+      return updated !== baseList ? pruneExpiredDailyActivityKeys(updated) : baseList;
+    };
+
     if (!evaluation.allowed) {
+      if (evaluation.reasonCode === 'daily_activity_claimed' && options?.dailyActivityId) {
+        const withDone = collectDoneKeysForActivity(options.dailyActivityId, liveClaimed);
+        if (withDone !== liveClaimed) {
+          claimedActivitiesRef.current = withDone;
+          persistClaimedActivitiesNow(withDone);
+          setClaimedActivities(withDone);
+        }
+      }
       console.warn(`[Anti-Cheat] ${evaluation.reasonCode}: ${evaluation.message || reason}`);
       if (
         evaluation.reasonCode === 'daily_activity_claimed' ||
@@ -1437,11 +1466,14 @@ export default function App() {
       saveDailyEarnedTracker(evaluation.nextDailyTracker);
     }
 
-    if (evaluation.claimKey) {
-      const keyToPersist = evaluation.claimKey;
-      const nextClaimed = liveClaimed.includes(keyToPersist)
-        ? liveClaimed
-        : pruneExpiredDailyActivityKeys([...liveClaimed, keyToPersist]);
+    let nextClaimed =
+      evaluation.claimKey && !liveClaimed.includes(evaluation.claimKey)
+        ? pruneExpiredDailyActivityKeys([...liveClaimed, evaluation.claimKey])
+        : liveClaimed;
+    if (options?.dailyActivityId) {
+      nextClaimed = collectDoneKeysForActivity(options.dailyActivityId, nextClaimed);
+    }
+    if (nextClaimed !== liveClaimed) {
       claimedActivitiesRef.current = nextClaimed;
       persistClaimedActivitiesNow(nextClaimed);
       setClaimedActivities(nextClaimed);
@@ -2369,6 +2401,205 @@ export default function App() {
     }
   };
 
+  const markSubMissionDone = (moduleKey: CoreModuleKey, subTab: string) => {
+    const doneKey = makeSubMissionDoneKey(moduleKey, subTab);
+    const liveClaimed = mergeClaimedActivitiesFromStorage(claimedActivitiesRef.current);
+    if (liveClaimed.includes(doneKey)) return;
+    const nextClaimed = pruneExpiredDailyActivityKeys([...liveClaimed, doneKey]);
+    claimedActivitiesRef.current = nextClaimed;
+    persistClaimedActivitiesNow(nextClaimed);
+    setClaimedActivities(nextClaimed);
+  };
+
+  const goToNextMission = (
+    moduleKey: CoreModuleKey,
+    currentSubTab: string,
+    options?: { markCurrentDone?: boolean }
+  ) => {
+    if (options?.markCurrentDone) {
+      markSubMissionDone(moduleKey, currentSubTab);
+    }
+    const nextStep = getNextMissionStep(moduleKey, currentSubTab);
+    soundEffects.play('click');
+    if (nextStep.type === 'subTab' && nextStep.subTab) {
+      if (moduleKey === 'safety') setSafetySubTab(nextStep.subTab as any);
+      else if (moduleKey === 'thinking') setThinkingSubTab(nextStep.subTab as any);
+      else if (moduleKey === 'codingLab') setCodingSubTab(nextStep.subTab as any);
+      else if (moduleKey === 'showcase') setShowcaseSubTab(nextStep.subTab as any);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      handleNavigate(nextStep.moduleKey, nextStep.subTab);
+    }
+  };
+
+  const renderModuleSubTabs = (
+    moduleKey: CoreModuleKey,
+    activeSubTab: string,
+    onSelectSubTab: (subTab: string) => void
+  ) => {
+    const stats = getModuleMissionStats(claimedActivities, moduleKey);
+    const activeAccentByModule: Record<CoreModuleKey, string> = {
+      safety: 'text-emerald-700 dark:text-emerald-400',
+      thinking: 'text-sky-700 dark:text-sky-400',
+      codingLab: 'text-indigo-700 dark:text-indigo-400',
+      showcase: 'text-purple-700 dark:text-purple-400',
+    };
+
+    return (
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <span>ความก้าวหน้าภารกิจในโมดูลนี้:</span>
+            <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>
+                สำเร็จแล้ว {stats.completedCount} / {stats.totalCount} ภารกิจ ({stats.percent}%)
+              </span>
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-28 h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+              <div
+                style={{ width: `${stats.percent}%` }}
+                className="h-full bg-emerald-500 rounded-full transition-all duration-300"
+              />
+            </div>
+            <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+              ✓ สีเขียว = ทำสำเร็จแล้ว
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-200/70 dark:bg-slate-800 rounded-2xl">
+          {MODULE_SUBMISSIONS[moduleKey].map((item) => {
+            const isActive = activeSubTab === item.subTab;
+            const isDone = Boolean(stats.completedMap[item.subTab]);
+            const displayLabel =
+              moduleKey === 'showcase' && item.subTab === 'gallery'
+                ? `1. คลังแสดงผลงาน (${projects.length})`
+                : moduleKey === 'showcase' && item.subTab === 'dailyJournal'
+                ? `🔥 4. บันทึกประจำวัน (Streak ${profile.streakDays || 4} วัน)`
+                : item.label;
+
+            const badgeToneClass =
+              item.badgeTone === 'indigo'
+                ? 'bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300'
+                : item.badgeTone === 'pink'
+                ? 'bg-pink-100 dark:bg-pink-900/60 text-pink-700 dark:text-pink-300'
+                : 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300';
+
+            let buttonStyle = '';
+            if (isActive && isDone) {
+              buttonStyle =
+                'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 ring-2 ring-emerald-500/80 shadow-sm font-bold';
+            } else if (isActive) {
+              buttonStyle = `bg-white dark:bg-slate-900 ${activeAccentByModule[moduleKey]} shadow-sm font-bold`;
+            } else if (isDone) {
+              buttonStyle =
+                'bg-emerald-100/95 dark:bg-emerald-950/75 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/80 hover:bg-emerald-200/80 dark:hover:bg-emerald-900/70 font-semibold';
+            } else {
+              buttonStyle =
+                'border border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white';
+            }
+
+            return (
+              <button
+                key={item.subTab}
+                type="button"
+                onClick={() => onSelectSubTab(item.subTab)}
+                className={`py-2 px-3.5 text-xs rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${buttonStyle}`}
+              >
+                {isDone && (
+                  <CheckCircle2
+                    className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0"
+                    aria-label="ทำภารกิจนี้สำเร็จแล้ว"
+                  />
+                )}
+                <span>{displayLabel}</span>
+                {item.badgeText && (
+                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${badgeToneClass}`}>
+                    {item.badgeText}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  const renderNextMissionFooter = (moduleKey: CoreModuleKey, activeSubTab: string) => {
+    const stats = getModuleMissionStats(claimedActivities, moduleKey);
+    const isDone = Boolean(stats.completedMap[activeSubTab]);
+    const isSelfPacedStudy =
+      moduleKey === 'thinking' && (activeSubTab === 'pillars' || activeSubTab === 'controls');
+    const nextStep = getNextMissionStep(moduleKey, activeSubTab);
+
+    if (isDone) {
+      return (
+        <div className="p-4 sm:p-5 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+              <CheckCircle2 className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-sm font-extrabold text-emerald-900 dark:text-emerald-200">
+                ทำภารกิจนี้สำเร็จแล้ว!
+              </div>
+              <div className="text-xs text-emerald-700 dark:text-emerald-300">
+                แถบเมนูเปลี่ยนเป็นสีเขียวเรียบร้อย สามารถกดลิงก์เพื่อไปทำภารกิจถัดไปได้เลย
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => goToNextMission(moduleKey, activeSubTab)}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer shrink-0"
+          >
+            <span>{nextStep.fullLabel}</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      );
+    }
+
+    if (isSelfPacedStudy) {
+      return (
+        <div className="p-4 sm:p-5 rounded-2xl bg-sky-50/80 dark:bg-sky-950/35 border border-sky-200 dark:border-sky-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs sm:text-sm text-sky-900 dark:text-sky-200 font-medium">
+            ศึกษาบทเรียนนี้เรียบร้อยแล้ว กดปุ่มเพื่อบันทึกว่าสำเร็จและไปยังภารกิจถัดไปได้เลย
+          </div>
+          <button
+            type="button"
+            onClick={() => goToNextMission(moduleKey, activeSubTab, { markCurrentDone: true })}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer shrink-0"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>บันทึกเสร็จสิ้น &amp; {nextStep.fullLabel}</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div className="px-4 py-3 rounded-2xl bg-slate-100/90 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+        <span className="text-xs text-slate-600 dark:text-slate-400">
+          ทำภารกิจด้านบนให้ครบเพื่อเปลี่ยนแถบเมนูเป็นสีเขียว หรือข้ามไปดูภารกิจถัดไปก่อนได้
+        </span>
+        <button
+          type="button"
+          onClick={() => goToNextMission(moduleKey, activeSubTab)}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 text-xs font-bold transition-colors cursor-pointer shrink-0"
+        >
+          <span>{nextStep.fullLabel}</span>
+          <ArrowRight className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    );
+  };
+
   return (
     <div className={`min-h-screen ${theme === 'dark' ? 'dark bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-800'} flex flex-col selection:bg-indigo-500 selection:text-white transition-colors duration-200`}>
       {/* 3-Zone Header Contract with Profile & Points */}
@@ -2659,99 +2890,7 @@ export default function App() {
         {/* ----------------- VIEW 1: DIGITAL SAFETY, SEARCH & PDPA ----------------- */}
         {activeTab === 'safety' && (
           <div className="space-y-6">
-            <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-200/70 dark:bg-slate-800 rounded-2xl">
-              <button
-                type="button"
-                onClick={() => setSafetySubTab('pdpaLab')}
-                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${
-                  safetySubTab === 'pdpaLab'
-                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <span>🛡️ 1. จำลองสถานการณ์ PDPA Lab</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSafetySubTab('pdpa')}
-                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  safetySubTab === 'pdpa'
-                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                2. เกมจำแนกข้อมูล
-              </button>
-              <button
-                type="button"
-                onClick={() => setSafetySubTab('password')}
-                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  safetySubTab === 'password'
-                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                3. แล็บรหัสผ่าน
-              </button>
-              <button
-                type="button"
-                onClick={() => setSafetySubTab('netiquette')}
-                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  safetySubTab === 'netiquette'
-                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                4. มารยาทดิจิทัล
-              </button>
-              <button
-                type="button"
-                onClick={() => setSafetySubTab('searchLab')}
-                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${
-                  safetySubTab === 'searchLab'
-                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <span>🔍 5. ค้นหาข้อมูลขั้นสูง (ป.6/3)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSafetySubTab('quiz')}
-                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  safetySubTab === 'quiz'
-                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                6. แบบทดสอบ
-              </button>
-              <button
-                type="button"
-                onClick={() => setSafetySubTab('pdpaGenerator')}
-                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${
-                  safetySubTab === 'pdpaGenerator'
-                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <span>📜 7. สร้างหนังสือยินยอม PDPA</span>
-                <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">
-                  PDF
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSafetySubTab('digitalCitizenship')}
-                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${
-                  safetySubTab === 'digitalCitizenship'
-                    ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <span>🌐 8. พลเมืองดิจิทัล (8 ภารกิจ)</span>
-              </button>
-            </div>
+            {renderModuleSubTabs('safety', safetySubTab, (sub) => setSafetySubTab(sub as any))}
 
             {/* Daily repeatable activity policy & status bar (Module 1) */}
             {(() => {
@@ -2800,17 +2939,27 @@ export default function App() {
                     ...opts,
                   })
                 }
-                onComplete={() => markModuleComplete('safety')}
+                onComplete={() => {
+                  markSubMissionDone('safety', 'pdpaLab');
+                  markModuleComplete('safety');
+                }}
+                onNextMission={() => goToNextMission('safety', 'pdpaLab')}
+                nextMissionLabel={getNextMissionStep('safety', 'pdpaLab').fullLabel}
               />
             )}
             {safetySubTab === 'pdpa' && (
               <SafeSharingGame
-                onComplete={() => markModuleComplete('safety')}
+                onComplete={() => {
+                  markSubMissionDone('safety', 'pdpa');
+                  markModuleComplete('safety');
+                }}
                 addPoints={(pts) =>
                   addPoints(pts, 'จำแนกข้อมูล PDPA สำเร็จ', 'safety', {
                     dailyActivityId: 'mod1_safe_sharing',
                   })
                 }
+                onNextMission={() => goToNextMission('safety', 'pdpa')}
+                nextMissionLabel={getNextMissionStep('safety', 'pdpa').fullLabel}
               />
             )}
             {safetySubTab === 'password' && (
@@ -2833,7 +2982,10 @@ export default function App() {
             )}
             {safetySubTab === 'searchLab' && (
               <InternetSearchLab
-                onComplete={() => markModuleComplete('safety')}
+                onComplete={() => {
+                  markSubMissionDone('safety', 'searchLab');
+                  markModuleComplete('safety');
+                }}
                 addPoints={(pts, reason, opts) =>
                   addPoints(pts, reason || 'ฝึกสืบค้นและประเมินข้อมูล ป.6/3 สำเร็จ', 'safety', {
                     dailyActivityId: 'mod1_search_lab',
@@ -2844,7 +2996,10 @@ export default function App() {
             )}
             {safetySubTab === 'quiz' && (
               <SafetyQuiz
-                onComplete={() => markModuleComplete('safety')}
+                onComplete={() => {
+                  markSubMissionDone('safety', 'quiz');
+                  markModuleComplete('safety');
+                }}
                 addPoints={(pts, subKey) =>
                   addPoints(
                     pts,
@@ -2855,6 +3010,8 @@ export default function App() {
                     }
                   )
                 }
+                onNextMission={() => goToNextMission('safety', 'quiz')}
+                nextMissionLabel={getNextMissionStep('safety', 'quiz').fullLabel}
               />
             )}
             {safetySubTab === 'pdpaGenerator' && (
@@ -2877,75 +3034,23 @@ export default function App() {
                     dailyActivityId: opts?.dailyActivityId || opts?.uniqueKey || 'mod1_dc_mission',
                   })
                 }
-                onComplete={() => markModuleComplete('safety')}
+                onComplete={() => {
+                  markSubMissionDone('safety', 'digitalCitizenship');
+                  markModuleComplete('safety');
+                }}
+                onNextMission={() => goToNextMission('safety', 'digitalCitizenship')}
+                nextMissionLabel={getNextMissionStep('safety', 'digitalCitizenship').fullLabel}
               />
             )}
+
+            {renderNextMissionFooter('safety', safetySubTab)}
           </div>
         )}
 
         {/* ----------------- VIEW 2: COMPUTATIONAL THINKING & FLOWCHART ----------------- */}
         {activeTab === 'thinking' && (
           <div className="space-y-6">
-            <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-200/70 dark:bg-slate-800 rounded-2xl">
-              <button
-                type="button"
-                onClick={() => setThinkingSubTab('pillars')}
-                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  thinkingSubTab === 'pillars'
-                    ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                1. 4 เสาหลักการคิด
-              </button>
-              <button
-                type="button"
-                onClick={() => setThinkingSubTab('flowchart')}
-                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer flex items-center justify-center gap-1.5 ${
-                  thinkingSubTab === 'flowchart'
-                    ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <span>2. ผังงาน Flowchart</span>
-                <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold">
-                  ป.4–ป.6
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setThinkingSubTab('controls')}
-                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  thinkingSubTab === 'controls'
-                    ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                3. โครงสร้างควบคุม 3 แบบ
-              </button>
-              <button
-                type="button"
-                onClick={() => setThinkingSubTab('puzzle')}
-                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  thinkingSubTab === 'puzzle'
-                    ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                4. เกมเขาวงกต (5 ด่าน)
-              </button>
-              <button
-                type="button"
-                onClick={() => setThinkingSubTab('logicLab')}
-                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  thinkingSubTab === 'logicLab'
-                    ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                🧠 5. ตรรกะ · OX/Sudoku · สตอรีบอร์ด
-              </button>
-            </div>
+            {renderModuleSubTabs('thinking', thinkingSubTab, (sub) => setThinkingSubTab(sub as any))}
 
             {/* Daily repeatable activity policy & status bar (Module 2) */}
             {thinkingSubTab !== 'pillars' && thinkingSubTab !== 'controls' && (() => {
@@ -2978,8 +3083,14 @@ export default function App() {
 
             {thinkingSubTab === 'pillars' && (
               <PillarsView
-                onOpenFlowchart={() => setThinkingSubTab('flowchart')}
-                onOpenControlStructures={() => setThinkingSubTab('controls')}
+                onOpenFlowchart={() => {
+                  markSubMissionDone('thinking', 'pillars');
+                  setThinkingSubTab('flowchart');
+                }}
+                onOpenControlStructures={() => {
+                  markSubMissionDone('thinking', 'pillars');
+                  setThinkingSubTab('controls');
+                }}
               />
             )}
             {thinkingSubTab === 'flowchart' && (
@@ -3000,17 +3111,25 @@ export default function App() {
             {thinkingSubTab === 'controls' && <ControlStructuresView />}
             {thinkingSubTab === 'puzzle' && (
               <AlgorithmPuzzleGame
-                onComplete={() => markModuleComplete('thinking')}
+                onComplete={() => {
+                  markSubMissionDone('thinking', 'puzzle');
+                  markModuleComplete('thinking');
+                }}
                 addPoints={(pts, levelId) =>
                   addPoints(pts, 'พิชิตด่านหุ่นยนต์แก้ปัญหาเขาวงกต', 'thinking', {
                     dailyActivityId: levelId ? `mod2_algo_maze_lv${levelId}` : 'mod2_algo_maze',
                   })
                 }
+                onNextMission={() => goToNextMission('thinking', 'puzzle')}
+                nextMissionLabel={getNextMissionStep('thinking', 'puzzle').fullLabel}
               />
             )}
             {thinkingSubTab === 'logicLab' && (
               <LogicAndStoryboardLab
-                onComplete={() => markModuleComplete('thinking')}
+                onComplete={() => {
+                  markSubMissionDone('thinking', 'logicLab');
+                  markModuleComplete('thinking');
+                }}
                 addPoints={(pts, reason, opts) =>
                   addPoints(pts, reason || 'ฝึกตรรกะ Binary Search และ Storyboard สำเร็จ', 'thinking', {
                     dailyActivityId: opts?.dailyActivityId || 'mod2_logic_lab',
@@ -3019,72 +3138,15 @@ export default function App() {
                 }
               />
             )}
+
+            {renderNextMissionFooter('thinking', thinkingSubTab)}
           </div>
         )}
 
         {/* ----------------- VIEW 3: HANDS-ON CODING LAB ----------------- */}
         {activeTab === 'codingLab' && (
           <div className="space-y-6">
-            <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-200/70 dark:bg-slate-800 rounded-2xl">
-              <button
-                type="button"
-                onClick={() => setCodingSubTab('scratch')}
-                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  codingSubTab === 'scratch'
-                    ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                🐱 1. Scratch Visual Studio
-              </button>
-              <button
-                type="button"
-                onClick={() => setCodingSubTab('microbit')}
-                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  codingSubTab === 'microbit'
-                    ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                📟 2. Micro:bit V2 Simulator
-              </button>
-              <button
-                type="button"
-                onClick={() => setCodingSubTab('musicLab')}
-                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${
-                  codingSubTab === 'musicLab'
-                    ? 'bg-white dark:bg-slate-900 text-purple-700 dark:text-purple-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <span>🎵 3. Micro:bit Music Lab</span>
-                <span className="px-1.5 py-0.5 rounded bg-pink-100 dark:bg-pink-900/60 text-pink-700 dark:text-pink-300 text-[10px] font-bold">
-                  Synth
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCodingSubTab('examplesGallery')}
-                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${
-                  codingSubTab === 'examplesGallery'
-                    ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <span>📚 4. คลังโจทย์ตัวอย่างโค้ด</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCodingSubTab('debugLab')}
-                className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${
-                  codingSubTab === 'debugLab'
-                    ? 'bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-400 shadow-sm font-bold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <span>🐞 5. ห้องจับผิด &amp; แก้บั๊กโค้ด</span>
-              </button>
-            </div>
+            {renderModuleSubTabs('codingLab', codingSubTab, (sub) => setCodingSubTab(sub as any))}
 
             {/* Daily repeatable activity policy & status bar (Module 3) */}
             {(() => {
@@ -3122,7 +3184,10 @@ export default function App() {
 
             {codingSubTab === 'scratch' && (
               <ScratchStudio
-                onComplete={() => markModuleComplete('codingLab')}
+                onComplete={() => {
+                  markSubMissionDone('codingLab', 'scratch');
+                  markModuleComplete('codingLab');
+                }}
                 addPoints={(pts) =>
                   addPoints(pts, 'รันสคริปต์บล็อก Scratch สำเร็จ', 'coding', {
                     dailyActivityId: 'mod3_scratch_studio',
@@ -3138,7 +3203,10 @@ export default function App() {
             )}
             {codingSubTab === 'microbit' && (
               <MicrobitSimulator
-                onComplete={() => markModuleComplete('codingLab')}
+                onComplete={() => {
+                  markSubMissionDone('codingLab', 'microbit');
+                  markModuleComplete('codingLab');
+                }}
                 addPoints={(pts) =>
                   addPoints(pts, 'ทดลองเล่นบอร์ด Micro:bit V2 และเซ็นเซอร์', 'coding', {
                     dailyActivityId: 'mod3_microbit_sim',
@@ -3183,7 +3251,10 @@ export default function App() {
             )}
             {codingSubTab === 'debugLab' && (
               <CodeDebuggingLab
-                onComplete={() => markModuleComplete('codingLab')}
+                onComplete={() => {
+                  markSubMissionDone('codingLab', 'debugLab');
+                  markModuleComplete('codingLab');
+                }}
                 addPoints={(pts, reason, opts) =>
                   addPoints(pts, reason || 'แก้บั๊กโค้ดของผู้อื่นสำเร็จ', 'coding', {
                     dailyActivityId: opts?.dailyActivityId || opts?.uniqueKey || 'mod3_debug_lab',
@@ -3191,6 +3262,8 @@ export default function App() {
                 }
               />
             )}
+
+            {renderNextMissionFooter('codingLab', codingSubTab)}
           </div>
         )}
 
@@ -3198,63 +3271,7 @@ export default function App() {
         {activeTab === 'showcase' && (
           <div className="space-y-6">
             <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-200/70 dark:bg-slate-800 rounded-2xl">
-                <button
-                  type="button"
-                  onClick={() => setShowcaseSubTab('gallery')}
-                  className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                    showcaseSubTab === 'gallery'
-                      ? 'bg-white dark:bg-slate-900 text-purple-700 dark:text-purple-400 shadow-sm font-bold'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  1. คลังแสดงผลงาน ({projects.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowcaseSubTab('reviews')}
-                  className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                    showcaseSubTab === 'reviews'
-                      ? 'bg-white dark:bg-slate-900 text-purple-700 dark:text-purple-400 shadow-sm font-bold'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  2. กำแพง 2 Stars &amp; Wish
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowcaseSubTab('reflection')}
-                  className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                    showcaseSubTab === 'reflection'
-                      ? 'bg-white dark:bg-slate-900 text-purple-700 dark:text-purple-400 shadow-sm font-bold'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  3. สมุดสะท้อนคิด 3-2-1
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowcaseSubTab('dailyJournal')}
-                  className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${
-                    showcaseSubTab === 'dailyJournal'
-                      ? 'bg-white dark:bg-slate-900 text-orange-600 dark:text-orange-400 shadow-sm font-bold'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <span>🔥 4. บันทึกประจำวัน (Streak {profile.streakDays || 4} วัน)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowcaseSubTab('dataLab')}
-                  className={`py-2 px-3.5 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 cursor-pointer ${
-                    showcaseSubTab === 'dataLab'
-                      ? 'bg-white dark:bg-slate-900 text-purple-700 dark:text-purple-400 shadow-sm font-bold'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <span>📊 5. จัดการข้อมูล &amp; Blog (ป.4/4, ป.5/4)</span>
-                </button>
-              </div>
+              {renderModuleSubTabs('showcase', showcaseSubTab, (sub) => setShowcaseSubTab(sub as any))}
 
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -3352,13 +3369,18 @@ export default function App() {
 
             {showcaseSubTab === 'reflection' && (
               <ReflectionJournal
-                onComplete={() => markModuleComplete('showcase')}
+                onComplete={() => {
+                  markSubMissionDone('showcase', 'reflection');
+                  markModuleComplete('showcase');
+                }}
                 addPoints={(pts) =>
                   addPoints(pts, 'บันทึกสะท้อนคิด 3-2-1 และประเมินรูบริก', 'showcase', {
                     dailyActivityId: 'mod4_reflection_journal',
                   })
                 }
                 onOpenCertificate={() => setIsCertificateModalOpen(true)}
+                onNextMission={() => goToNextMission('showcase', 'reflection')}
+                nextMissionLabel={getNextMissionStep('showcase', 'reflection').fullLabel}
               />
             )}
 
@@ -3381,7 +3403,10 @@ export default function App() {
 
             {showcaseSubTab === 'dataLab' && (
               <DataProcessingLab
-                onComplete={() => markModuleComplete('showcase')}
+                onComplete={() => {
+                  markSubMissionDone('showcase', 'dataLab');
+                  markModuleComplete('showcase');
+                }}
                 addPoints={(pts, reason, opts) =>
                   addPoints(pts, reason || 'ประมวลผลและนำเสนอข้อมูล ป.4/4–ป.5/4 สำเร็จ', 'showcase', {
                     dailyActivityId: opts?.dailyActivityId || 'mod4_data_lab',
@@ -3390,6 +3415,8 @@ export default function App() {
                 }
               />
             )}
+
+            {renderNextMissionFooter('showcase', showcaseSubTab)}
           </div>
         )}
 

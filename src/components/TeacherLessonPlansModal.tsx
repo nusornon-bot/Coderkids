@@ -316,8 +316,8 @@ export const TeacherLessonPlansModal: React.FC<{
           </div>
         </div>
 
-        {/* Lesson Plans Horizontal Selector */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar print:hidden">
+        {/* Lesson Plans Selector */}
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
           {LESSON_PLANS.map((plan) => {
             const isSelected = plan.id === selectedPlanId;
             return (

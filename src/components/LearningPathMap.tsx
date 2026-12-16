@@ -471,7 +471,7 @@ export const LearningPathMap: React.FC<LearningPathMapProps> = ({
 
       {/* ----------------- ZONE FILTER PILLS ----------------- */}
       <div className="flex items-center justify-between flex-wrap gap-2 pt-1">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full">
+        <div className="flex flex-wrap items-center gap-1.5 max-w-full">
           <button
             type="button"
             onClick={() => setSelectedFilter('all')}
