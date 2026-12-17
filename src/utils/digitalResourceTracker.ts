@@ -63,7 +63,7 @@ export const DIGITAL_LEARNING_RESOURCES_CATALOG: DigitalResourceCatalogItem[] = 
     title: 'คลังใบงาน Unplugged & ชุดฝึกแนวคิดเชิงคำนวณ',
     category: 'thinking',
     activityNo: 2,
-    targetTab: 'thinking',
+    targetTab: 'worksheets',
     description: 'ใบกิจกรรมและชุดฝึกแก้ปัญหาอย่างเป็นระบบสำหรับกิจกรรมเวิร์กช็อป',
   },
   {
@@ -120,7 +120,7 @@ export const DIGITAL_LEARNING_RESOURCES_CATALOG: DigitalResourceCatalogItem[] = 
     title: 'คลังข้อสอบ O-NET ว 4.2 & แนวข้อสอบ Bebras',
     category: 'assessment',
     activityNo: 2,
-    targetTab: 'dashboard',
+    targetTab: 'examArena',
     description: 'ฝึกทดสอบวัดผลสัมฤทธิ์และทักษะการคิดเชิงคำนวณด้วยตนเอง',
   },
 ];
@@ -395,6 +395,18 @@ export function mapAppTabToDigitalResourceId(
     return {
       resourceId: 'virtual_classroom',
       resourceTitle: getDigitalResourceTitle('virtual_classroom'),
+    };
+  }
+  if (tab === 'worksheets') {
+    return {
+      resourceId: 'unplugged_worksheets',
+      resourceTitle: getDigitalResourceTitle('unplugged_worksheets'),
+    };
+  }
+  if (tab === 'examArena') {
+    return {
+      resourceId: 'exam_arena',
+      resourceTitle: getDigitalResourceTitle('exam_arena'),
     };
   }
   return null;

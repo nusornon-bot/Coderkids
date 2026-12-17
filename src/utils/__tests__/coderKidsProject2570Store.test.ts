@@ -1530,4 +1530,179 @@ describe('Coder Kids Project 2570 Store & Analytics Engine', () => {
     });
     expect(resolvedBeh).toHaveLength(0);
   });
+
+  it('syncs partial core module sub-missions proportionally without jumping to 100% completion after 1 activity', () => {
+    const defaultSessions = getDefaultProject2570State().sessions;
+
+    // Student finished only 1 of 8 sub-missions in Module 1, even though legacy moduleProgress.safety is true
+    const oneOfEight = autoComputeStudentPracticeSessions({
+      sessions: defaultSessions,
+      studentUid: 'uid_partial',
+      studentName: 'ด.ช. พัฒนา ทีละขั้น',
+      roster: [],
+      moduleProgress: { safety: true, thinking: false, codingLab: false, showcase: false },
+      claimedActivities: ['mission_done_safety_pdpaLab'],
+      projects: [],
+      behaviorRecords: [],
+      surveys: [],
+      examHistory: [],
+    });
+
+    expect(oneOfEight.byActivity[1].subMissionCompleted).toBe(1);
+    expect(oneOfEight.byActivity[1].subMissionTotal).toBe(8);
+    expect(oneOfEight.byActivity[1].completedStudents).toBe(0);
+    expect(oneOfEight.byActivity[1].activeStudents).toBe(1);
+    expect(oneOfEight.byActivity[1].completedSessionsCount).toBe(0);
+    expect(computePracticeHoursSummary(oneOfEight.sessions).totalCompletedHours).toBe(0);
+
+    // Completing 4 of 8 sub-missions (50%) completes 1 of 2 sessions (4h) and puts 2nd session in_progress
+    const fourOfEight = autoComputeStudentPracticeSessions({
+      sessions: defaultSessions,
+      studentUid: 'uid_partial',
+      studentName: 'ด.ช. พัฒนา ทีละขั้น',
+      roster: [],
+      moduleProgress: { safety: true, thinking: false, codingLab: false, showcase: false },
+      claimedActivities: [
+        'mission_done_safety_pdpaLab',
+        'mission_done_safety_pdpa',
+        'mission_done_safety_password',
+        'mission_done_safety_pdpaGenerator',
+      ],
+      projects: [],
+      behaviorRecords: [],
+      surveys: [],
+      examHistory: [],
+    });
+
+    expect(fourOfEight.byActivity[1].subMissionCompleted).toBe(4);
+    expect(fourOfEight.byActivity[1].completedStudents).toBe(0);
+    expect(fourOfEight.byActivity[1].completedSessionsCount).toBe(1);
+    expect(computePracticeHoursSummary(fourOfEight.sessions).totalCompletedHours).toBe(4);
+
+    // Completing all 5 sub-missions in Module 2 marks Activity 2 as 100% completed (10h)
+    const fullMod2 = autoComputeStudentPracticeSessions({
+      sessions: defaultSessions,
+      studentUid: 'uid_partial',
+      studentName: 'ด.ช. พัฒนา ทีละขั้น',
+      roster: [],
+      moduleProgress: { safety: false, thinking: true, codingLab: false, showcase: false },
+      claimedActivities: [
+        'mission_done_thinking_pillars',
+        'sub_done_mod2_flowchart_quiz',
+        'sub_done_mod2_flowchart_editor',
+        'sub_done_mod2_flowchart_complex_quiz',
+        'mission_done_thinking_controls',
+        'sub_done_mod2_algo_maze_lv1',
+        'sub_done_mod2_algo_maze_lv2',
+        'sub_done_mod2_algo_maze_lv3',
+        'sub_done_mod2_algo_maze_lv4',
+        'sub_done_mod2_algo_maze_lv5',
+        'sub_done_mod2_logic_binary',
+        'sub_done_mod2_logic_ox',
+        'sub_done_mod2_logic_sudoku',
+        'sub_done_mod2_logic_storyboard',
+        'sub_done_mod2_logic_checkpoint',
+      ],
+      projects: [],
+      behaviorRecords: [],
+      surveys: [],
+      examHistory: [],
+    });
+
+    expect(fullMod2.byActivity[2].subMissionCompleted).toBe(5);
+    expect(fullMod2.byActivity[2].subMissionTotal).toBe(5);
+    expect(fullMod2.byActivity[2].completedStudents).toBe(1);
+    expect(fullMod2.byActivity[2].completedSessionsCount).toBe(2);
+    expect(computePracticeHoursSummary(fullMod2.sessions).totalCompletedHours).toBe(10);
+  });
+
+  it('excludes built-in demo showcase projects (proj_1..proj_6) from inflating class-wide practice targets and maps worksheets/examArena routes accurately', () => {
+    const defaultSessions = getDefaultProject2570State().sessions;
+    const realRoster: PorPor5StudentRecord[] = [
+      {
+        id: 'stu_real_1',
+        studentId: '10001',
+        name: 'ด.ช. นักเรียนจริง หนึ่ง',
+        nickname: 'หนึ่ง',
+        gradeLevelTag: 'ป.5',
+        room: '5/1',
+        fullGradeText: 'ป.5/1',
+        school: 'โรงเรียนอนุบาลนราธิวาส',
+        avatarEmoji: '🐱',
+        email: '',
+        points: 100,
+        indicator1: 1,
+        indicator2: 1,
+        indicator3: 1,
+        indicator4: 1,
+        pdpaScore: 0,
+        logicScore: 0,
+        codingScore: 0,
+        showcaseScore: 0,
+        totalScore: 0,
+        rubricAvg: 1,
+        gradeLevel: 'ควรปรับปรุง (1)',
+        status: 'ปรับปรุง',
+        attendancePercent: 100,
+        notes: '',
+        isRealStudent: true,
+        isCurrentActiveUser: false,
+        sourceLabel: 'Cloud',
+        lastUpdated: '2027-01-01',
+      },
+    ];
+
+    const demoProjects: ShowcaseProject[] = [
+      {
+        id: 'proj_1',
+        title: 'เกมตัวอย่าง',
+        studentName: 'ด.ช. ภัทรพล สุขสวัสดิ์',
+        grade: 'ชั้นมัธยมศึกษาปีที่ 1/2',
+        tool: 'Scratch',
+        description: '',
+        thumbnailUrl: '',
+        codeHighlights: '',
+        reflectionNote: '',
+        likes: 24,
+        stage: 'final',
+        tags: [],
+      },
+      {
+        id: 'proj_2',
+        title: 'ตัวอย่าง Micro:bit',
+        studentName: 'ด.ญ. กานต์พิชชา วงศ์สว่าง',
+        grade: 'ชั้นมัธยมศึกษาปีที่ 2/1',
+        tool: 'Micro:bit',
+        description: '',
+        thumbnailUrl: '',
+        codeHighlights: '',
+        reflectionNote: '',
+        likes: 15,
+        stage: 'final',
+        tags: [],
+      },
+    ];
+
+    const calc = autoComputePracticeSessionsFromData({
+      sessions: defaultSessions,
+      roster: realRoster,
+      projects: demoProjects,
+      behaviorRecords: [],
+      surveys: [],
+      examHistory: [],
+    });
+
+    expect(calc.totalRealStudents).toBe(1);
+    expect(calc.byActivity[4].targetStudents).toBe(1);
+    expect(calc.byActivity[4].activeStudents).toBe(0);
+    expect(calc.byActivity[4].completedStudents).toBe(0);
+
+    // Verify corrected quick-launch routes in DIGITAL_LEARNING_RESOURCES_CATALOG and mapAppTabToDigitalResourceId
+    const worksheetsItem = DIGITAL_LEARNING_RESOURCES_CATALOG.find((r) => r.id === 'unplugged_worksheets');
+    const examItem = DIGITAL_LEARNING_RESOURCES_CATALOG.find((r) => r.id === 'exam_arena');
+    expect(worksheetsItem?.targetTab).toBe('worksheets');
+    expect(examItem?.targetTab).toBe('examArena');
+    expect(mapAppTabToDigitalResourceId('worksheets')?.resourceId).toBe('unplugged_worksheets');
+    expect(mapAppTabToDigitalResourceId('examArena')?.resourceId).toBe('exam_arena');
+  });
 });

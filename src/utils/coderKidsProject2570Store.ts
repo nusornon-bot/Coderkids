@@ -3,6 +3,16 @@ import type { PorPor5StudentRecord } from './porPor5SyncStore.ts';
 import type { LocalExamAttemptRecord } from './examHistoryStore.ts';
 import type { CloudProject2570ResourceLog } from '../services/firestoreService.ts';
 import { getDigitalResourceTitle } from './digitalResourceTracker.ts';
+import { getModuleMissionStats } from './missionNavigation.ts';
+
+const SAMPLE_SHOWCASE_PROJECT_IDS = new Set([
+  'proj_1',
+  'proj_2',
+  'proj_3',
+  'proj_4',
+  'proj_5',
+  'proj_6',
+]);
 
 export type ProjectActivityNo = 1 | 2 | 3 | 4;
 
@@ -475,6 +485,9 @@ export interface AutoPracticeActivityBreakdown {
   completedSessionsCount: number;
   totalSessionsCount: number;
   sourceSummary: string;
+  subMissionCompleted?: number;
+  subMissionTotal?: number;
+  subMissionPercent?: number;
 }
 
 export interface AutoPracticeCalcResult {
@@ -623,6 +636,8 @@ export function autoComputePracticeSessionsFromData(params: {
   for (const p of projects) {
     const k = studentKey(p.studentName, p.id);
     if (!k) continue;
+    // Do not let built-in demo sample showcase projects (proj_1..proj_6) inflate real student counts
+    if (SAMPLE_SHOWCASE_PROJECT_IDS.has(p.id) && !rosterKeys.has(k)) continue;
     projectAuthorsSet.add(k);
     act4ActiveSet.add(k);
     act4CompletedSet.add(k);
@@ -808,6 +823,7 @@ export function autoComputeStudentPracticeSessions(params: {
     codingLab?: boolean;
     showcase?: boolean;
   };
+  claimedActivities?: readonly string[];
   projects: ShowcaseProject[];
   behaviorRecords: BehaviorDiscussionRecord[];
   surveys: SatisfactionSurveyRecord[];
@@ -820,6 +836,7 @@ export function autoComputeStudentPracticeSessions(params: {
     studentName,
     roster,
     moduleProgress,
+    claimedActivities,
     projects,
     behaviorRecords,
     surveys,
@@ -829,11 +846,11 @@ export function autoComputeStudentPracticeSessions(params: {
 
   const targetIdentity = { uid: studentUid, name: studentName };
   const myRosterRecord =
-    roster.find(
-      (r) =>
-        r.isCurrentActiveUser ||
-        matchesStudentIdentity({ studentName: r.name, ownerId: r.id }, targetIdentity)
-    ) || null;
+    roster.find((r) =>
+      matchesStudentIdentity({ studentName: r.name, ownerId: r.id }, targetIdentity)
+    ) ||
+    (!studentUid && !studentName.trim() ? roster.find((r) => r.isCurrentActiveUser) : undefined) ||
+    null;
 
   const myProjects = projects.filter((p) =>
     matchesStudentIdentity({ studentName: p.studentName }, targetIdentity)
@@ -859,44 +876,141 @@ export function autoComputeStudentPracticeSessions(params: {
   const ind2 = Number(myRosterRecord?.indicator2) || 0;
   const ind3 = Number(myRosterRecord?.indicator3) || 0;
   const ind4 = Number(myRosterRecord?.indicator4) || 0;
+  const isManualOverride = Boolean(myRosterRecord?.isManualOverride);
+
+  const hasSubMissionTracking = Array.isArray(claimedActivities);
+  const modStatsByAct = hasSubMissionTracking
+    ? {
+        1: getModuleMissionStats(claimedActivities, 'safety'),
+        2: getModuleMissionStats(claimedActivities, 'thinking'),
+        3: getModuleMissionStats(claimedActivities, 'codingLab'),
+        4: getModuleMissionStats(claimedActivities, 'showcase'),
+      }
+    : null;
+
+  const resolveActivityCompletion = (
+    actNo: ProjectActivityNo,
+    legacyCompleted: boolean,
+    manualTeacherCompleted: boolean,
+    directWorkCompleted = false
+  ): { completed: boolean; partialRatio: number; stats: ReturnType<typeof getModuleMissionStats> | null } => {
+    const stats = modStatsByAct ? modStatsByAct[actNo] : null;
+    if (stats && stats.totalCount > 0) {
+      if (stats.completedCount >= stats.totalCount) {
+        return { completed: true, partialRatio: 1, stats };
+      }
+      if (stats.completedCount > 0) {
+        // Student has partial sub-mission progress in this core module:
+        // do not jump to 100% completed just from the legacy single-activity moduleProgress boolean.
+        const completed = (isManualOverride && manualTeacherCompleted) || directWorkCompleted;
+        return {
+          completed,
+          partialRatio: completed ? 1 : stats.completedCount / stats.totalCount,
+          stats,
+        };
+      }
+    }
+    return {
+      completed: legacyCompleted,
+      partialRatio: legacyCompleted ? 1 : 0,
+      stats,
+    };
+  };
 
   // Determine personal completion & participation per Activity (1..4)
-  const act1Completed = Boolean(moduleProgress?.safety) || pdpaScore >= 12 || ind4 >= 3;
-  const act1Started = act1Completed || pdpaScore > 0 || ind4 >= 2 || hasBehaviorAct(1);
+  const act1Res = resolveActivityCompletion(
+    1,
+    Boolean(moduleProgress?.safety) || pdpaScore >= 12 || ind4 >= 3,
+    pdpaScore >= 12 || ind4 >= 3
+  );
+  const act1Completed = act1Res.completed;
+  const act1Started =
+    act1Completed ||
+    act1Res.partialRatio > 0 ||
+    pdpaScore > 0 ||
+    ind4 >= 2 ||
+    hasBehaviorAct(1);
 
-  const act2Completed = Boolean(moduleProgress?.thinking) || logicScore >= 12 || ind1 >= 3;
+  const act2Res = resolveActivityCompletion(
+    2,
+    Boolean(moduleProgress?.thinking) || logicScore >= 12 || ind1 >= 3,
+    logicScore >= 12 || ind1 >= 3
+  );
+  const act2Completed = act2Res.completed;
   const act2Started =
-    act2Completed || logicScore > 0 || ind1 >= 2 || hasBehaviorAct(2) || examHistory.length > 0;
+    act2Completed ||
+    act2Res.partialRatio > 0 ||
+    logicScore > 0 ||
+    ind1 >= 2 ||
+    hasBehaviorAct(2) ||
+    examHistory.length > 0;
 
-  const act3Completed =
-    Boolean(moduleProgress?.codingLab) ||
-    codingScore >= 15 ||
-    ind2 >= 3 ||
-    myCodingArtifacts.some((a) => evaluateCodingArtifact(a).passed);
+  const hasPassingCodingArtifact = myCodingArtifacts.some((a) => evaluateCodingArtifact(a).passed);
+  const act3Res = resolveActivityCompletion(
+    3,
+    Boolean(moduleProgress?.codingLab) || codingScore >= 15 || ind2 >= 3 || hasPassingCodingArtifact,
+    codingScore >= 15 || ind2 >= 3,
+    hasPassingCodingArtifact
+  );
+  const act3Completed = act3Res.completed;
   const act3Started =
-    act3Completed || codingScore > 0 || ind2 >= 2 || hasBehaviorAct(3) || myCodingArtifacts.length > 0;
+    act3Completed ||
+    act3Res.partialRatio > 0 ||
+    codingScore > 0 ||
+    ind2 >= 2 ||
+    hasBehaviorAct(3) ||
+    myCodingArtifacts.length > 0;
 
-  const act4Completed =
-    Boolean(moduleProgress?.showcase) ||
-    showcaseScore >= 10 ||
-    ind3 >= 3 ||
-    myProjects.length > 0;
+  const act4Res = resolveActivityCompletion(
+    4,
+    Boolean(moduleProgress?.showcase) || showcaseScore >= 10 || ind3 >= 3 || myProjects.length > 0,
+    showcaseScore >= 10 || ind3 >= 3,
+    myProjects.length > 0
+  );
+  const act4Completed = act4Res.completed;
   const act4Started =
     act4Completed ||
+    act4Res.partialRatio > 0 ||
     showcaseScore > 0 ||
     ind3 >= 2 ||
     mySurveys.length > 0 ||
     hasBehaviorAct(4);
 
+  const formatSubProgressNote = (
+    moduleLabel: string,
+    stats: ReturnType<typeof getModuleMissionStats> | null
+  ) => {
+    if (!stats || stats.totalCount <= 0) return '';
+    const remaining = Math.max(0, stats.totalCount - stats.completedCount);
+    if (remaining === 0) {
+      return ` (${stats.completedCount}/${stats.totalCount} ภารกิจ · 100%)`;
+    }
+    return `ทำภารกิจ${moduleLabel}แล้ว ${stats.completedCount}/${stats.totalCount} ภารกิจ (${stats.percent}%) — เหลืออีก ${remaining} ภารกิจ`;
+  };
+
   const personalActState: Record<
     ProjectActivityNo,
-    { started: boolean; completed: boolean; sourceSummary: string }
+    {
+      started: boolean;
+      completed: boolean;
+      partialRatio: number;
+      stats: ReturnType<typeof getModuleMissionStats> | null;
+      sourceSummary: string;
+    }
   > = {
     1: {
       started: act1Started,
       completed: act1Completed,
+      partialRatio: act1Res.partialRatio,
+      stats: act1Res.stats,
       sourceSummary: act1Completed
-        ? 'ผ่านโมดูล 1 ความปลอดภัยดิจิทัล & PDPA แล้ว'
+        ? `ผ่านโมดูล 1 ความปลอดภัยดิจิทัล & PDPA แล้ว${
+            act1Res.stats && act1Res.stats.completedCount >= act1Res.stats.totalCount
+              ? formatSubProgressNote('โมดูล 1', act1Res.stats)
+              : ''
+          }`
+        : act1Res.stats && act1Res.stats.completedCount > 0
+        ? formatSubProgressNote('โมดูล 1', act1Res.stats)
         : act1Started
         ? 'กำลังเรียนโมดูล 1 / ประเมินพฤติกรรมกิจกรรมที่ 1'
         : 'ยังไม่เริ่มเรียนโมดูล 1',
@@ -904,8 +1018,16 @@ export function autoComputeStudentPracticeSessions(params: {
     2: {
       started: act2Started,
       completed: act2Completed,
+      partialRatio: act2Res.partialRatio,
+      stats: act2Res.stats,
       sourceSummary: act2Completed
-        ? 'ผ่านโมดูล 2 การคิดเชิงคำนวณ & ผังงานแล้ว'
+        ? `ผ่านโมดูล 2 การคิดเชิงคำนวณ & ผังงานแล้ว${
+            act2Res.stats && act2Res.stats.completedCount >= act2Res.stats.totalCount
+              ? formatSubProgressNote('โมดูล 2', act2Res.stats)
+              : ''
+          }`
+        : act2Res.stats && act2Res.stats.completedCount > 0
+        ? formatSubProgressNote('โมดูล 2', act2Res.stats)
         : act2Started
         ? `กำลังเรียนโมดูล 2 / ทำข้อสอบแล้ว ${examHistory.length} ครั้ง`
         : 'ยังไม่เริ่มเรียนโมดูล 2',
@@ -913,8 +1035,16 @@ export function autoComputeStudentPracticeSessions(params: {
     3: {
       started: act3Started,
       completed: act3Completed,
+      partialRatio: act3Res.partialRatio,
+      stats: act3Res.stats,
       sourceSummary: act3Completed
-        ? `ผ่านโมดูล 3 ห้องปฏิบัติการโค้ดดิ้งแล้ว${myCodingArtifacts.length > 0 ? ` (ชิ้นงาน ${myCodingArtifacts.length} ชิ้น)` : ''}`
+        ? `ผ่านโมดูล 3 ห้องปฏิบัติการโค้ดดิ้งแล้ว${
+            act3Res.stats && act3Res.stats.completedCount >= act3Res.stats.totalCount
+              ? formatSubProgressNote('โมดูล 3', act3Res.stats)
+              : ''
+          }${myCodingArtifacts.length > 0 ? ` (ชิ้นงาน ${myCodingArtifacts.length} ชิ้น)` : ''}`
+        : act3Res.stats && act3Res.stats.completedCount > 0
+        ? formatSubProgressNote('โมดูล 3', act3Res.stats)
         : act3Started
         ? 'กำลังฝึกปฏิบัติ Scratch / Micro:bit / Debug Lab'
         : 'ยังไม่เริ่มเรียนโมดูล 3',
@@ -922,8 +1052,16 @@ export function autoComputeStudentPracticeSessions(params: {
     4: {
       started: act4Started,
       completed: act4Completed,
+      partialRatio: act4Res.partialRatio,
+      stats: act4Res.stats,
       sourceSummary: act4Completed
-        ? `ผ่านโมดูล 4 Showcase แล้ว (ผลงาน ${myProjects.length} ชิ้น)`
+        ? `ผ่านโมดูล 4 Showcase แล้ว${
+            act4Res.stats && act4Res.stats.completedCount >= act4Res.stats.totalCount
+              ? formatSubProgressNote('โมดูล 4', act4Res.stats)
+              : ''
+          } (ผลงาน ${myProjects.length} ชิ้น)`
+        : act4Res.stats && act4Res.stats.completedCount > 0
+        ? formatSubProgressNote('โมดูล 4', act4Res.stats)
         : act4Started
         ? `กำลังดำเนินการกิจกรรมที่ 4 (แบบสอบถาม ${mySurveys.length > 0 ? 'ส่งแล้ว' : 'ยังไม่ส่ง'})`
         : 'ยังไม่เริ่มส่งโครงงานในโมดูล 4',
@@ -943,18 +1081,22 @@ export function autoComputeStudentPracticeSessions(params: {
   ([1, 2, 3, 4] as ProjectActivityNo[]).forEach((actNo) => {
     const idxs = indicesByAct[actNo];
     const info = personalActState[actNo];
-    const completedSessionsCount = info.completed ? idxs.length : 0;
+    const completedSessionsCount = info.completed
+      ? idxs.length
+      : info.partialRatio > 0 && idxs.length > 1
+      ? Math.min(idxs.length - 1, Math.floor(info.partialRatio * idxs.length))
+      : 0;
     let participatedSessions = 0;
 
     idxs.forEach((sessionIdx, pos) => {
       let status: PracticeSessionRecord['status'] = 'planned';
       let participantCount = 0;
 
-      if (info.completed) {
+      if (info.completed || pos < completedSessionsCount) {
         status = 'completed';
         participantCount = 1;
         participatedSessions += 1;
-      } else if (info.started && pos === 0) {
+      } else if (info.started && pos === completedSessionsCount) {
         status = 'in_progress';
         participantCount = 1;
         participatedSessions += 1;
@@ -976,6 +1118,13 @@ export function autoComputeStudentPracticeSessions(params: {
       completedSessionsCount,
       totalSessionsCount: idxs.length,
       sourceSummary: info.sourceSummary,
+      ...(info.stats
+        ? {
+            subMissionCompleted: info.stats.completedCount,
+            subMissionTotal: info.stats.totalCount,
+            subMissionPercent: info.stats.percent,
+          }
+        : {}),
     };
   });
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { Header } from './components/Header.tsx';
 import { Dashboard } from './components/Dashboard.tsx';
 import { Footer } from './components/Footer.tsx';
@@ -53,20 +53,9 @@ import {
   recordDigitalResourceAccess,
 } from './utils/digitalResourceTracker.ts';
 import { sanitizeStudentNickname } from './utils/studentSearchUtils.ts';
+import { lazyNamedWithRetry } from './utils/lazyImportWithRetry.ts';
 
-function lazyNamed<
-  TModule extends Record<string, any>,
-  TKey extends keyof TModule
->(
-  factory: () => Promise<TModule>,
-  exportName: TKey
-): React.LazyExoticComponent<TModule[TKey]> {
-  return lazy(() =>
-    factory().then((mod) => ({
-      default: mod[exportName],
-    }))
-  );
-}
+const lazyNamed = lazyNamedWithRetry;
 
 const ModuleLoadingFallback: React.FC = () => (
   <div className="w-full py-16 flex flex-col items-center justify-center gap-3 text-slate-500 dark:text-slate-400">
@@ -2452,6 +2441,26 @@ export default function App() {
     setClaimedActivities(nextClaimed);
   };
 
+  const selectCoreModuleSubTab = (moduleKey: CoreModuleKey, subTab: string) => {
+    if (moduleKey === 'safety') setSafetySubTab(subTab as any);
+    else if (moduleKey === 'thinking') setThinkingSubTab(subTab as any);
+    else if (moduleKey === 'codingLab') setCodingSubTab(subTab as any);
+    else if (moduleKey === 'showcase') setShowcaseSubTab(subTab as any);
+
+    if (isLoggedIn && profile && profile.id !== 'guest_learner') {
+      const mappedResource = mapAppTabToDigitalResourceId(moduleKey, subTab);
+      if (mappedResource) {
+        recordDigitalResourceAccess({
+          resourceId: mappedResource.resourceId,
+          resourceTitle: mappedResource.resourceTitle,
+          studentName: profile.name,
+          gradeRoom: profile.grade,
+          ownerId: auth.currentUser?.uid || profile.id,
+        });
+      }
+    }
+  };
+
   const goToNextMission = (
     moduleKey: CoreModuleKey,
     currentSubTab: string,
@@ -2463,10 +2472,7 @@ export default function App() {
     const nextStep = getNextMissionStep(moduleKey, currentSubTab);
     soundEffects.play('click');
     if (nextStep.type === 'subTab' && nextStep.subTab) {
-      if (moduleKey === 'safety') setSafetySubTab(nextStep.subTab as any);
-      else if (moduleKey === 'thinking') setThinkingSubTab(nextStep.subTab as any);
-      else if (moduleKey === 'codingLab') setCodingSubTab(nextStep.subTab as any);
-      else if (moduleKey === 'showcase') setShowcaseSubTab(nextStep.subTab as any);
+      selectCoreModuleSubTab(moduleKey, nextStep.subTab);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
       handleNavigate(nextStep.moduleKey, nextStep.subTab);
@@ -2960,7 +2966,7 @@ export default function App() {
         {/* ----------------- VIEW 1: DIGITAL SAFETY, SEARCH & PDPA ----------------- */}
         {activeTab === 'safety' && (
           <div className="space-y-6">
-            {renderModuleSubTabs('safety', safetySubTab, (sub) => setSafetySubTab(sub as any))}
+            {renderModuleSubTabs('safety', safetySubTab, (sub) => selectCoreModuleSubTab('safety', sub))}
 
             {/* Daily repeatable activity policy & status bar (Module 1) */}
             {(() => {
@@ -3138,7 +3144,7 @@ export default function App() {
         {/* ----------------- VIEW 2: COMPUTATIONAL THINKING & FLOWCHART ----------------- */}
         {activeTab === 'thinking' && (
           <div className="space-y-6">
-            {renderModuleSubTabs('thinking', thinkingSubTab, (sub) => setThinkingSubTab(sub as any))}
+            {renderModuleSubTabs('thinking', thinkingSubTab, (sub) => selectCoreModuleSubTab('thinking', sub))}
 
             {/* Daily repeatable activity policy & status bar (Module 2) */}
             {thinkingSubTab !== 'pillars' && thinkingSubTab !== 'controls' && (() => {
@@ -3240,7 +3246,7 @@ export default function App() {
         {/* ----------------- VIEW 3: HANDS-ON CODING LAB ----------------- */}
         {activeTab === 'codingLab' && (
           <div className="space-y-6">
-            {renderModuleSubTabs('codingLab', codingSubTab, (sub) => setCodingSubTab(sub as any))}
+            {renderModuleSubTabs('codingLab', codingSubTab, (sub) => selectCoreModuleSubTab('codingLab', sub))}
 
             {/* Daily repeatable activity policy & status bar (Module 3) */}
             {(() => {
@@ -3375,7 +3381,7 @@ export default function App() {
         {activeTab === 'showcase' && (
           <div className="space-y-6">
             <div className="space-y-2.5">
-              {renderModuleSubTabs('showcase', showcaseSubTab, (sub) => setShowcaseSubTab(sub as any))}
+              {renderModuleSubTabs('showcase', showcaseSubTab, (sub) => selectCoreModuleSubTab('showcase', sub))}
 
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -4169,6 +4175,7 @@ export default function App() {
             profiles={profiles}
             currentPoints={points}
             moduleProgress={moduleProgress}
+            claimedActivities={claimedActivities}
             projects={projects}
             isAdmin={isAdmin && viewRoleMode === 'teacher'}
             onIssueContestCertificate={(payload) => {

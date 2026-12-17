@@ -247,4 +247,104 @@ describe('project2570ReportBuilder', () => {
     expect(searchFiltered.studentsCount).toBe(1);
     expect(searchFiltered.studentRows[0].student.name).toBe('เด็กชาย ปกรณ์ กล้าหาญ');
   });
+
+  it('isolates teacher local examHistory from other students and counts completed activities accurately per activity', () => {
+    const untouchedStudent = makeStudent({
+      ...roster[3],
+      id: 'stu_untouched_zero',
+      name: 'เด็กชาย ศูนย์คะแนน ยังไม่เริ่ม',
+      pdpaScore: 0,
+      logicScore: 0,
+      codingScore: 0,
+      showcaseScore: 0,
+      totalScore: 0,
+      indicator1: 1,
+      indicator2: 1,
+      indicator3: 1,
+      indicator4: 1,
+      isCurrentActiveUser: false,
+      completedModules: { safety: false, thinking: false, codingLab: false, showcase: false },
+    });
+    const reportUntouched = buildIndividualStudentReportData({
+      student: untouchedStudent,
+      roster: [...roster, untouchedStudent],
+      baseSessions: baseState.sessions,
+      effectiveBehaviorRecords: [],
+      codingArtifactEvals: [],
+      surveys: [],
+      contestRankings: [],
+      effectiveResourceLogs: [],
+      effectiveResourceSkillEvals: [],
+      projects: [],
+      // Local teacher examHistory must NOT falsely mark Activity 2 as in_progress for untouchedStudent
+      examHistory: [
+        {
+          id: 'teacher_local_exam',
+          examMode: 'mock_onet',
+          title: 'Mock O-NET ป.6',
+          score: 10,
+          maxScore: 10,
+          percent: 100,
+          correctCount: 10,
+          totalQuestions: 10,
+          durationSeconds: 120,
+          tabSwitchCount: 0,
+          weakestIndicator: 'ว 4.2 ป.6/1',
+          indicatorSummary: [],
+          createdAtMs: Date.now(),
+          dateLabel: 'วันนี้',
+        },
+      ],
+    });
+
+    const act2Sessions = reportUntouched.sessions.filter((s) => s.activityNo === 2);
+    expect(act2Sessions.every((s) => s.status === 'planned')).toBe(true);
+    expect(reportUntouched.completedActivitiesCount).toBe(0);
+
+    // Student with Act 1 (2 sessions) + Act 2 (2 sessions) + Act 4 via project (1 session) = 5 completed sessions across 3 activities
+    const threeActStudent = makeStudent({
+      id: 'stu_3act',
+      name: 'เด็กหญิง สามกิจกรรม ดีเด่น',
+      pdpaScore: 22,
+      logicScore: 22,
+      codingScore: 0,
+      showcaseScore: 0,
+      indicator1: 4,
+      indicator2: 1,
+      indicator3: 1,
+      indicator4: 4,
+      completedModules: { safety: true, thinking: true, codingLab: false, showcase: false },
+    });
+
+    const reportThreeAct = buildIndividualStudentReportData({
+      student: threeActStudent,
+      roster: [...roster, threeActStudent],
+      baseSessions: baseState.sessions,
+      effectiveBehaviorRecords: [],
+      codingArtifactEvals: [],
+      surveys: [],
+      contestRankings: [],
+      effectiveResourceLogs: [],
+      effectiveResourceSkillEvals: [],
+      projects: [
+        {
+          id: 'proj_real_3act',
+          title: 'โครงงานจริง',
+          studentName: 'เด็กหญิง สามกิจกรรม ดีเด่น',
+          grade: 'ป.6/2',
+          tool: 'Scratch',
+          description: '',
+          thumbnailUrl: '',
+          codeHighlights: '',
+          reflectionNote: '',
+          likes: 3,
+          stage: 'final',
+          tags: [],
+        },
+      ],
+      examHistory: [],
+    });
+
+    expect(reportThreeAct.completedActivitiesCount).toBe(3);
+  });
 });

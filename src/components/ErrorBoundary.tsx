@@ -1,4 +1,8 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
+import {
+  isDynamicImportFetchError,
+  triggerGuardedChunkReload,
+} from '../utils/lazyImportWithRetry.ts';
 
 interface Props {
   children: ReactNode;
@@ -20,6 +24,11 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    if (isDynamicImportFetchError(error)) {
+      if (triggerGuardedChunkReload()) {
+        return;
+      }
+    }
     console.error('Uncaught error in Coder Kids application:', error, errorInfo);
   }
 
@@ -46,6 +55,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public render() {
     if (this.state.hasError) {
+      const isChunkError = isDynamicImportFetchError(this.state.error);
       return (
         <div className="min-h-screen bg-slate-900 text-white flex items-center justify-center p-6 font-sans">
           <div className="max-w-lg w-full bg-slate-800/90 border border-slate-700 rounded-3xl p-8 text-center space-y-6 shadow-2xl backdrop-blur-md">
@@ -55,10 +65,14 @@ export class ErrorBoundary extends Component<Props, State> {
 
             <div className="space-y-2">
               <h2 className="text-2xl font-black text-white">
-                พร้อมเริ่มเรียนรู้กับ Coder Kids แล้ว!
+                {isChunkError
+                  ? 'มีการอัปเดตโมดูลเวอร์ชันใหม่'
+                  : 'พร้อมเริ่มเรียนรู้กับ Coder Kids แล้ว!'}
               </h2>
               <p className="text-sm text-slate-300 leading-relaxed">
-                ระบบได้รีเซ็ตและเตรียมความพร้อมของแอปพลิเคชันให้ทำงานได้อย่างราบรื่น
+                {isChunkError
+                  ? 'กรุณากดปุ่ม "โหลดหน้าเว็บใหม่" เพื่อซิงก์หน้าจอให้ตรงกับโมดูลล่าสุดของระบบ'
+                  : 'ระบบได้รีเซ็ตและเตรียมความพร้อมของแอปพลิเคชันให้ทำงานได้อย่างราบรื่น'}
               </p>
             </div>
 

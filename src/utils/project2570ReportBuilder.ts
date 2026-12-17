@@ -207,6 +207,9 @@ export function buildIndividualStudentReportData(params: {
     skillEvalStats = { count: resourceSkillEvals.length, avgPercent, qualityLevel };
   }
 
+  const studentExamHistory =
+    student.examAttempts ?? (student.isCurrentActiveUser ? examHistory : []);
+
   const practiceCalc = autoComputeStudentPracticeSessions({
     sessions: baseSessions,
     studentUid: student.id,
@@ -216,16 +219,18 @@ export function buildIndividualStudentReportData(params: {
     projects,
     behaviorRecords,
     surveys: survey ? [survey] : [],
-    examHistory,
+    examHistory: studentExamHistory,
     codingArtifactEvals: codingArtifacts,
   });
 
   const sessions = practiceCalc.sessions;
   const hoursSummary = computePracticeHoursSummary(sessions);
-  const completedSessionsCount = sessions.filter((s) => s.status === 'completed').length;
+  const completedActivitiesFromCalc = ([1, 2, 3, 4] as const).filter(
+    (actNo) => practiceCalc.byActivity[actNo].completedStudents >= 1
+  ).length;
   const completedActivitiesCount = Math.max(
     countCompletedModulesOnStudent(student),
-    completedSessionsCount > 0 ? Math.min(4, Math.ceil(completedSessionsCount / 3)) : 0
+    completedActivitiesFromCalc
   );
 
   const kpi1Passed = Boolean(

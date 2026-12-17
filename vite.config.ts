@@ -82,6 +82,13 @@ export default defineConfig(() => {
             if (id.includes('/src/components/StemProjectHub') || id.includes('/src/components/StemPacksModal')) {
               return 'feature-stem-projects';
             }
+            if (
+              id.includes('/src/components/CoderKidsProject2570Modal') ||
+              id.includes('/src/utils/coderKidsProject2570Store') ||
+              id.includes('/src/utils/project2570ReportBuilder')
+            ) {
+              return 'feature-project-2570';
+            }
           },
         },
       },

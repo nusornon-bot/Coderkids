@@ -141,6 +141,7 @@ interface CoderKidsProject2570ModalProps {
     codingLab?: boolean;
     showcase?: boolean;
   };
+  claimedActivities?: readonly string[];
   projects: ShowcaseProject[];
   isAdmin?: boolean;
   onIssueContestCertificate?: (payload: ContestCertificatePayload) => void;
@@ -167,6 +168,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
   profiles,
   currentPoints,
   moduleProgress,
+  claimedActivities,
   projects,
   isAdmin = false,
   onIssueContestCertificate,
@@ -615,6 +617,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
         studentName: currentProfile.name || '',
         roster,
         moduleProgress,
+        claimedActivities,
         projects,
         behaviorRecords: state.behaviorRecords,
         surveys: state.surveys,
@@ -638,6 +641,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     currentProfile.name,
     roster,
     moduleProgress,
+    claimedActivities,
     projects,
     state.behaviorRecords,
     state.surveys,
@@ -1159,17 +1163,29 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
   );
 
   const studentPersonalKpis = useMemo(() => {
+    const hasGranularTracking = Array.isArray(claimedActivities);
+    const act1Complete = hasGranularTracking
+      ? autoCalcResult.byActivity[1].completedStudents >= 1
+      : Boolean(moduleProgress?.safety || studentOwnRosterRecord?.completedModules?.safety);
+    const act3Complete = hasGranularTracking
+      ? autoCalcResult.byActivity[3].completedStudents >= 1
+      : Boolean(moduleProgress?.codingLab || studentOwnRosterRecord?.completedModules?.codingLab);
+    const act4Complete = hasGranularTracking
+      ? autoCalcResult.byActivity[4].completedStudents >= 1
+      : Boolean(moduleProgress?.showcase || studentOwnRosterRecord?.completedModules?.showcase);
+    const hasManualPorPor5 = Boolean(studentOwnRosterRecord?.isManualOverride);
+
     const kpi1Passed = Boolean(
-      moduleProgress?.codingLab ||
-        studentOwnRosterRecord?.completedModules?.codingLab ||
-        (studentOwnRosterRecord &&
+      act3Complete ||
+        ((!hasGranularTracking || hasManualPorPor5) &&
+          studentOwnRosterRecord &&
           (studentOwnRosterRecord.codingScore >= 15 || studentOwnRosterRecord.indicator2 >= 3)) ||
         visibleCodingArtifacts.some((a) => evaluateCodingArtifact(a).passed)
     );
     const kpi2Passed = Boolean(
-      moduleProgress?.showcase ||
-        studentOwnRosterRecord?.completedModules?.showcase ||
-        (studentOwnRosterRecord &&
+      act4Complete ||
+        ((!hasGranularTracking || hasManualPorPor5) &&
+          studentOwnRosterRecord &&
           (studentOwnRosterRecord.showcaseScore >= 10 || studentOwnRosterRecord.indicator3 >= 3)) ||
         studentOwnContestEntries.some((c) => c.isJudged && c.rubricTotal16 >= 12) ||
         (myOwnSurvey && (myOwnSurvey.q6SearchPresent ?? myOwnSurvey.q4ToolsMedia) >= 4)
@@ -1178,9 +1194,9 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
       studentPersonalBehaviorSummary.uniqueStudentsCount > 0
         ? studentPersonalBehaviorSummary.uniqueStudentsPassedCount > 0
         : Boolean(
-            moduleProgress?.safety ||
-              studentOwnRosterRecord?.completedModules?.safety ||
-              (studentOwnRosterRecord &&
+            act1Complete ||
+              ((!hasGranularTracking || hasManualPorPor5) &&
+                studentOwnRosterRecord &&
                 (studentOwnRosterRecord.pdpaScore >= 12 || studentOwnRosterRecord.indicator4 >= 3))
           );
     const kpi4Passed =
@@ -1232,6 +1248,8 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
       },
     ];
   }, [
+    claimedActivities,
+    autoCalcResult,
     moduleProgress?.codingLab,
     moduleProgress?.showcase,
     moduleProgress?.safety,
@@ -2698,7 +2716,12 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                             </>
                           ) : (
                             <>
-                              {act.deliverableNumbers} · {autoAct.completedSessionsCount}/{autoAct.totalSessionsCount} รอบที่ผ่าน
+                              {act.deliverableNumbers}
+                              {typeof autoAct.subMissionTotal === 'number' && autoAct.subMissionTotal > 0
+                                ? ` · ภารกิจหลัก ${autoAct.subMissionCompleted ?? 0}/${autoAct.subMissionTotal} (${autoAct.subMissionPercent ?? 0}%)`
+                                : ''}
+                              {' · '}
+                              {autoAct.completedSessionsCount}/{autoAct.totalSessionsCount} รอบที่ผ่าน
                             </>
                           )}
                         </div>

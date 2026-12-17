@@ -3,6 +3,7 @@ import App from './App.tsx';
 import './index.css';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { registerServiceWorker } from './registerSW.ts';
+import { registerVitePreloadRecovery } from './utils/lazyImportWithRetry.ts';
 
 // Ignore benign Vite HMR WebSocket and third-party browser extension errors (e.g. MetaMask)
 if (typeof window !== 'undefined') {
@@ -27,6 +28,7 @@ if (typeof window !== 'undefined') {
   );
 }
 
+registerVitePreloadRecovery();
 registerServiceWorker();
 
 createRoot(document.getElementById('root')!).render(
