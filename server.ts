@@ -1144,6 +1144,8 @@ app.post('/api/porpor5/save', async (req, res) => {
 
 // ------------------ STATIC / VITE MIDDLEWARE ------------------
 async function startServer() {
+  let viteServer: { close: () => Promise<void> } | null = null;
+
   if (isProduction) {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
@@ -1155,15 +1157,11 @@ async function startServer() {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: process.env.DISABLE_HMR === 'true'
-          ? false
-          : {
-              protocol: 'wss',
-              clientPort: 443,
-            },
+        hmr: false,
       },
       appType: 'spa',
     });
+    viteServer = vite;
     app.use(vite.middlewares);
   }
 
@@ -1177,7 +1175,25 @@ async function startServer() {
     } else {
       console.error('Server error:', err);
     }
+    process.exit(1);
   });
+
+  const shutdown = () => {
+    server.close(() => {
+      if (viteServer) {
+        viteServer.close().finally(() => process.exit(0));
+      } else {
+        process.exit(0);
+      }
+    });
+    setTimeout(() => process.exit(0), 2000).unref();
+  };
+
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('Failed to start Coder Kids server:', err);
+  process.exit(1);
+});

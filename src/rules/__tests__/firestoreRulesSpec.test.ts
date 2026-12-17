@@ -82,5 +82,15 @@ describe('Firestore Security Rules & Blueprint Invariants (Dirty Dozen Verificat
     expect(rulesContent).toContain("allow list: if isEmailVerified() && resource.data.status == 'published';");
     expect(rulesContent).toContain("allow list: if isAdmin() || (isEmailVerified() && resource.data.status == 'active');");
   });
+
+  it('allows owner edits on showcaseProjects and locks graded virtual classroom submissions from student edits', () => {
+    expect(rulesContent).toContain("'codeHighlights'");
+    expect(rulesContent).toContain("'reflectionNote'");
+    expect(rulesContent).toContain('data.tags.size() <= 12');
+    expect(rulesContent).toContain("existing().status == 'submitted'");
+    expect(rulesContent).toContain("incoming().status == 'submitted'");
+    expect(rulesContent).toContain("!('score' in existing())");
+    expect(rulesContent).toContain("!('teacherFeedback' in existing())");
+  });
 });
 

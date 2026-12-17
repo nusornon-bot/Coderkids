@@ -72,6 +72,8 @@ export interface ProjectTimelineStage {
 
 export interface ShowcaseProject {
   id: string;
+  ownerId?: string;
+  cloudId?: string;
   title: string;
   studentName: string;
   grade: string;

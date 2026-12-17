@@ -10,6 +10,7 @@ interface SubmitProjectModalProps {
   defaultStudentName?: string;
   defaultGrade?: string;
   initialDraft?: LabShowcaseDraft | null;
+  editingProject?: ShowcaseProject | null;
   enrolledClassroomCode?: string;
 }
 
@@ -20,8 +21,10 @@ export const SubmitProjectModal: React.FC<SubmitProjectModalProps> = ({
   defaultStudentName = '',
   defaultGrade = '',
   initialDraft = null,
+  editingProject = null,
   enrolledClassroomCode,
 }) => {
+  const isEditing = Boolean(editingProject);
   const [title, setTitle] = useState('');
   const [studentName, setStudentName] = useState(defaultStudentName);
   const [grade, setGrade] = useState(defaultGrade);
@@ -41,11 +44,24 @@ export const SubmitProjectModal: React.FC<SubmitProjectModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    setStudentName(defaultStudentName);
-    setGrade(defaultGrade);
-    setImages([]);
     setImageError(null);
-    if (initialDraft) {
+    if (editingProject) {
+      setStudentName(editingProject.studentName || defaultStudentName);
+      setGrade(editingProject.grade || defaultGrade);
+      setTitle(editingProject.title || '');
+      setTool(editingProject.tool || 'Scratch');
+      setStage(editingProject.stage || 'final');
+      setProjectUrl(editingProject.projectUrl || '');
+      setDescription(editingProject.description || '');
+      setCodeHighlights(editingProject.codeHighlights || '');
+      setReflectionNote(editingProject.reflectionNote || '');
+      setTagInput(Array.isArray(editingProject.tags) ? editingProject.tags.join(', ') : '');
+      setImages(Array.isArray(editingProject.images) ? editingProject.images.slice(0, 2) : []);
+      setAlsoSubmitToClassroom(false);
+    } else if (initialDraft) {
+      setStudentName(defaultStudentName);
+      setGrade(defaultGrade);
+      setImages([]);
       setTitle(initialDraft.title);
       setTool(initialDraft.tool);
       setStage('final');
@@ -56,6 +72,9 @@ export const SubmitProjectModal: React.FC<SubmitProjectModalProps> = ({
       setTagInput(initialDraft.tags.join(', '));
       setAlsoSubmitToClassroom(Boolean(enrolledClassroomCode));
     } else {
+      setStudentName(defaultStudentName);
+      setGrade(defaultGrade);
+      setImages([]);
       setTitle('');
       setTool('Scratch');
       setStage('draft');
@@ -66,7 +85,7 @@ export const SubmitProjectModal: React.FC<SubmitProjectModalProps> = ({
       setTagInput('Game, Loops, Creative');
       setAlsoSubmitToClassroom(false);
     }
-  }, [isOpen, initialDraft, defaultStudentName, defaultGrade, enrolledClassroomCode]);
+  }, [isOpen, editingProject, initialDraft, defaultStudentName, defaultGrade, enrolledClassroomCode]);
 
   if (!isOpen) return null;
 
@@ -134,8 +153,30 @@ export const SubmitProjectModal: React.FC<SubmitProjectModalProps> = ({
         ? '/src/assets/images/hero_computing_education_1791966913783.jpg'
         : '/src/assets/images/module_scratch_microbit_1791966916245.jpg';
 
-    const newProject: ShowcaseProject = {
-      id: `user_proj_${Date.now()}`,
+    const parsedTags = tagInput
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .slice(0, 12);
+
+    const nextStageHistory = {
+      ...(editingProject?.stageHistory || {}),
+      [stage]: {
+        date: 'วันนี้',
+        note:
+          reflectionNote.trim() ||
+          (editingProject
+            ? `ปรับปรุงข้อมูลโครงงานในระยะ ${stage.toUpperCase()}`
+            : `บันทึกโครงงานในระยะ ${stage.toUpperCase()}`),
+        milestonesDone: editingProject
+          ? ['อัปเดตรายละเอียดโครงงานในคลังแสดงผลงาน']
+          : ['ลงทะเบียนโครงงานเข้าสู่ระบบคลังแสดงผลงาน'],
+      },
+    };
+
+    const nextProject: ShowcaseProject = {
+      ...(editingProject || {}),
+      id: editingProject ? editingProject.id : `user_proj_${Date.now()}`,
       title: title.trim(),
       studentName: studentName.trim(),
       grade: grade.trim() || 'ป.6/1',
@@ -144,25 +185,16 @@ export const SubmitProjectModal: React.FC<SubmitProjectModalProps> = ({
       thumbnailUrl: images.length > 0 ? images[0] : defaultThumbnail,
       images: images.length > 0 ? images : undefined,
       projectUrl: projectUrl.trim() || undefined,
-      tags: tagInput
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean),
-      likes: 1,
+      tags: parsedTags,
+      likes: editingProject ? editingProject.likes : 1,
       codeHighlights: codeHighlights.trim(),
       reflectionNote: reflectionNote.trim(),
-      featured: true,
+      featured: editingProject ? editingProject.featured ?? true : true,
       stage,
-      stageHistory: {
-        [stage]: {
-          date: 'วันนี้',
-          note: reflectionNote.trim() || `บันทึกโครงงานในระยะ ${stage.toUpperCase()}`,
-          milestonesDone: ['ลงทะเบียนโครงงานเข้าสู่ระบบคลังแสดงผลงาน'],
-        },
-      },
+      stageHistory: nextStageHistory,
     };
 
-    onSubmit(newProject, { alsoSubmitToClassroom });
+    onSubmit(nextProject, { alsoSubmitToClassroom: isEditing ? false : alsoSubmitToClassroom });
     onClose();
   };
 
@@ -176,9 +208,13 @@ export const SubmitProjectModal: React.FC<SubmitProjectModalProps> = ({
               <Upload className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">ส่งผลงานและร่วมนำเสนอ</h3>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                {isEditing ? 'แก้ไขผลงานของฉัน' : 'ส่งผลงานและร่วมนำเสนอ'}
+              </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                เผยแพร่โครงงาน Scratch, Micro:bit, Python หรือ AI Lab เพื่อรับคะแนน XP และคำชมจากเพื่อนๆ
+                {isEditing
+                  ? 'ปรับปรุงชื่อผลงาน คำอธิบาย ไฮไลท์โค้ด ภาพตัวอย่าง หรือลิงก์โครงงาน แล้วระบบจะอัปเดตให้คุณครูและเพื่อนเห็นทันที'
+                  : 'เผยแพร่โครงงาน Scratch, Micro:bit, Python หรือ AI Lab เพื่อรับคะแนน XP และคำชมจากเพื่อนๆ'}
               </p>
             </div>
           </div>
@@ -191,7 +227,7 @@ export const SubmitProjectModal: React.FC<SubmitProjectModalProps> = ({
           </button>
         </div>
 
-        {initialDraft && (
+        {!isEditing && initialDraft && (
           <div className="mb-4 p-3.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 flex items-start justify-between gap-3 text-xs">
             <div className="space-y-0.5">
               <div className="font-bold text-indigo-800 dark:text-indigo-200">
@@ -475,24 +511,26 @@ export const SubmitProjectModal: React.FC<SubmitProjectModalProps> = ({
             />
           </div>
 
-          {/* Optional Virtual Classroom Homework Turn-in */}
-          <label className="flex items-start gap-3 p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/80 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={alsoSubmitToClassroom}
-              onChange={(e) => setAlsoSubmitToClassroom(e.target.checked)}
-              className="mt-0.5 w-4 h-4 rounded accent-emerald-600 cursor-pointer"
-            />
-            <div className="space-y-0.5 text-xs">
-              <div className="font-bold text-emerald-900 dark:text-emerald-200 inline-flex items-center gap-1.5">
-                <School className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>ส่งเข้าเป็นการบ้านในห้องเรียนเสมือนด้วย ({enrolledClassroomCode || 'COD-2026'})</span>
+          {/* Optional Virtual Classroom Homework Turn-in (Create Mode Only) */}
+          {!isEditing && (
+            <label className="flex items-start gap-3 p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/80 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={alsoSubmitToClassroom}
+                onChange={(e) => setAlsoSubmitToClassroom(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded accent-emerald-600 cursor-pointer"
+              />
+              <div className="space-y-0.5 text-xs">
+                <div className="font-bold text-emerald-900 dark:text-emerald-200 inline-flex items-center gap-1.5">
+                  <School className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>ส่งเข้าเป็นการบ้านในห้องเรียนเสมือนด้วย ({enrolledClassroomCode || 'COD-2026'})</span>
+                </div>
+                <div className="text-emerald-700 dark:text-emerald-300">
+                  ระบบจะอัปเดตสถานะการบ้านที่ตรงกันในห้องเรียนเสมือนและซิงก์ให้คุณครูตรวจอัตโนมัติ
+                </div>
               </div>
-              <div className="text-emerald-700 dark:text-emerald-300">
-                ระบบจะอัปเดตสถานะการบ้านที่ตรงกันในห้องเรียนเสมือนและซิงก์ให้คุณครูตรวจอัตโนมัติ
-              </div>
-            </div>
-          </label>
+            </label>
+          )}
 
           {/* Footer Actions */}
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-3">
@@ -508,7 +546,7 @@ export const SubmitProjectModal: React.FC<SubmitProjectModalProps> = ({
               className="inline-flex items-center gap-2 px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-md transition-all active:scale-95 cursor-pointer whitespace-nowrap"
             >
               <Sparkles className="w-4 h-4" />
-              <span>เผยแพร่ผลงานสู่คลัง</span>
+              <span>{isEditing ? 'บันทึกการแก้ไขผลงาน' : 'เผยแพร่ผลงานสู่คลัง'}</span>
             </button>
           </div>
         </form>

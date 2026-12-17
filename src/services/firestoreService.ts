@@ -28,6 +28,8 @@ import {
   ClassScheduleItem,
   DigitalLessonMaterial,
   ClassroomPost,
+  ShowcaseProject,
+  ProjectStage,
 } from '../types/index.ts';
 import type { EditorNode } from '../components/Module2Thinking/flowchartUtils.ts';
 import { KNOWN_ADMIN_EMAILS } from './googleSheetsService.ts';
@@ -306,38 +308,291 @@ export async function listUserFlowchartsFromFirestore(): Promise<
   }
 }
 
+const ALLOWED_SHOWCASE_TOOLS: ReadonlyArray<ShowcaseProject['tool']> = [
+  'Scratch',
+  'Micro:bit',
+  'Scratch & Micro:bit',
+  'Python',
+  'IoT',
+];
+
+const ALLOWED_SHOWCASE_STAGES: ReadonlyArray<ProjectStage> = ['idea', 'draft', 'review', 'final'];
+
+function mapToolToFirestoreCategory(
+  tool?: ShowcaseProject['tool'],
+  fallback?: 'Scratch' | 'Micro:bit' | 'Python' | 'Flowchart'
+): 'Scratch' | 'Micro:bit' | 'Python' | 'Flowchart' {
+  if (tool === 'Python') return 'Python';
+  if (tool === 'Micro:bit' || tool === 'IoT') return 'Micro:bit';
+  if (tool === 'Scratch' || tool === 'Scratch & Micro:bit') return 'Scratch';
+  return fallback || 'Scratch';
+}
+
+function sanitizeShowcaseTags(tags?: readonly string[]): string[] {
+  if (!Array.isArray(tags)) return [];
+  return tags
+    .map((t) => clampStr(t, 40, ''))
+    .filter(Boolean)
+    .slice(0, 12);
+}
+
+function mapCloudShowcaseDocToProject(docId: string, data: Record<string, unknown>): ShowcaseProject {
+  const rawTool = String(data.tool || '');
+  const rawCategory = String(data.category || 'Scratch');
+  const tool: ShowcaseProject['tool'] = (ALLOWED_SHOWCASE_TOOLS as readonly string[]).includes(rawTool)
+    ? (rawTool as ShowcaseProject['tool'])
+    : rawCategory === 'Python'
+    ? 'Python'
+    : rawCategory === 'Micro:bit'
+    ? 'Micro:bit'
+    : 'Scratch';
+  const rawStage = String(data.stage || 'final');
+  const stage: ProjectStage = (ALLOWED_SHOWCASE_STAGES as readonly string[]).includes(rawStage)
+    ? (rawStage as ProjectStage)
+    : 'final';
+  const defaultThumbnail =
+    tool === 'Scratch'
+      ? '/src/assets/images/hero_computing_education_1791966913783.jpg'
+      : '/src/assets/images/module_scratch_microbit_1791966916245.jpg';
+
+  return {
+    id: docId,
+    cloudId: docId,
+    ownerId: typeof data.ownerId === 'string' ? data.ownerId : undefined,
+    title: String(data.title || 'โครงงานของฉัน'),
+    studentName: String(data.authorName || 'นักเรียน Coder Kids'),
+    grade: String(data.grade || 'ป.5'),
+    tool,
+    category:
+      tool === 'Python'
+        ? 'Python'
+        : tool === 'IoT'
+        ? 'IoT'
+        : tool === 'Micro:bit'
+        ? 'Micro:bit'
+        : 'Scratch',
+    description: String(data.description || ''),
+    thumbnailUrl: defaultThumbnail,
+    ...(typeof data.projectUrl === 'string' && data.projectUrl.trim()
+      ? { projectUrl: data.projectUrl.trim() }
+      : {}),
+    tags: Array.isArray(data.tags)
+      ? data.tags.filter((t): t is string => typeof t === 'string' && t.trim().length > 0).slice(0, 12)
+      : [],
+    likes: typeof data.likesCount === 'number' && Number.isFinite(data.likesCount) ? Math.max(0, Math.round(data.likesCount)) : 0,
+    codeHighlights: typeof data.codeHighlights === 'string' ? data.codeHighlights : '',
+    reflectionNote: typeof data.reflectionNote === 'string' ? data.reflectionNote : '',
+    featured: true,
+    stage,
+  };
+}
+
 export async function publishShowcaseProjectToFirestore(params: {
+  projectId?: string;
   authorName: string;
   authorAvatar?: string;
   grade?: string;
   category: 'Scratch' | 'Micro:bit' | 'Python' | 'Flowchart';
+  tool?: ShowcaseProject['tool'];
   title: string;
   description: string;
+  codeHighlights?: string;
+  reflectionNote?: string;
+  tags?: string[];
+  stage?: ProjectStage;
   projectUrl?: string;
 }): Promise<string | null> {
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return null;
   }
-  const path = 'showcaseProjects';
+  const safeDocId =
+    params.projectId && isSafeUid(params.projectId) ? params.projectId : undefined;
+  const path = safeDocId ? `showcaseProjects/${safeDocId}` : 'showcaseProjects';
+  const payload: Record<string, unknown> = {
+    ownerId: user.uid,
+    authorName: clampStr(params.authorName, 120, 'นักเรียน Coder Kids') || 'นักเรียน Coder Kids',
+    authorAvatar: clampStr(params.authorAvatar, 16, '🐱'),
+    grade: clampStr(params.grade, 40, 'ป.5'),
+    category: mapToolToFirestoreCategory(params.tool, params.category),
+    title: clampStr(params.title, 140, 'โครงงานของฉัน') || 'โครงงานของฉัน',
+    description: clampStr(params.description, 1000, 'โครงงานวิทยาการคำนวณ') || 'โครงงานวิทยาการคำนวณ',
+    projectUrl: clampStr(params.projectUrl, 400, ''),
+    likesCount: 0,
+    status: 'published',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (params.tool && (ALLOWED_SHOWCASE_TOOLS as readonly string[]).includes(params.tool)) {
+    payload.tool = params.tool;
+  }
+  const cleanCode = clampStr(params.codeHighlights, 1500, '');
+  if (cleanCode) payload.codeHighlights = cleanCode;
+  const cleanReflection = clampStr(params.reflectionNote, 1000, '');
+  if (cleanReflection) payload.reflectionNote = cleanReflection;
+  const cleanTags = sanitizeShowcaseTags(params.tags);
+  if (cleanTags.length > 0) payload.tags = cleanTags;
+  if (params.stage && (ALLOWED_SHOWCASE_STAGES as readonly string[]).includes(params.stage)) {
+    payload.stage = params.stage;
+  }
+
   try {
-    const docRef = await addDoc(collection(db, path), {
-      ownerId: user.uid,
-      authorName: clampStr(params.authorName, 120, 'นักเรียน Coder Kids') || 'นักเรียน Coder Kids',
-      authorAvatar: clampStr(params.authorAvatar, 16, '🐱'),
-      grade: clampStr(params.grade, 40, 'ป.5'),
-      category: params.category,
-      title: clampStr(params.title, 140, 'โครงงานของฉัน') || 'โครงงานของฉัน',
-      description: clampStr(params.description, 1000, 'โครงงานวิทยาการคำนวณ') || 'โครงงานวิทยาการคำนวณ',
-      projectUrl: clampStr(params.projectUrl, 400, ''),
-      likesCount: 0,
-      status: 'published',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    if (safeDocId) {
+      await setDoc(doc(db, 'showcaseProjects', safeDocId), payload, { merge: false });
+      return safeDocId;
+    }
+    const docRef = await addDoc(collection(db, 'showcaseProjects'), payload);
     return docRef.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeShowcaseProjectsFromFirestore(
+  onUpdate: (projects: ShowcaseProject[]) => void,
+  onError?: (error: unknown) => void
+): () => void {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
+    return () => {};
+  }
+
+  const path = 'showcaseProjects';
+  const q = query(
+    collection(db, 'showcaseProjects'),
+    where('status', '==', 'published'),
+    limit(100)
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: Array<{ project: ShowcaseProject; sortMs: number }> = snap.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        const tsObj = (data.updatedAt || data.createdAt) as { toDate?: () => Date } | undefined;
+        const sortMs = tsObj?.toDate?.()?.getTime?.() || 0;
+        return {
+          project: mapCloudShowcaseDocToProject(d.id, data),
+          sortMs,
+        };
+      });
+      items.sort((a, b) => b.sortMs - a.sortMs);
+      onUpdate(items.map((item) => item.project));
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (handledErr) {
+        if (onError) onError(handledErr);
+      }
+    }
+  );
+}
+
+export async function updateShowcaseProjectInFirestore(
+  projectId: string,
+  params: {
+    authorName?: string;
+    grade?: string;
+    tool?: ShowcaseProject['tool'];
+    title?: string;
+    description?: string;
+    codeHighlights?: string;
+    reflectionNote?: string;
+    tags?: string[];
+    stage?: ProjectStage;
+    projectUrl?: string;
+  }
+): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid) || !isSafeUid(projectId)) {
+    return false;
+  }
+
+  const path = `showcaseProjects/${projectId}`;
+  try {
+    const ref = doc(db, 'showcaseProjects', projectId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return false;
+
+    const patch: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    if (params.authorName !== undefined) {
+      patch.authorName = clampStr(params.authorName, 120, 'นักเรียน Coder Kids') || 'นักเรียน Coder Kids';
+    }
+    if (params.grade !== undefined) {
+      patch.grade = clampStr(params.grade, 40, 'ป.5');
+    }
+    if (params.tool !== undefined && (ALLOWED_SHOWCASE_TOOLS as readonly string[]).includes(params.tool)) {
+      patch.tool = params.tool;
+      patch.category = mapToolToFirestoreCategory(params.tool);
+    }
+    if (params.title !== undefined) {
+      patch.title = clampStr(params.title, 140, 'โครงงานของฉัน') || 'โครงงานของฉัน';
+    }
+    if (params.description !== undefined) {
+      patch.description = clampStr(params.description, 1000, 'โครงงานวิทยาการคำนวณ') || 'โครงงานวิทยาการคำนวณ';
+    }
+    if (params.codeHighlights !== undefined) {
+      patch.codeHighlights = clampStr(params.codeHighlights, 1500, '');
+    }
+    if (params.reflectionNote !== undefined) {
+      patch.reflectionNote = clampStr(params.reflectionNote, 1000, '');
+    }
+    if (params.tags !== undefined) {
+      patch.tags = sanitizeShowcaseTags(params.tags);
+    }
+    if (params.stage !== undefined && (ALLOWED_SHOWCASE_STAGES as readonly string[]).includes(params.stage)) {
+      patch.stage = params.stage;
+    }
+    if (params.projectUrl !== undefined) {
+      patch.projectUrl = clampStr(params.projectUrl, 400, '');
+    }
+
+    await updateDoc(ref, patch);
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteShowcaseProjectInFirestore(projectId: string): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid) || !isSafeUid(projectId)) {
+    return false;
+  }
+
+  const path = `showcaseProjects/${projectId}`;
+  try {
+    const ref = doc(db, 'showcaseProjects', projectId);
+    await deleteDoc(ref);
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function incrementShowcaseProjectLikeInFirestore(projectId: string): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid) || !isSafeUid(projectId)) {
+    return false;
+  }
+
+  const path = `showcaseProjects/${projectId}`;
+  try {
+    const ref = doc(db, 'showcaseProjects', projectId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return false;
+    const currentLikes = Number(snap.data()?.likesCount) || 0;
+    await updateDoc(ref, {
+      likesCount: Math.min(1000000, Math.max(0, Math.round(currentLikes)) + 1),
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -2126,6 +2381,52 @@ export function subscribeVirtualClassroomAssignmentsInFirestore(
   );
 }
 
+export async function listVirtualClassroomAssignmentsFromFirestore(
+  roomCode: string
+): Promise<ClassroomAssignment[]> {
+  const cleanCode = normalizeVirtualRoomCode(roomCode);
+  if (!isValidVirtualRoomCode(cleanCode)) {
+    return [];
+  }
+
+  const path = `virtualClassrooms/${cleanCode}/assignments`;
+  try {
+    const q = query(
+      collection(db, 'virtualClassrooms', cleanCode, 'assignments'),
+      where('roomCode', '==', cleanCode),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    const items: Array<ClassroomAssignment & { _sortMs: number }> = snap.docs.map((d) => {
+      const data = d.data();
+      const ts = data.createdAt?.toDate?.() || new Date();
+      const mod = data.moduleKey;
+      const safeMod =
+        mod === 'safety' || mod === 'thinking' || mod === 'codingLab' || mod === 'showcase'
+          ? mod
+          : 'general';
+      const rewardPoints =
+        typeof data.rewardPoints === 'number' ? Math.max(5, Math.min(50, data.rewardPoints)) : 30;
+      return {
+        id: d.id,
+        title: String(data.title || 'การบ้าน'),
+        moduleKey: safeMod,
+        dueDate: String(data.dueDate || 'ศุกร์นี้ 18:00 น.'),
+        teacherNote: String(data.teacherNote || ''),
+        rewardPoints,
+        maxScore: typeof data.maxScore === 'number' ? data.maxScore : rewardPoints,
+        status: 'pending' as const,
+        targetRoomCode: cleanCode,
+        _sortMs: ts.getTime(),
+      };
+    });
+    items.sort((a, b) => b._sortMs - a._sortMs);
+    return items.map(({ _sortMs, ...rest }) => rest);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
 export async function submitVirtualClassroomHomeworkInFirestore(
   roomCode: string,
   params: {
@@ -2145,27 +2446,51 @@ export async function submitVirtualClassroomHomeworkInFirestore(
   const submissionId = `${params.assignmentId}__${studentMemberId}`.slice(0, 128);
   const path = `virtualClassrooms/${cleanCode}/submissions/${submissionId}`;
 
+  const cleanStudentName =
+    clampStr(params.studentName, 120, 'นักเรียน Coder Kids') || 'นักเรียน Coder Kids';
+  const cleanText = clampStr(params.submissionText, 1000, 'นักเรียนส่งงานผ่านระบบเรียบร้อยแล้ว');
+  const cleanUrl = clampStr(params.submissionUrl, 400, '');
+  const cleanFile = clampStr(params.submissionFileName, 200, '');
+
   try {
     const ref = doc(db, 'virtualClassrooms', cleanCode, 'submissions', submissionId);
+    const existingSnap = await getDoc(ref);
+
+    if (existingSnap.exists()) {
+      const existingData = existingSnap.data();
+      // Terminal state protection: once graded by teacher, students cannot overwrite it
+      if (existingData?.status === 'graded') {
+        return false;
+      }
+
+      const updatePayload: Record<string, unknown> = {
+        studentName: cleanStudentName,
+        submissionText: cleanText,
+        submissionUrl: cleanUrl,
+        submissionFileName: cleanFile,
+        updatedAt: serverTimestamp(),
+      };
+      await updateDoc(ref, updatePayload);
+      return true;
+    }
+
     const payload: Record<string, unknown> = {
       roomCode: cleanCode,
       assignmentId: params.assignmentId,
       studentMemberId,
-      studentName: clampStr(params.studentName, 120, 'นักเรียน Coder Kids') || 'นักเรียน Coder Kids',
-      submissionText: clampStr(params.submissionText, 1000, 'นักเรียนส่งงานผ่านระบบเรียบร้อยแล้ว'),
+      studentName: cleanStudentName,
+      submissionText: cleanText,
       status: 'submitted',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    const cleanUrl = clampStr(params.submissionUrl, 400, '');
     if (cleanUrl) payload.submissionUrl = cleanUrl;
-    const cleanFile = clampStr(params.submissionFileName, 200, '');
     if (cleanFile) payload.submissionFileName = cleanFile;
 
     await setDoc(ref, payload, { merge: false });
     return true;
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 

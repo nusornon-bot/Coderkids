@@ -11,14 +11,24 @@ import {
   testConnection,
   syncUserProfileToFirestore,
   publishShowcaseProjectToFirestore,
+  subscribeShowcaseProjectsFromFirestore,
+  updateShowcaseProjectInFirestore,
+  deleteShowcaseProjectInFirestore,
+  incrementShowcaseProjectLikeInFirestore,
   loadUserStateFromFirestore,
   saveUserProgressToFirestore,
   upsertPublicLeaderboardInFirestore,
+  listVirtualClassroomAssignmentsFromFirestore,
   submitVirtualClassroomHomeworkInFirestore,
 } from './services/firestoreService.ts';
 import type { LabShowcaseDraft } from './utils/labExportBridge.ts';
 import type { OnboardingWizardResult } from './components/OnboardingWizardModal.tsx';
 import { normalizeVirtualRoomCode } from './utils/virtualClassroomSync.ts';
+import {
+  isBuiltInDemoShowcaseProject,
+  mergeShowcaseProjectsWithCloud,
+  pickMatchingClassroomAssignment,
+} from './utils/showcaseProjectSync.ts';
 import {
   BURST_WINDOW_MS,
   DEFAULT_STARTING_POINTS,
@@ -171,6 +181,7 @@ import {
   TodayLearningGoal,
   TeacherRecord,
   ColorTone,
+  ClassroomAssignment,
 } from './types/index.ts';
 import {
   TARGET_SPREADSHEET_ID,
@@ -589,6 +600,8 @@ export default function App() {
     projectTitle?: string;
   } | null>(null);
   const [showcaseDraft, setShowcaseDraft] = useState<LabShowcaseDraft | null>(null);
+  const [editingShowcaseProject, setEditingShowcaseProject] = useState<ShowcaseProject | null>(null);
+  const deletedShowcaseIdsRef = useRef<Set<string>>(new Set());
   const [examBattleHub, setExamBattleHub] = useState<{
     open: boolean;
     section: 'practice' | 'battle';
@@ -1759,6 +1772,10 @@ export default function App() {
       setProjects((prev) =>
         prev.map((p) => (p.id === projId ? { ...p, likes: p.likes + 1 } : p))
       );
+      const target = projects.find((p) => p.id === projId);
+      if (target && !isBuiltInDemoShowcaseProject(target.id)) {
+        incrementShowcaseProjectLikeInFirestore(target.cloudId || target.id).catch(() => {});
+      }
       addPoints(5, 'กดถูกใจและให้กำลังใจผลงานเพื่อน', 'showcase', {
         dailyActivityId: 'mod4_showcase_like',
       });
@@ -1766,8 +1783,37 @@ export default function App() {
   };
 
   const handleOpenLabShowcase = (draft: LabShowcaseDraft) => {
+    setEditingShowcaseProject(null);
     setShowcaseDraft(draft);
     setIsSubmitModalOpen(true);
+  };
+
+  const handleStartEditProject = (project: ShowcaseProject) => {
+    setShowcaseDraft(null);
+    setEditingShowcaseProject(project);
+    setIsSubmitModalOpen(true);
+  };
+
+  const handleDeleteProject = (projectId: string) => {
+    const target = projects.find((p) => p.id === projectId);
+    deletedShowcaseIdsRef.current.add(projectId);
+    if (target?.cloudId) {
+      deletedShowcaseIdsRef.current.add(target.cloudId);
+    }
+    setProjects((prev) => prev.filter((p) => p.id !== projectId));
+    setSelectedProjectForReview((prev) => (prev?.id === projectId ? null : prev));
+    if (target && !isBuiltInDemoShowcaseProject(target.id)) {
+      deleteShowcaseProjectInFirestore(target.cloudId || target.id).catch((err) => {
+        console.warn('Firestore showcase delete skipped:', err);
+      });
+    }
+    setCelebrationEvent({
+      id: `proj_deleted_${Date.now()}`,
+      type: 'custom',
+      title: '🗑️ ลบผลงานออกจากคลังเรียบร้อยแล้ว',
+      subtitle: target ? `ลบโครงงาน "${target.title}" ออกจากคลังแสดงผลงานแล้ว` : 'ลบโครงงานเรียบร้อยแล้ว',
+      badgeEmoji: '🗑️',
+    });
   };
 
   const handleCompleteOnboarding = (result: OnboardingWizardResult) => {
@@ -1787,9 +1833,59 @@ export default function App() {
   };
 
   const handleAddProject = (
-    newProject: ShowcaseProject,
+    submittedProject: ShowcaseProject,
     options?: { alsoSubmitToClassroom?: boolean }
   ) => {
+    const activeUid =
+      auth.currentUser?.emailVerified && auth.currentUser?.uid
+        ? auth.currentUser.uid
+        : firebaseUserUid || undefined;
+
+    // Edit existing project mode
+    if (editingShowcaseProject) {
+      const updatedProject: ShowcaseProject = {
+        ...editingShowcaseProject,
+        ...submittedProject,
+        id: editingShowcaseProject.id,
+        ownerId: editingShowcaseProject.ownerId || activeUid,
+        cloudId: editingShowcaseProject.cloudId || editingShowcaseProject.id,
+      };
+      setProjects((prev) =>
+        prev.map((p) => (p.id === updatedProject.id ? updatedProject : p))
+      );
+      setEditingShowcaseProject(null);
+      if (!isBuiltInDemoShowcaseProject(updatedProject.id)) {
+        updateShowcaseProjectInFirestore(updatedProject.cloudId || updatedProject.id, {
+          authorName: updatedProject.studentName,
+          grade: updatedProject.grade,
+          tool: updatedProject.tool,
+          title: updatedProject.title,
+          description: updatedProject.description,
+          codeHighlights: updatedProject.codeHighlights,
+          reflectionNote: updatedProject.reflectionNote,
+          tags: updatedProject.tags,
+          stage: updatedProject.stage,
+          projectUrl: updatedProject.projectUrl || '',
+        }).catch((err) => {
+          console.warn('Firestore showcase update skipped:', err);
+        });
+      }
+      setCelebrationEvent({
+        id: `proj_updated_${Date.now()}`,
+        type: 'custom',
+        title: '✏️ บันทึกการแก้ไขผลงานเรียบร้อย!',
+        subtitle: `อัปเดตโครงงาน "${updatedProject.title}" ในคลังผลงานให้คุณครูและเพื่อนเห็นแล้ว`,
+        badgeEmoji: '✨',
+      });
+      return;
+    }
+
+    // Create new project mode
+    const newProject: ShowcaseProject = {
+      ...submittedProject,
+      ownerId: activeUid,
+      cloudId: submittedProject.id,
+    };
     setProjects((prev) => [newProject, ...prev]);
     addPoints(30, `ส่งและนำเสนอโครงงาน: ${newProject.title}`, 'showcase', {
       dailyActivityId: 'mod4_showcase_submit',
@@ -1797,6 +1893,7 @@ export default function App() {
     markModuleComplete('showcase');
     confetti({ particleCount: 70, spread: 60, origin: { y: 0.6 } });
     publishShowcaseProjectToFirestore({
+      projectId: newProject.id,
       authorName: newProject.studentName || profile.name,
       authorAvatar: profile.avatarEmoji,
       grade: newProject.grade || profile.grade,
@@ -1806,8 +1903,13 @@ export default function App() {
           : newProject.tool === 'Micro:bit' || newProject.tool === 'IoT'
           ? 'Micro:bit'
           : 'Scratch',
+      tool: newProject.tool,
       title: newProject.title,
       description: newProject.description,
+      codeHighlights: newProject.codeHighlights,
+      reflectionNote: newProject.reflectionNote,
+      tags: newProject.tags,
+      stage: newProject.stage,
       projectUrl: newProject.projectUrl,
     }).catch((err) => {
       console.warn('Firestore showcase sync skipped:', err);
@@ -1815,49 +1917,85 @@ export default function App() {
 
     if (options?.alsoSubmitToClassroom) {
       const roomCode = normalizeVirtualRoomCode(profile.enrolledClassroomCode || 'COD-2026') || 'COD-2026';
-      let matchedAssignmentId = 'hw_1';
-      try {
-        const raw = localStorage.getItem('coderkids_classroom_assignments');
-        const list = raw ? JSON.parse(raw) : CLASSROOM_ASSIGNMENTS;
-        if (Array.isArray(list)) {
-          const pendingList = list.filter((a: any) => a?.status === 'pending');
-          const toolHint = (newProject.tool || '').toLowerCase();
-          const matched =
-            pendingList.find((a: any) => {
-              const txt = `${a?.title || ''} ${a?.teacherNote || ''}`.toLowerCase();
-              if (toolHint.includes('micro') && txt.includes('micro')) return true;
-              if (toolHint.includes('scratch') && (txt.includes('scratch') || txt.includes('ai') || txt.includes('python'))) return true;
-              return false;
-            }) || pendingList[0];
+      const submissionSummaryText = `ส่งผลงานจากห้องแล็บ: ${newProject.title} — ${newProject.description || 'ส่งโครงงานเข้าคลังผลงาน'}`;
+      const submissionFileName =
+        newProject.tool === 'Python'
+          ? `${newProject.title.slice(0, 40)}.py`
+          : newProject.tool === 'Micro:bit' || newProject.tool === 'IoT'
+          ? `${newProject.title.slice(0, 40)}.hex`
+          : `${newProject.title.slice(0, 40)}.sb3`;
 
-          if (matched?.id) {
-            matchedAssignmentId = String(matched.id);
-            const updatedList = list.map((a: any) =>
-              a?.id === matched.id ? { ...a, status: 'submitted' } : a
-            );
-            localStorage.setItem('coderkids_classroom_assignments', JSON.stringify(updatedList));
-            window.dispatchEvent(new CustomEvent('coderkids:classroom-assignments-updated'));
-          }
+      void (async () => {
+        let localList: ClassroomAssignment[] = [];
+        try {
+          const raw = localStorage.getItem('coderkids_classroom_assignments');
+          const parsed = raw ? JSON.parse(raw) : CLASSROOM_ASSIGNMENTS;
+          localList = Array.isArray(parsed) ? parsed : CLASSROOM_ASSIGNMENTS;
+        } catch {
+          localList = CLASSROOM_ASSIGNMENTS;
         }
-      } catch {}
 
-      submitVirtualClassroomHomeworkInFirestore(roomCode, {
-        assignmentId: matchedAssignmentId,
-        studentName: newProject.studentName || profile.name,
-        submissionText: `ส่งผลงานจากห้องแล็บ: ${newProject.title} — ${newProject.description}`,
-        submissionUrl: newProject.projectUrl,
-      }).catch((err) => {
-        console.warn('Firestore classroom submission skipped:', err);
-      });
+        let cloudList: ClassroomAssignment[] = [];
+        try {
+          cloudList = await listVirtualClassroomAssignmentsFromFirestore(roomCode);
+        } catch {
+          cloudList = [];
+        }
+
+        const candidatePool = cloudList.length > 0 ? cloudList : localList;
+        const matched = pickMatchingClassroomAssignment(candidatePool, newProject.tool);
+        const matchedAssignmentId = matched?.id ? String(matched.id) : 'hw_1';
+
+        try {
+          const updatedList = localList.map((a) =>
+            a?.id === matchedAssignmentId
+              ? {
+                  ...a,
+                  status: 'submitted' as const,
+                  submissionDate: 'ส่งจากห้องแล็บเมื่อสักครู่',
+                  submissionText: submissionSummaryText,
+                  ...(newProject.projectUrl ? { submissionUrl: newProject.projectUrl } : {}),
+                  submissionFileName,
+                }
+              : a
+          );
+          localStorage.setItem('coderkids_classroom_assignments', JSON.stringify(updatedList));
+          window.dispatchEvent(new CustomEvent('coderkids:classroom-assignments-updated'));
+        } catch {}
+
+        try {
+          await submitVirtualClassroomHomeworkInFirestore(roomCode, {
+            assignmentId: matchedAssignmentId,
+            studentName: newProject.studentName || profile.name,
+            submissionText: submissionSummaryText,
+            submissionUrl: newProject.projectUrl,
+            submissionFileName,
+          });
+        } catch (err) {
+          console.warn('Firestore classroom submission skipped:', err);
+        }
+      })();
 
       addPoints(15, `แนบส่งการบ้านห้องเรียน ${roomCode}: ${newProject.title}`, 'classroom', {
         dailyActivityId: 'classroom_hw_export',
       });
     }
+
+    setCelebrationEvent({
+      id: `proj_published_${Date.now()}`,
+      type: 'custom',
+      title: '🚀 ส่งผลงานเข้าคลังเรียบร้อยแล้ว!',
+      subtitle: options?.alsoSubmitToClassroom
+        ? `เผยแพร่ "${newProject.title}" สู่คลังผลงาน (โมดูล 4) และส่งเป็นการบ้านในห้องเรียน ${normalizeVirtualRoomCode(profile.enrolledClassroomCode || 'COD-2026') || 'COD-2026'} ให้คุณครูตรวจแล้ว`
+        : `เผยแพร่ "${newProject.title}" สู่คลังผลงาน (โมดูล 4) และศูนย์โครงการ 2570 ให้คุณครูตรวจแล้ว`,
+      pointsAwarded: options?.alsoSubmitToClassroom ? 45 : 30,
+      badgeEmoji: '🏆',
+    });
     setShowcaseDraft(null);
   };
 
   const handleUpdateProjectStage = (projectId: string, newStage: ProjectStage) => {
+    const target = projects.find((p) => p.id === projectId);
     setProjects((prev) =>
       prev.map((p) => {
         if (p.id === projectId) {
@@ -1878,6 +2016,9 @@ export default function App() {
         return p;
       })
     );
+    if (target && !isBuiltInDemoShowcaseProject(target.id)) {
+      updateShowcaseProjectInFirestore(target.cloudId || target.id, { stage: newStage }).catch(() => {});
+    }
     if (newStage === 'final') {
       addPoints(25, 'พัฒนาโครงงานจนถึงขั้นสมบูรณ์ (Final Stage) 🏆', 'showcase', {
         dailyActivityId: 'mod4_showcase_final',
@@ -2119,6 +2260,26 @@ export default function App() {
     todayGoal,
     profile,
   };
+
+  // Live Cloud Firestore Showcase Projects Sync (so teachers and students see published/edited/deleted works across devices)
+  useEffect(() => {
+    const user = auth.currentUser;
+    if (!isLoggedIn || !user || !user.emailVerified || !user.uid) return;
+
+    const unsubscribe = subscribeShowcaseProjectsFromFirestore(
+      (cloudProjects) => {
+        setProjects((prev) =>
+          mergeShowcaseProjectsWithCloud(prev, cloudProjects, deletedShowcaseIdsRef.current)
+        );
+      },
+      (err) => {
+        console.warn('Firestore showcase live subscription skipped:', err);
+      }
+    );
+    return () => {
+      unsubscribe();
+    };
+  }, [isLoggedIn, firebaseUserUid]);
 
   // Cloud Firestore Cross-Device State Hydration (with Shared-Device Isolation & Anti-Cheat Ledger Alignment)
   useEffect(() => {
@@ -3454,6 +3615,7 @@ export default function App() {
               <ShowcaseGallery
                 projects={projects}
                 onOpenSubmitModal={() => {
+                  setEditingShowcaseProject(null);
                   setShowcaseDraft(null);
                   setIsSubmitModalOpen(true);
                 }}
@@ -3461,6 +3623,15 @@ export default function App() {
                 onLikeProject={handleLikeProject}
                 likedProjectIds={likedProjectIds}
                 onUpdateProjectStage={handleUpdateProjectStage}
+                onEditProject={handleStartEditProject}
+                onDeleteProject={handleDeleteProject}
+                currentUserId={
+                  auth.currentUser?.emailVerified && auth.currentUser?.uid
+                    ? auth.currentUser.uid
+                    : firebaseUserUid || null
+                }
+                currentStudentName={profile.name}
+                isTeacherAdmin={isAdmin && viewRoleMode === 'teacher'}
               />
             )}
 
@@ -3693,11 +3864,13 @@ export default function App() {
             onClose={() => {
               setIsSubmitModalOpen(false);
               setShowcaseDraft(null);
+              setEditingShowcaseProject(null);
             }}
             onSubmit={handleAddProject}
             defaultStudentName={profile.name}
             defaultGrade={profile.grade}
             initialDraft={showcaseDraft}
+            editingProject={editingShowcaseProject}
             enrolledClassroomCode={profile.enrolledClassroomCode || 'COD-2026'}
           />
         )}

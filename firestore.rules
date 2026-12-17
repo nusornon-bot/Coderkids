@@ -382,8 +382,13 @@ service cloud.firestore {
           'authorAvatar',
           'grade',
           'category',
+          'tool',
           'title',
           'description',
+          'codeHighlights',
+          'reflectionNote',
+          'tags',
+          'stage',
           'projectUrl',
           'likesCount',
           'status',
@@ -395,8 +400,17 @@ service cloud.firestore {
         (!('authorAvatar' in data) || (data.authorAvatar is string && data.authorAvatar.size() <= 16)) &&
         (!('grade' in data) || (data.grade is string && data.grade.size() <= 40)) &&
         data.category is string && data.category in ['Scratch', 'Micro:bit', 'Python', 'Flowchart'] &&
+        (!('tool' in data) || (data.tool is string && data.tool in ['Scratch', 'Micro:bit', 'Scratch & Micro:bit', 'Python', 'IoT'])) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
         data.description is string && data.description.size() >= 1 && data.description.size() <= 1000 &&
+        (!('codeHighlights' in data) || (data.codeHighlights is string && data.codeHighlights.size() <= 1500)) &&
+        (!('reflectionNote' in data) || (data.reflectionNote is string && data.reflectionNote.size() <= 1000)) &&
+        (!('tags' in data) || (
+          data.tags is list &&
+          data.tags.size() <= 12 &&
+          (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 40))
+        )) &&
+        (!('stage' in data) || (data.stage is string && data.stage in ['idea', 'draft', 'review', 'final'])) &&
         (!('projectUrl' in data) || (data.projectUrl is string && data.projectUrl.size() <= 400)) &&
         data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 1000000 &&
         data.status is string && data.status in ['published', 'archived'] &&
@@ -1785,8 +1799,15 @@ service cloud.firestore {
             existing().status != 'archived' &&
             existing().ownerId == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly([
+              'authorName',
+              'grade',
               'title',
               'description',
+              'codeHighlights',
+              'reflectionNote',
+              'tags',
+              'stage',
+              'tool',
               'projectUrl',
               'category',
               'status',
@@ -2345,6 +2366,7 @@ service cloud.firestore {
           incoming().studentMemberId == existing().studentMemberId &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time && (
+          (
             (isAdmin() || isVirtualRoomHost(roomCode)) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'status',
@@ -2352,7 +2374,25 @@ service cloud.firestore {
               'teacherFeedback',
               'updatedAt'
             ])
-          );
+          ) ||
+          (
+            isActiveVirtualRoom(roomCode) &&
+            (isOwner(existing().studentMemberId) || isGuestParticipantId(existing().studentMemberId)) &&
+            existing().status == 'submitted' &&
+            incoming().status == 'submitted' &&
+            !('score' in existing()) &&
+            !('score' in incoming()) &&
+            !('teacherFeedback' in existing()) &&
+            !('teacherFeedback' in incoming()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'studentName',
+              'submissionText',
+              'submissionUrl',
+              'submissionFileName',
+              'updatedAt'
+            ])
+          )
+        );
         allow delete: if isValidVirtualRoomCode(roomCode) &&
           isValidId(submissionId) &&
           (isAdmin() || isVirtualRoomHost(roomCode));

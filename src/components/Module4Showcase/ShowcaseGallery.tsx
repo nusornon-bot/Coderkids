@@ -25,9 +25,14 @@ import {
   Target,
   Clock,
   Sparkle,
+  Pencil,
+  Trash2,
+  Tag,
+  Filter,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { soundEffects } from '../../utils/soundEffects.ts';
+import { canManageShowcaseProject } from '../../utils/showcaseProjectSync.ts';
 
 interface ShowcaseGalleryProps {
   projects: ShowcaseProject[];
@@ -36,6 +41,11 @@ interface ShowcaseGalleryProps {
   onLikeProject: (projectId: string) => void;
   likedProjectIds: string[];
   onUpdateProjectStage?: (projectId: string, newStage: ProjectStage) => void;
+  onEditProject?: (project: ShowcaseProject) => void;
+  onDeleteProject?: (projectId: string) => void;
+  currentUserId?: string | null;
+  currentStudentName?: string;
+  isTeacherAdmin?: boolean;
 }
 
 export type ShowcaseCategory = 'all' | 'scratch' | 'micro:bit' | 'python' | 'iot';
@@ -92,6 +102,106 @@ export function matchesShowcaseCategory(
   return true;
 }
 
+export interface ShowcaseTagOption {
+  tag: string;
+  key: string;
+  count: number;
+}
+
+export function normalizeShowcaseTag(rawTag: string): string {
+  return String(rawTag || '')
+    .trim()
+    .replace(/^#+/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function collectShowcaseTags(projects: readonly ShowcaseProject[]): ShowcaseTagOption[] {
+  const tagMap = new Map<string, { tag: string; count: number }>();
+
+  for (const project of projects) {
+    const seenInProject = new Set<string>();
+    for (const raw of project.tags || []) {
+      const cleaned = normalizeShowcaseTag(raw);
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (seenInProject.has(key)) continue;
+      seenInProject.add(key);
+
+      const existing = tagMap.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        tagMap.set(key, { tag: cleaned, count: 1 });
+      }
+    }
+  }
+
+  return Array.from(tagMap.entries())
+    .map(([key, value]) => ({ key, tag: value.tag, count: value.count }))
+    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'th'));
+}
+
+export function matchesShowcaseTags(
+  project: ShowcaseProject,
+  selectedTagKeys: readonly string[]
+): boolean {
+  if (!selectedTagKeys || selectedTagKeys.length === 0) return true;
+  const projectTagKeys = new Set(
+    (project.tags || [])
+      .map((t) => normalizeShowcaseTag(t).toLowerCase())
+      .filter(Boolean)
+  );
+  if (projectTagKeys.size === 0) return false;
+  return selectedTagKeys.some((selected) => {
+    const normalizedKey = normalizeShowcaseTag(selected).toLowerCase();
+    return normalizedKey.length > 0 && projectTagKeys.has(normalizedKey);
+  });
+}
+
+export interface ShowcaseFilterCriteria {
+  category?: ShowcaseCategory;
+  stage?: string;
+  selectedTags?: readonly string[];
+  searchQuery?: string;
+}
+
+export function filterShowcaseProjects(
+  projects: readonly ShowcaseProject[],
+  criteria: ShowcaseFilterCriteria
+): ShowcaseProject[] {
+  const category = criteria.category || 'all';
+  const stage = criteria.stage || 'all';
+  const selectedTags = criteria.selectedTags || [];
+  const searchQuery = (criteria.searchQuery || '').trim();
+
+  return projects.filter((p) => {
+    if (!matchesShowcaseCategory(p, category)) {
+      return false;
+    }
+    const pStage = p.stage || 'final';
+    if (stage !== 'all' && pStage !== stage) {
+      return false;
+    }
+    if (!matchesShowcaseTags(p, selectedTags)) {
+      return false;
+    }
+    if (searchQuery) {
+      const normalizedSearch = searchQuery.replace(/^#+/, '');
+      const normalizedTags = (p.tags || []).map((t) => normalizeShowcaseTag(t));
+      const matched = matchesFlexibleSearch(
+        normalizedSearch || searchQuery,
+        [p.title, p.studentName, p.description, p.tool, p.category || '', ...normalizedTags],
+        [p.grade]
+      );
+      if (!matched) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
 export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
   projects,
   onOpenSubmitModal,
@@ -99,12 +209,64 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
   onLikeProject,
   likedProjectIds,
   onUpdateProjectStage,
+  onEditProject,
+  onDeleteProject,
+  currentUserId,
+  currentStudentName,
+  isTeacherAdmin = false,
 }) => {
   const [filterCategory, setFilterCategory] = useState<ShowcaseCategory>('all');
   const [filterStage, setFilterStage] = useState<string>('all');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [showAllTags, setShowAllTags] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showGrowthGuide, setShowGrowthGuide] = useState<boolean>(false);
   const [selectedDetailProject, setSelectedDetailProject] = useState<ShowcaseProject | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const toggleTagFilter = (rawTag: string) => {
+    const cleaned = normalizeShowcaseTag(rawTag);
+    if (!cleaned) return;
+    const key = cleaned.toLowerCase();
+    soundEffects.playClick();
+    setSelectedTags((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
+    );
+  };
+
+  const clearAllFilters = () => {
+    setFilterCategory('all');
+    setFilterStage('all');
+    setSelectedTags([]);
+    setSearchQuery('');
+  };
+
+  const hasActiveFilters =
+    filterCategory !== 'all' ||
+    filterStage !== 'all' ||
+    selectedTags.length > 0 ||
+    searchQuery.trim().length > 0;
+
+  const activeDetailProject = useMemo(() => {
+    if (!selectedDetailProject) return null;
+    return projects.find((p) => p.id === selectedDetailProject.id) || null;
+  }, [projects, selectedDetailProject]);
+
+  const canManage = (proj: ShowcaseProject) =>
+    canManageShowcaseProject(proj, {
+      currentUid: currentUserId,
+      currentStudentName,
+      isTeacherAdmin,
+    });
+
+  const handleConfirmDelete = (projectId: string) => {
+    soundEffects.playClick();
+    onDeleteProject?.(projectId);
+    setConfirmDeleteId(null);
+    if (selectedDetailProject?.id === projectId) {
+      setSelectedDetailProject(null);
+    }
+  };
 
   // Fallback / default stage resolver
   const getProjectStage = (proj: ShowcaseProject): ProjectStage => {
@@ -139,32 +301,62 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
     };
   }, [projects]);
 
-  // Filtered projects
-  const filtered = useMemo(() => {
-    return projects.filter((p) => {
-      // Category filter (Scratch, Micro:bit, Python, IoT)
-      if (!matchesShowcaseCategory(p, filterCategory)) {
-        return false;
-      }
-      // Stage filter
+  // Available tags scoped to current category & stage so counts stay relevant,
+  // while always preserving any currently selected tags so users can uncheck them.
+  const availableTags = useMemo(() => {
+    const baseScope = projects.filter((p) => {
+      if (!matchesShowcaseCategory(p, filterCategory)) return false;
       const pStage = getProjectStage(p);
-      if (filterStage !== 'all' && pStage !== filterStage) {
-        return false;
-      }
-      // Search query (supports title, student name, grade/room like 4/2, tool, description, tags)
-      if (searchQuery.trim()) {
-        const matched = matchesFlexibleSearch(
-          searchQuery,
-          [p.title, p.studentName, p.description, p.tool, ...p.tags],
-          [p.grade]
-        );
-        if (!matched) {
-          return false;
-        }
-      }
+      if (filterStage !== 'all' && pStage !== filterStage) return false;
       return true;
     });
-  }, [projects, filterCategory, filterStage, searchQuery]);
+
+    const scopedTags = collectShowcaseTags(baseScope);
+    const allTagsMap = new Map(collectShowcaseTags(projects).map((t) => [t.key, t]));
+    const scopedKeys = new Set(scopedTags.map((t) => t.key));
+
+    const merged = [...scopedTags];
+    for (const selKey of selectedTags) {
+      if (!scopedKeys.has(selKey)) {
+        const fallback = allTagsMap.get(selKey);
+        merged.unshift({
+          key: selKey,
+          tag: fallback?.tag || selKey,
+          count: 0,
+        });
+      }
+    }
+    return merged;
+  }, [projects, filterCategory, filterStage, selectedTags]);
+
+  const tagDisplayLookup = useMemo(() => {
+    const map = new Map<string, string>();
+    collectShowcaseTags(projects).forEach((t) => map.set(t.key, t.tag));
+    return map;
+  }, [projects]);
+
+  const DEFAULT_VISIBLE_TAGS = 10;
+  const visibleTags = useMemo(() => {
+    if (showAllTags || availableTags.length <= DEFAULT_VISIBLE_TAGS) {
+      return availableTags;
+    }
+    const top = availableTags.slice(0, DEFAULT_VISIBLE_TAGS);
+    const topKeys = new Set(top.map((t) => t.key));
+    const extraSelected = availableTags.filter(
+      (t) => selectedTags.includes(t.key) && !topKeys.has(t.key)
+    );
+    return [...extraSelected, ...top];
+  }, [availableTags, showAllTags, selectedTags]);
+
+  // Filtered projects (Category + Stage + Tags + Search)
+  const filtered = useMemo(() => {
+    return filterShowcaseProjects(projects, {
+      category: filterCategory,
+      stage: filterStage,
+      selectedTags,
+      searchQuery,
+    });
+  }, [projects, filterCategory, filterStage, selectedTags, searchQuery]);
 
   // Stage helper info
   const getStageMeta = (stage: ProjectStage) => {
@@ -467,20 +659,21 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
           </div>
 
           {/* Search input */}
-          <div className="relative min-w-[200px] sm:min-w-[260px]">
+          <div className="relative min-w-[200px] sm:min-w-[270px]">
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ค้นหาชื่อโครงงาน, ผู้สร้าง..."
-              className="w-full pl-9 pr-3.5 py-2 text-xs rounded-xl border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none"
+              placeholder="ค้นหาชื่อโครงงาน, ผู้สร้าง, ห้อง, แท็ก..."
+              className="w-full pl-9 pr-8 py-2 text-xs rounded-xl border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none"
             />
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs"
+                aria-label="ล้างคำค้นหา"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
               >
                 ✕
               </button>
@@ -488,7 +681,7 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
           </div>
         </div>
 
-        {/* Stage Filter Quick Pills */}
+        {/* Stage Filter Quick Controls */}
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[11px] font-semibold text-slate-500">ระยะ:</span>
           <button
@@ -520,6 +713,134 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
             </button>
           ))}
         </div>
+
+        {/* Tag Filter Bar */}
+        {availableTags.length > 0 && (
+          <div
+            role="group"
+            aria-label="ตัวกรองตามแท็กโครงงาน"
+            className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100"
+          >
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 mr-0.5">
+              <Tag className="w-3.5 h-3.5 text-indigo-500" />
+              <span>แท็ก:</span>
+            </span>
+
+            <button
+              type="button"
+              aria-pressed={selectedTags.length === 0}
+              onClick={() => setSelectedTags([])}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                selectedTags.length === 0
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              ทุกแท็ก
+            </button>
+
+            {visibleTags.map((item) => {
+              const isSelected = selectedTags.includes(item.key);
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => toggleTagFilter(item.tag)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer border ${
+                    isSelected
+                      ? 'bg-indigo-50 text-indigo-800 border-indigo-300 ring-1 ring-indigo-200 shadow-xs'
+                      : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300 hover:text-indigo-700 hover:bg-indigo-50/40'
+                  }`}
+                >
+                  <span>#{item.tag}</span>
+                  <span
+                    className={`text-[10px] font-bold px-1.5 py-0.2 rounded-md ${
+                      isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {item.count}
+                  </span>
+                  {isSelected && <X className="w-3 h-3 text-indigo-600" />}
+                </button>
+              );
+            })}
+
+            {availableTags.length > DEFAULT_VISIBLE_TAGS && (
+              <button
+                type="button"
+                onClick={() => setShowAllTags((prev) => !prev)}
+                className="px-2.5 py-1 rounded-lg text-xs font-bold text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50 transition-colors cursor-pointer"
+              >
+                {showAllTags
+                  ? 'ย่อรายการแท็ก'
+                  : `+ ดูแท็กทั้งหมด (${availableTags.length - DEFAULT_VISIBLE_TAGS})`}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Active Filters & Result Summary */}
+        {hasActiveFilters && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-indigo-50/60 border border-indigo-100 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 text-slate-700">
+              <Filter className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+              <span className="font-bold text-indigo-900">
+                พบ {filtered.length} จาก {projects.length} โครงงาน
+              </span>
+              {filterCategory !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setFilterCategory('all')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-indigo-200 text-indigo-700 font-semibold hover:bg-indigo-50 cursor-pointer"
+                >
+                  <span>หมวดหมู่: {filterCategory}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+              {filterStage !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setFilterStage('all')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-indigo-200 text-indigo-700 font-semibold hover:bg-indigo-50 cursor-pointer"
+                >
+                  <span>ระยะ: {getStageMeta(filterStage as ProjectStage).labelShort}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+              {selectedTags.map((tagKey) => (
+                <button
+                  key={tagKey}
+                  type="button"
+                  onClick={() => toggleTagFilter(tagKey)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-indigo-200 text-indigo-700 font-semibold hover:bg-indigo-50 cursor-pointer"
+                >
+                  <span>#{tagDisplayLookup.get(tagKey) || tagKey}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              ))}
+              {searchQuery.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-indigo-200 text-indigo-700 font-semibold hover:bg-indigo-50 cursor-pointer"
+                >
+                  <span>ค้นหา: &quot;{searchQuery.trim()}&quot;</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="text-xs font-bold text-indigo-600 hover:text-indigo-800 hover:underline flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <span>ล้างตัวกรองทั้งหมด</span>
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 5. Project Cards Grid */}
@@ -530,15 +851,11 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
           </div>
           <h4 className="text-sm font-bold text-slate-800">ไม่พบผลงานที่ตรงกับเงื่อนไขการค้นหา</h4>
           <p className="text-xs text-slate-500 max-w-sm mx-auto">
-            ลองปรับเปลี่ยนคำค้นหา หรือเลือกตัวกรองหมวดหมู่/ระยะการพัฒนาเป็น &quot;ทั้งหมด&quot; เพื่อดูโครงงานทั้งหมด
+            ลองปรับเปลี่ยนคำค้นหา หรือเลือกตัวกรองหมวดหมู่/แท็ก/ระยะการพัฒนาเป็น &quot;ทั้งหมด&quot; เพื่อดูโครงงานทั้งหมด
           </p>
           <button
             type="button"
-            onClick={() => {
-              setFilterCategory('all');
-              setFilterStage('all');
-              setSearchQuery('');
-            }}
+            onClick={clearAllFilters}
             className="px-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-indigo-600 hover:bg-slate-100 transition-colors shadow-xs cursor-pointer"
           >
             ล้างตัวกรองทั้งหมด
@@ -646,10 +963,17 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
 
                   {/* Content */}
                   <div className="p-5">
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-1.5">
-                      <span className="font-medium text-slate-700">{proj.studentName}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{proj.grade}</span>
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mb-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-medium text-slate-700 truncate">{proj.studentName}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="shrink-0">{proj.grade}</span>
+                      </div>
+                      {canManage(proj) && (
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold shrink-0">
+                          {isTeacherAdmin ? 'จัดการได้' : 'ผลงานของฉัน'}
+                        </span>
+                      )}
                     </div>
 
                     <h4 className="text-base font-bold text-slate-900 group-hover:text-indigo-600 transition-colors mb-2 line-clamp-1">
@@ -675,14 +999,86 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
                       </div>
                     )}
 
-                    {/* Unboxed tags */}
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-                      {proj.tags.map((t, idx) => (
-                        <span key={idx} className="hover:text-slate-600 transition-colors">
-                          #{t}
-                        </span>
-                      ))}
+                    {/* Interactive clickable tags for instant filtering */}
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      {proj.tags.map((rawTag, idx) => {
+                        const cleanTag = normalizeShowcaseTag(rawTag);
+                        if (!cleanTag) return null;
+                        const isTagActive = selectedTags.includes(cleanTag.toLowerCase());
+                        return (
+                          <button
+                            key={`${cleanTag}_${idx}`}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleTagFilter(cleanTag);
+                            }}
+                            title={`คลิกเพื่อกรองโครงงานที่มีแท็ก #${cleanTag}`}
+                            className={`px-2 py-0.5 rounded-md font-medium transition-colors cursor-pointer ${
+                              isTagActive
+                                ? 'bg-indigo-100 text-indigo-800 font-bold ring-1 ring-indigo-300'
+                                : 'text-slate-500 hover:text-indigo-700 hover:bg-indigo-50'
+                            }`}
+                          >
+                            #{cleanTag}
+                          </button>
+                        );
+                      })}
                     </div>
+
+                    {/* Owner / Teacher Edit & Delete Bar */}
+                    {canManage(proj) && (onEditProject || onDeleteProject) && (
+                      <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-end gap-1.5">
+                        {confirmDeleteId === proj.id ? (
+                          <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-xl text-[11px]">
+                            <span className="font-bold text-rose-700">ยืนยันลบผลงานนี้?</span>
+                            <button
+                              type="button"
+                              onClick={() => handleConfirmDelete(proj.id)}
+                              className="px-2 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
+                            >
+                              ลบเลย
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 font-semibold cursor-pointer"
+                            >
+                              ยกเลิก
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            {onEditProject && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  soundEffects.playClick();
+                                  onEditProject(proj);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[11px] transition-colors cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>แก้ไขผลงาน</span>
+                              </button>
+                            )}
+                            {onDeleteProject && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  soundEffects.playClick();
+                                  setConfirmDeleteId(proj.id);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>ลบผลงาน</span>
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -725,7 +1121,7 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
       )}
 
       {/* 6. Comprehensive Project Detail & Growth Timeline Modal */}
-      {selectedDetailProject && (
+      {activeDetailProject && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto animate-fade-in">
           <div className="bg-white rounded-3xl border border-slate-200 max-w-3xl w-full p-6 sm:p-8 shadow-2xl my-8 space-y-6 max-h-[92vh] overflow-y-auto">
             {/* Modal Header */}
@@ -733,25 +1129,54 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-bold text-indigo-600 uppercase">
-                    {selectedDetailProject.tool}
+                    {activeDetailProject.tool}
                   </span>
                   <span className="text-xs text-slate-400">·</span>
                   <span
                     className={`text-[11px] font-black px-2 py-0.5 rounded-full ${
-                      getStageMeta(getProjectStage(selectedDetailProject)).badgeColor
+                      getStageMeta(getProjectStage(activeDetailProject)).badgeColor
                     }`}
                   >
-                    {getStageMeta(getProjectStage(selectedDetailProject)).emoji}{' '}
-                    {getStageMeta(getProjectStage(selectedDetailProject)).labelTh}
+                    {getStageMeta(getProjectStage(activeDetailProject)).emoji}{' '}
+                    {getStageMeta(getProjectStage(activeDetailProject)).labelTh}
                   </span>
                 </div>
                 <h3 className="text-lg sm:text-xl font-black text-slate-900 mt-1">
-                  {selectedDetailProject.title}
+                  {activeDetailProject.title}
                 </h3>
                 <div className="text-xs text-slate-500 mt-1">
-                  สร้างสรรค์โดย <strong className="text-slate-800">{selectedDetailProject.studentName}</strong> (
-                  {selectedDetailProject.grade})
+                  สร้างสรรค์โดย <strong className="text-slate-800">{activeDetailProject.studentName}</strong> (
+                  {activeDetailProject.grade})
                 </div>
+                {activeDetailProject.tags && activeDetailProject.tags.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                    {activeDetailProject.tags.map((rawTag, idx) => {
+                      const cleanTag = normalizeShowcaseTag(rawTag);
+                      if (!cleanTag) return null;
+                      const isTagActive = selectedTags.includes(cleanTag.toLowerCase());
+                      return (
+                        <button
+                          key={`${cleanTag}_${idx}`}
+                          type="button"
+                          onClick={() => {
+                            if (!isTagActive) {
+                              toggleTagFilter(cleanTag);
+                            }
+                            setSelectedDetailProject(null);
+                          }}
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                            isTagActive
+                              ? 'bg-indigo-600 text-white'
+                              : 'bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
+                          }`}
+                          title={`กรองโครงงานตามแท็ก #${cleanTag}`}
+                        >
+                          #{cleanTag}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
               <button
                 type="button"
@@ -784,14 +1209,14 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
                   <span className="text-slate-500 font-medium text-[11px]">ปรับระดับ:</span>
                   <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200 shadow-xs">
                     {stageOrder.map((stg) => {
-                      const cur = getProjectStage(selectedDetailProject);
+                      const cur = getProjectStage(activeDetailProject);
                       const isCur = cur === stg;
                       const sInfo = getStageMeta(stg);
                       return (
                         <button
                           key={stg}
                           type="button"
-                          onClick={() => handleChangeStageFromModal(selectedDetailProject.id, stg)}
+                          onClick={() => handleChangeStageFromModal(activeDetailProject.id, stg)}
                           className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
                             isCur
                               ? `${sInfo.badgeColor} shadow-xs`
@@ -810,14 +1235,14 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
               {/* 4 Vertical Timeline Stages */}
               <div className="relative pl-6 sm:pl-8 space-y-5 before:absolute before:left-3 sm:before:left-4 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
                 {PROJECT_STAGES_CONFIG.map((stageConfig, sIdx) => {
-                  const currentStage = getProjectStage(selectedDetailProject);
+                  const currentStage = getProjectStage(activeDetailProject);
                   const currentIdx = stageOrder.indexOf(currentStage);
                   const isDone = sIdx < currentIdx;
                   const isCurrent = sIdx === currentIdx;
                   const isUpcoming = sIdx > currentIdx;
 
                   // Historical note if available
-                  const historyItem = selectedDetailProject.stageHistory?.[stageConfig.stage];
+                  const historyItem = activeDetailProject.stageHistory?.[stageConfig.stage];
 
                   return (
                     <div key={stageConfig.stage} className="relative">
@@ -921,18 +1346,18 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
             </div>
 
             {/* Uploaded Images Preview Gallery */}
-            {selectedDetailProject.images && selectedDetailProject.images.length > 0 && (
+            {activeDetailProject.images && activeDetailProject.images.length > 0 && (
               <div className="space-y-2">
                 <span className="font-semibold text-slate-800 text-xs sm:text-sm flex items-center justify-between">
-                  <span>ภาพตัวอย่างผลงาน ({selectedDetailProject.images.length} ภาพ):</span>
+                  <span>ภาพตัวอย่างผลงาน ({activeDetailProject.images.length} ภาพ):</span>
                   <span className="text-[11px] text-slate-400 font-normal">คลิกเพื่อดูภาพขยาย</span>
                 </span>
                 <div
                   className={`grid gap-3 ${
-                    selectedDetailProject.images.length > 1 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
+                    activeDetailProject.images.length > 1 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
                   }`}
                 >
-                  {selectedDetailProject.images.map((imgSrc, i) => (
+                  {activeDetailProject.images.map((imgSrc, i) => (
                     <a
                       key={i}
                       href={imgSrc}
@@ -956,17 +1381,17 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
             )}
 
             {/* Project Link URL Banner */}
-            {selectedDetailProject.projectUrl && (
+            {activeDetailProject.projectUrl && (
               <div className="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
                 <div className="flex items-center gap-2 text-indigo-950 font-semibold text-xs min-w-0">
                   <ExternalLink className="w-4 h-4 text-indigo-600 shrink-0" />
                   <span className="truncate">
                     ลิงก์โครงงาน:{' '}
-                    <strong className="font-mono text-indigo-700">{selectedDetailProject.projectUrl}</strong>
+                    <strong className="font-mono text-indigo-700">{activeDetailProject.projectUrl}</strong>
                   </span>
                 </div>
                 <a
-                  href={selectedDetailProject.projectUrl}
+                  href={activeDetailProject.projectUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shrink-0 transition-colors shadow-xs"
@@ -980,45 +1405,96 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
             {/* Objective & Description */}
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1 text-xs sm:text-sm">
               <span className="font-bold text-slate-800">วัตถุประสงค์และภาพรวมโครงงาน:</span>
-              <p className="text-slate-600 leading-relaxed">{selectedDetailProject.description}</p>
+              <p className="text-slate-600 leading-relaxed">{activeDetailProject.description}</p>
             </div>
 
             {/* Code Highlights */}
-            {selectedDetailProject.codeHighlights && (
+            {activeDetailProject.codeHighlights && (
               <div className="p-4 rounded-2xl bg-indigo-50/50 border border-indigo-100 space-y-1 text-xs sm:text-sm">
                 <span className="font-bold text-indigo-900">
                   การคิดเป็นลำดับขั้นและไฮไลท์โค้ด (Computational Thinking & Code):
                 </span>
                 <p className="text-indigo-800 font-mono text-xs leading-relaxed">
-                  {selectedDetailProject.codeHighlights}
+                  {activeDetailProject.codeHighlights}
                 </p>
               </div>
             )}
 
             {/* Reflection & Debugging */}
-            {selectedDetailProject.reflectionNote && (
+            {activeDetailProject.reflectionNote && (
               <div className="p-4 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-1 text-xs sm:text-sm">
                 <span className="font-bold text-amber-900">
                   ปัญหาที่พบและการแก้ปัญหา (Reflection &amp; Debugging):
                 </span>
-                <p className="text-amber-800 leading-relaxed">{selectedDetailProject.reflectionNote}</p>
+                <p className="text-amber-800 leading-relaxed">{activeDetailProject.reflectionNote}</p>
               </div>
             )}
 
             {/* Modal Actions */}
-            <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  const p = selectedDetailProject;
-                  setSelectedDetailProject(null);
-                  onSelectProjectForReview(p);
-                }}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition-colors cursor-pointer shadow-xs"
-              >
-                <MessageSquare className="w-4 h-4" />
-                <span>ให้ข้อเสนอแนะเพื่อน (Two Stars &amp; A Wish)</span>
-              </button>
+            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const p = activeDetailProject;
+                    setSelectedDetailProject(null);
+                    onSelectProjectForReview(p);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition-colors cursor-pointer shadow-xs"
+                >
+                  <MessageSquare className="w-4 h-4" />
+                  <span>ให้ข้อเสนอแนะเพื่อน (Two Stars &amp; A Wish)</span>
+                </button>
+
+                {canManage(activeDetailProject) && onEditProject && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const p = activeDetailProject;
+                      setSelectedDetailProject(null);
+                      onEditProject(p);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>แก้ไขผลงาน</span>
+                  </button>
+                )}
+
+                {canManage(activeDetailProject) && onDeleteProject && (
+                  confirmDeleteId === activeDetailProject.id ? (
+                    <div className="inline-flex items-center gap-1.5 bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-xl text-xs">
+                      <span className="font-bold text-rose-700">ยืนยันลบ?</span>
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmDelete(activeDetailProject.id)}
+                        className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
+                      >
+                        ลบเลย
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 font-semibold cursor-pointer"
+                      >
+                        ยกเลิก
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEffects.playClick();
+                        setConfirmDeleteId(activeDetailProject.id);
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>ลบผลงาน</span>
+                    </button>
+                  )
+                )}
+              </div>
 
               <button
                 type="button"

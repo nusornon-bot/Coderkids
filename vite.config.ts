@@ -15,14 +15,8 @@ export default defineConfig(() => {
       host: '0.0.0.0',
       port: 3000,
       cors: true,
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // In Cloud Run / reverse proxy environments, explicitly configure client settings for WSS over port 443
-      hmr: process.env.DISABLE_HMR === 'true'
-        ? false
-        : {
-            protocol: 'wss',
-            clientPort: 443,
-          },
+      // HMR is disabled in AI Studio; keep false to avoid Vite 8 deprecation warnings and port 24678 conflicts.
+      hmr: false,
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },

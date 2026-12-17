@@ -1109,25 +1109,37 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
     return Array.from(seen.values());
   }, [cloudPosts, posts, currentRoom.code, cloudRoomExists]);
 
-  // Handle student submit homework
+  // Handle student submit or edit (re-submit before teacher grades) homework
   const handleConfirmSubmitHomework = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!submittingAssignment || submittingAssignment.status !== 'pending') return;
+    if (
+      !submittingAssignment ||
+      (submittingAssignment.status !== 'pending' && submittingAssignment.status !== 'submitted')
+    ) {
+      return;
+    }
 
     const targetAssignment = submittingAssignment;
+    const isResubmit = targetAssignment.status === 'submitted';
     const cleanText = submissionText.trim() || 'นักเรียนส่งงานผ่านระบบเรียบร้อยแล้ว';
     const cleanUrl = submissionUrl.trim() || undefined;
     const cleanFile = submissionFileName.trim() || 'project_submission.sb3';
 
     if (cloudRoomExists) {
       try {
-        await submitVirtualClassroomHomeworkInFirestore(currentRoom.code, {
+        const cloudSaved = await submitVirtualClassroomHomeworkInFirestore(currentRoom.code, {
           assignmentId: targetAssignment.id,
           studentName: studentName || profile?.name || 'นักเรียน Coder Kids',
           submissionText: cleanText,
           submissionUrl: cleanUrl,
           submissionFileName: cleanFile,
         });
+        if (!cloudSaved && isResubmit) {
+          setEnterSuccess('คุณครูตรวจให้คะแนนงานนี้แล้ว จึงไม่สามารถแก้ไขเพิ่มเติมได้');
+          setSubmittingAssignment(null);
+          setTimeout(() => setEnterSuccess(null), 4000);
+          return;
+        }
       } catch (err) {
         console.warn('Cloud submission failed, keeping local state:', err);
       }
@@ -1140,7 +1152,7 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
           ? {
               ...a,
               status: 'submitted' as const,
-              submissionDate: 'ส่งเมื่อสักครู่',
+              submissionDate: isResubmit ? 'แก้ไขเมื่อสักครู่' : 'ส่งเมื่อสักครู่',
               submissionText: cleanText,
               submissionUrl: cleanUrl,
               submissionFileName: cleanFile,
@@ -1149,13 +1161,17 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
       )
     );
 
-    const safeReward = Math.max(5, Math.min(50, Number(targetAssignment.rewardPoints) || 20));
-    addPoints(safeReward, `ส่งการบ้าน: ${targetAssignment.title}`, 'classroom', {
-      uniqueKey: `vc_hw_${targetAssignment.id}`,
-    });
-    confetti({ particleCount: 45, spread: 60, origin: { y: 0.6 } });
+    if (!isResubmit) {
+      const safeReward = Math.max(5, Math.min(50, Number(targetAssignment.rewardPoints) || 20));
+      addPoints(safeReward, `ส่งการบ้าน: ${targetAssignment.title}`, 'classroom', {
+        uniqueKey: `vc_hw_${targetAssignment.id}`,
+      });
+      confetti({ particleCount: 45, spread: 60, origin: { y: 0.6 } });
+      setEnterSuccess(`ส่งการบ้าน "${targetAssignment.title}" เรียบร้อยแล้ว! (+${safeReward} แต้ม)`);
+    } else {
+      setEnterSuccess(`อัปเดตและส่งแก้ไขการบ้าน "${targetAssignment.title}" เรียบร้อยแล้ว!`);
+    }
 
-    setEnterSuccess(`ส่งการบ้าน "${targetAssignment.title}" เรียบร้อยแล้ว! (+${safeReward} แต้ม)`);
     setSubmittingAssignment(null);
     setSubmissionText('');
     setSubmissionUrl('');
@@ -2158,6 +2174,26 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
                                   <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
                                     {sub.submissionText}
                                   </div>
+                                  {(sub.submissionUrl || sub.submissionFileName) && (
+                                    <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[10px]">
+                                      {sub.submissionUrl && (
+                                        <a
+                                          href={sub.submissionUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:underline font-mono truncate max-w-[200px]"
+                                        >
+                                          <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                                          <span className="truncate">เปิดลิงก์งาน</span>
+                                        </a>
+                                      )}
+                                      {sub.submissionFileName && (
+                                        <span className="text-slate-400 font-mono truncate max-w-[160px]">
+                                          📁 {sub.submissionFileName}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
                                 <button
                                   type="button"
@@ -2211,16 +2247,35 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
 
                   {/* Action buttons */}
                   <div className="flex items-center gap-2">
-                    {/* Student Submit Button */}
+                    {/* Student Submit or Edit Before Teacher Grades Button */}
                     {item.status === 'pending' && (
                       <button
                         onClick={() => {
                           soundEffects.playClick();
+                          setSubmissionText('');
+                          setSubmissionUrl('');
+                          setSubmissionFileName('');
                           setSubmittingAssignment(item);
                         }}
                         className="px-3.5 py-1.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold rounded-xl text-xs transition-all shadow-xs cursor-pointer"
                       >
                         📤 ส่งการบ้านนี้
+                      </button>
+                    )}
+
+                    {item.status === 'submitted' && currentRole !== 'teacher' && (
+                      <button
+                        onClick={() => {
+                          soundEffects.playClick();
+                          setSubmissionText(item.submissionText || '');
+                          setSubmissionUrl(item.submissionUrl || '');
+                          setSubmissionFileName(item.submissionFileName || '');
+                          setSubmittingAssignment(item);
+                        }}
+                        className="px-3.5 py-1.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 font-bold rounded-xl text-xs transition-all cursor-pointer"
+                        title="แก้ไขรายละเอียด ลิงก์ หรือไฟล์แนบได้จนกว่าคุณครูจะตรวจให้คะแนน"
+                      >
+                        ✏️ แก้ไข / ส่งงานใหม่
                       </button>
                     )}
 
@@ -3115,10 +3170,14 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                    ส่งการบ้าน: {submittingAssignment.title}
+                    {submittingAssignment.status === 'submitted'
+                      ? `แก้ไขงานที่ส่ง (ก่อนครูตรวจ): ${submittingAssignment.title}`
+                      : `ส่งการบ้าน: ${submittingAssignment.title}`}
                   </h3>
                   <span className="text-[11px] text-emerald-600 font-semibold font-mono">
-                    รับ +{submittingAssignment.rewardPoints} แต้มสะสมเมื่อส่ง
+                    {submittingAssignment.status === 'submitted'
+                      ? 'สามารถปรับปรุงคำอธิบาย ลิงก์ หรือไฟล์แนบได้จนกว่าคุณครูจะตรวจให้คะแนน'
+                      : `รับ +${submittingAssignment.rewardPoints} แต้มสะสมเมื่อส่ง`}
                   </span>
                 </div>
               </div>
@@ -3183,7 +3242,7 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
                   type="submit"
                   className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-bold text-xs shadow-md cursor-pointer"
                 >
-                  ยืนยันส่งการบ้าน
+                  {submittingAssignment.status === 'submitted' ? 'บันทึกการแก้ไขงาน' : 'ยืนยันส่งการบ้าน'}
                 </button>
               </div>
             </form>
