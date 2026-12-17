@@ -70,6 +70,20 @@ export interface ProjectTimelineStage {
   note?: string;
 }
 
+export type ShowcaseRubricLevelLabel = 'ดีเยี่ยม' | 'ดี' | 'ผ่านเกณฑ์' | 'ควรพัฒนา';
+
+export interface ShowcaseRubricEvaluation {
+  computationalThinking: number; // 1-4
+  codingQuality: number; // 1-4
+  creativityImpact: number; // 1-4
+  presentationEthics: number; // 1-4
+  totalScore: number; // 4-16
+  levelLabel: ShowcaseRubricLevelLabel;
+  teacherFeedback?: string;
+  gradedByName: string;
+  gradedAt: string;
+}
+
 export interface ShowcaseProject {
   id: string;
   ownerId?: string;
@@ -95,6 +109,7 @@ export interface ShowcaseProject {
     review?: { date: string; note: string; milestonesDone: string[] };
     final?: { date: string; note: string; milestonesDone: string[] };
   };
+  rubricEvaluation?: ShowcaseRubricEvaluation;
 }
 
 export interface PeerReview {

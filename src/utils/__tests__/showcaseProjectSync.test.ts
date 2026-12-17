@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { ClassroomAssignment, ShowcaseProject } from '../../types/index.ts';
 import {
+  buildShowcaseRubricEvaluation,
   canManageShowcaseProject,
   isBuiltInDemoShowcaseProject,
   mergeShowcaseProjectsWithCloud,
   pickMatchingClassroomAssignment,
 } from '../showcaseProjectSync.ts';
+import {
+  BUNDLED_SHOWCASE_IMAGES,
+  resolveShowcaseThumbnail,
+} from '../showcaseThumbnails.ts';
 
 function makeProject(overrides: Partial<ShowcaseProject> = {}): ShowcaseProject {
   return {
@@ -121,6 +126,14 @@ describe('canManageShowcaseProject', () => {
 
 describe('mergeShowcaseProjectsWithCloud', () => {
   it('merges cloud edits over local while preserving local custom images and stageHistory', () => {
+    const rubric = buildShowcaseRubricEvaluation({
+      computationalThinking: 4,
+      codingQuality: 4,
+      creativityImpact: 3,
+      presentationEthics: 4,
+      teacherFeedback: 'ยอดเยี่ยมมาก',
+      gradedByName: 'ครูอนุสรณ์',
+    });
     const local = [
       makeProject({
         id: 'proj_u1',
@@ -145,6 +158,7 @@ describe('mergeShowcaseProjectsWithCloud', () => {
         thumbnailUrl: '/default.jpg',
         likes: 5,
         ownerId: 'uid_student_a',
+        rubricEvaluation: rubric,
       }),
     ];
 
@@ -154,6 +168,7 @@ describe('mergeShowcaseProjectsWithCloud', () => {
     expect(merged[0].thumbnailUrl).toBe('data:image/png;base64,LOCAL_IMG');
     expect(merged[0].images).toEqual(['data:image/png;base64,LOCAL_IMG']);
     expect(merged[0].stageHistory?.draft?.note).toBe('ร่างแรก');
+    expect(merged[0].rubricEvaluation?.totalScore).toBe(15);
     expect(merged[0].likes).toBe(5);
   });
 
@@ -170,6 +185,70 @@ describe('mergeShowcaseProjectsWithCloud', () => {
 
     const merged = mergeShowcaseProjectsWithCloud(local, cloud, new Set(['proj_deleted_local']));
     expect(merged.map((p) => p.id)).toEqual(['proj_active_cloud', 'proj_1']);
+  });
+
+  it('drops teacher-deleted student projects in authoritative cloud mode even without cloudId or when cloud list is empty', () => {
+    const local = [
+      makeProject({ id: 'proj_legacy_deleted', cloudId: undefined, title: 'ผลงานเก่าที่ครูลบแล้ว' }),
+      makeProject({ id: 'proj_cloud_deleted', cloudId: 'proj_cloud_deleted', title: 'ผลงานคลาวด์ที่ครูลบแล้ว' }),
+      makeProject({ id: 'proj_inflight', cloudId: 'proj_inflight', title: 'ผลงานเพิ่งกดส่ง' }),
+      makeProject({ id: 'proj_1', title: 'ตัวอย่าง 1' }),
+    ];
+
+    const mergedEmptyCloud = mergeShowcaseProjectsWithCloud(local, [], undefined, {
+      authoritativeCloud: true,
+      pendingPublishIds: new Set(['proj_inflight']),
+    });
+    expect(mergedEmptyCloud.map((p) => p.id)).toEqual(['proj_inflight', 'proj_1']);
+  });
+});
+
+describe('resolveShowcaseThumbnail', () => {
+  it('remaps legacy /src/assets/images/* paths to Vite-bundled image URLs and preserves data URLs', () => {
+    expect(
+      resolveShowcaseThumbnail('/src/assets/images/module_scratch_microbit_1791966916245.jpg', 'Micro:bit')
+    ).toBe(BUNDLED_SHOWCASE_IMAGES.scratchMicrobit);
+    expect(
+      resolveShowcaseThumbnail('/src/assets/images/hero_computing_education_1791966913783.jpg', 'Scratch')
+    ).toBe(BUNDLED_SHOWCASE_IMAGES.heroComputing);
+    expect(resolveShowcaseThumbnail('', 'Micro:bit')).toBe(BUNDLED_SHOWCASE_IMAGES.scratchMicrobit);
+    expect(resolveShowcaseThumbnail('data:image/png;base64,ABC', 'Scratch')).toBe('data:image/png;base64,ABC');
+  });
+});
+
+describe('buildShowcaseRubricEvaluation', () => {
+  it('clamps scores 1..4, sums totalScore, and assigns correct Thai quality levels', () => {
+    const excellent = buildShowcaseRubricEvaluation({
+      computationalThinking: 5,
+      codingQuality: 4,
+      creativityImpact: 4,
+      presentationEthics: 3,
+      gradedByName: 'ครูอนุสรณ์',
+    });
+    expect(excellent.computationalThinking).toBe(4);
+    expect(excellent.totalScore).toBe(15);
+    expect(excellent.levelLabel).toBe('ดีเยี่ยม');
+
+    const good = buildShowcaseRubricEvaluation({
+      computationalThinking: 3,
+      codingQuality: 3,
+      creativityImpact: 3,
+      presentationEthics: 2,
+      gradedByName: 'ครูอนุสรณ์',
+    });
+    expect(good.totalScore).toBe(11);
+    expect(good.levelLabel).toBe('ดี');
+
+    const needsWork = buildShowcaseRubricEvaluation({
+      computationalThinking: 0,
+      codingQuality: 1,
+      creativityImpact: 2,
+      presentationEthics: 1,
+      gradedByName: 'ครูอนุสรณ์',
+    });
+    expect(needsWork.computationalThinking).toBe(1);
+    expect(needsWork.totalScore).toBe(5);
+    expect(needsWork.levelLabel).toBe('ควรพัฒนา');
   });
 });
 

@@ -92,5 +92,12 @@ describe('Firestore Security Rules & Blueprint Invariants (Dirty Dozen Verificat
     expect(rulesContent).toContain("!('score' in existing())");
     expect(rulesContent).toContain("!('teacherFeedback' in existing())");
   });
+
+  it('validates teacher-only ShowcaseProject rubricEvaluation and blocks student self-grading', () => {
+    expect(rulesContent).toContain('function isValidShowcaseRubricEvaluation(');
+    expect(rulesContent).toContain("!('rubricEvaluation' in incoming())");
+    expect(rulesContent).toContain('evalMap.totalScore == evalMap.computationalThinking + evalMap.codingQuality + evalMap.creativityImpact + evalMap.presentationEthics');
+    expect(blueprint.entities.ShowcaseProject.properties.rubricEvaluation).toBeDefined();
+  });
 });
 

@@ -239,6 +239,10 @@
           "type": "string",
           "enum": ["published", "archived"]
         },
+        "rubricEvaluation": {
+          "type": "object",
+          "description": "Teacher-graded 4-dimension Rubric evaluation (1-4 per criterion, total 4-16) and qualitative feedback."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"

@@ -364,6 +364,41 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidShowcaseRubricEvaluation(evalMap) {
+      return evalMap is map &&
+        evalMap.keys().hasAll([
+          'computationalThinking',
+          'codingQuality',
+          'creativityImpact',
+          'presentationEthics',
+          'totalScore',
+          'levelLabel',
+          'gradedByName',
+          'gradedAt'
+        ]) &&
+        evalMap.keys().hasOnly([
+          'computationalThinking',
+          'codingQuality',
+          'creativityImpact',
+          'presentationEthics',
+          'totalScore',
+          'levelLabel',
+          'teacherFeedback',
+          'gradedByName',
+          'gradedAt'
+        ]) &&
+        evalMap.computationalThinking is int && evalMap.computationalThinking >= 1 && evalMap.computationalThinking <= 4 &&
+        evalMap.codingQuality is int && evalMap.codingQuality >= 1 && evalMap.codingQuality <= 4 &&
+        evalMap.creativityImpact is int && evalMap.creativityImpact >= 1 && evalMap.creativityImpact <= 4 &&
+        evalMap.presentationEthics is int && evalMap.presentationEthics >= 1 && evalMap.presentationEthics <= 4 &&
+        evalMap.totalScore is int &&
+        evalMap.totalScore == evalMap.computationalThinking + evalMap.codingQuality + evalMap.creativityImpact + evalMap.presentationEthics &&
+        evalMap.levelLabel is string && evalMap.levelLabel in ['ดีเยี่ยม', 'ดี', 'ผ่านเกณฑ์', 'ควรพัฒนา'] &&
+        (!('teacherFeedback' in evalMap) || (evalMap.teacherFeedback is string && evalMap.teacherFeedback.size() <= 600)) &&
+        evalMap.gradedByName is string && evalMap.gradedByName.size() >= 1 && evalMap.gradedByName.size() <= 120 &&
+        evalMap.gradedAt is string && evalMap.gradedAt.size() >= 1 && evalMap.gradedAt.size() <= 40;
+    }
+
     function isValidShowcaseProject(data) {
       return data.keys().hasAll([
           'ownerId',
@@ -392,6 +427,7 @@ service cloud.firestore {
           'projectUrl',
           'likesCount',
           'status',
+          'rubricEvaluation',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -414,6 +450,7 @@ service cloud.firestore {
         (!('projectUrl' in data) || (data.projectUrl is string && data.projectUrl.size() <= 400)) &&
         data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 1000000 &&
         data.status is string && data.status in ['published', 'archived'] &&
+        (!('rubricEvaluation' in data) || isValidShowcaseRubricEvaluation(data.rubricEvaluation)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -1786,6 +1823,7 @@ service cloud.firestore {
         incoming().ownerId == request.auth.uid &&
         incoming().likesCount == 0 &&
         incoming().status == 'published' &&
+        !('rubricEvaluation' in incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(projectId) &&

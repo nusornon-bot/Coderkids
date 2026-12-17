@@ -23,6 +23,7 @@ import {
   ClassScheduleItem,
   DigitalLessonMaterial,
 } from '../types/index.ts';
+import { BUNDLED_SHOWCASE_IMAGES } from '../utils/showcaseThumbnails.ts';
 
 // 1. Data Privacy Cards (PDPA & Cyber Hygiene)
 export const PRIVACY_CARDS: PrivacyCard[] = [
@@ -583,7 +584,7 @@ export const INITIAL_SHOWCASE_PROJECTS: ShowcaseProject[] = [
     grade: 'ชั้นมัธยมศึกษาปีที่ 1/2',
     tool: 'Scratch',
     description: 'เกมที่เขียนด้วย Scratch โดยใช้หลักการคิดแยกย่อยปัญหา (Decomposition) ควบคุมยานอวกาศหลบอุกกาบาตและเก็บผลึกพลังงาน มีระบบนับคะแนนและแถบพลังชีวิต',
-    thumbnailUrl: '/src/assets/images/module_scratch_microbit_1791966916245.jpg',
+    thumbnailUrl: BUNDLED_SHOWCASE_IMAGES.scratchMicrobit,
     tags: ['Decomposition', 'Variables', 'Game Design'],
     likes: 24,
     featured: true,
@@ -620,7 +621,7 @@ export const INITIAL_SHOWCASE_PROJECTS: ShowcaseProject[] = [
     grade: 'ชั้นมัธยมศึกษาปีที่ 2/1',
     tool: 'Micro:bit',
     description: 'โครงงานนำ Micro:bit มาต่อยอดเป็นสถานีตรวจวัดสภาพแวดล้อม ตรวจวัดระดับแสงแดดและอุณหภูมิ หากร้อนเกินไปจะแสดงไอคอนพระอาทิตย์และส่งเสียง Buzzer เตือน',
-    thumbnailUrl: '/src/assets/images/module_scratch_microbit_1791966916245.jpg',
+    thumbnailUrl: BUNDLED_SHOWCASE_IMAGES.scratchMicrobit,
     tags: ['IoT Sensor', 'If-Else Condition', 'Environmental STEM'],
     likes: 31,
     featured: true,
@@ -652,7 +653,7 @@ export const INITIAL_SHOWCASE_PROJECTS: ShowcaseProject[] = [
     grade: 'ชั้นประถมศึกษาปีที่ 6/3',
     tool: 'Scratch & Micro:bit',
     description: 'นิทานดิจิทัลสอนเพื่อนๆ เรื่องการใช้โซเชียลมีเดียอย่างสร้างสรรค์ โดยใช้ Micro:bit เป็นจอยสติ๊กกดปุ่มเลือกเส้นทางของเรื่องราวใน Scratch!',
-    thumbnailUrl: '/src/assets/images/module_showcase_exchange_1791966915184.jpg',
+    thumbnailUrl: BUNDLED_SHOWCASE_IMAGES.showcaseExchange,
     tags: ['Digital Citizenship', 'Interactive Story', 'Physical Computing'],
     likes: 19,
     featured: false,
@@ -679,7 +680,7 @@ export const INITIAL_SHOWCASE_PROJECTS: ShowcaseProject[] = [
     grade: 'ชั้นประถมศึกษาปีที่ 5/2',
     tool: 'Micro:bit',
     description: 'ไอเดียสร้างถังขยะคัดแยกอัตโนมัติ โดยใช้เซ็นเซอร์วัดระยะและปุ่ม A/B แยกขยะรีไซเคิลและขยะเปียก พร้อมนับจำนวนชิ้นเพื่อสะสมแต้มความดี',
-    thumbnailUrl: '/src/assets/images/hero_computing_education_1791966913783.jpg',
+    thumbnailUrl: BUNDLED_SHOWCASE_IMAGES.heroComputing,
     tags: ['Eco STEM', 'Innovation', 'Smart School'],
     likes: 14,
     featured: false,
@@ -701,7 +702,7 @@ export const INITIAL_SHOWCASE_PROJECTS: ShowcaseProject[] = [
     grade: 'ชั้นมัธยมศึกษาปีที่ 1/1',
     tool: 'Scratch',
     description: 'เกมฝึกสมองที่ผู้เล่นต้องตอบคำถามสร้างรหัสผ่านที่ปลอดภัย (Password Security) เพื่อปลดล็อกประตูกลในเขาวงกต มีระบบจับเวลาและบันทึกสถิติสูงสุด',
-    thumbnailUrl: '/src/assets/images/module_showcase_exchange_1791966915184.jpg',
+    thumbnailUrl: BUNDLED_SHOWCASE_IMAGES.showcaseExchange,
     tags: ['Cyber Security', 'Algorithm', 'Maze Game'],
     likes: 28,
     featured: true,
@@ -739,7 +740,7 @@ export const INITIAL_SHOWCASE_PROJECTS: ShowcaseProject[] = [
     tool: 'Python',
     category: 'Python',
     description: 'เขียนสคริปต์ Python รับค่าปริมาณน้ำตาลและแคลอรีของเมนูอาหาร 5 วัน พร้อมคำนวณค่าเฉลี่ยและแจ้งเตือนเมนูที่น้ำตาลเกินเกณฑ์อัตโนมัติ',
-    thumbnailUrl: '/src/assets/images/hero_computing_education_1791966913783.jpg',
+    thumbnailUrl: BUNDLED_SHOWCASE_IMAGES.heroComputing,
     tags: ['Python', 'Data Analysis', 'Junior Playground'],
     likes: 22,
     featured: true,

@@ -15,6 +15,7 @@ import {
   updateShowcaseProjectInFirestore,
   deleteShowcaseProjectInFirestore,
   incrementShowcaseProjectLikeInFirestore,
+  gradeShowcaseProjectRubricInFirestore,
   loadUserStateFromFirestore,
   saveUserProgressToFirestore,
   upsertPublicLeaderboardInFirestore,
@@ -29,6 +30,7 @@ import {
   mergeShowcaseProjectsWithCloud,
   pickMatchingClassroomAssignment,
 } from './utils/showcaseProjectSync.ts';
+import { resolveShowcaseThumbnail } from './utils/showcaseThumbnails.ts';
 import {
   BURST_WINDOW_MS,
   DEFAULT_STARTING_POINTS,
@@ -493,7 +495,11 @@ export default function App() {
   const [projects, setProjects] = useState<ShowcaseProject[]>(() => {
     try {
       const saved = localStorage.getItem('coderkids_projects');
-      return saved ? JSON.parse(saved) : INITIAL_SHOWCASE_PROJECTS;
+      const parsed: ShowcaseProject[] = saved ? JSON.parse(saved) : INITIAL_SHOWCASE_PROJECTS;
+      return parsed.map((proj) => ({
+        ...proj,
+        thumbnailUrl: resolveShowcaseThumbnail(proj.thumbnailUrl, proj.tool),
+      }));
     } catch {
       return INITIAL_SHOWCASE_PROJECTS;
     }
@@ -602,6 +608,7 @@ export default function App() {
   const [showcaseDraft, setShowcaseDraft] = useState<LabShowcaseDraft | null>(null);
   const [editingShowcaseProject, setEditingShowcaseProject] = useState<ShowcaseProject | null>(null);
   const deletedShowcaseIdsRef = useRef<Set<string>>(new Set());
+  const pendingPublishShowcaseIdsRef = useRef<Set<string>>(new Set());
   const [examBattleHub, setExamBattleHub] = useState<{
     open: boolean;
     section: 'practice' | 'battle';
@@ -1797,8 +1804,10 @@ export default function App() {
   const handleDeleteProject = (projectId: string) => {
     const target = projects.find((p) => p.id === projectId);
     deletedShowcaseIdsRef.current.add(projectId);
+    pendingPublishShowcaseIdsRef.current.delete(projectId);
     if (target?.cloudId) {
       deletedShowcaseIdsRef.current.add(target.cloudId);
+      pendingPublishShowcaseIdsRef.current.delete(target.cloudId);
     }
     setProjects((prev) => prev.filter((p) => p.id !== projectId));
     setSelectedProjectForReview((prev) => (prev?.id === projectId ? null : prev));
@@ -1813,6 +1822,30 @@ export default function App() {
       title: '🗑️ ลบผลงานออกจากคลังเรียบร้อยแล้ว',
       subtitle: target ? `ลบโครงงาน "${target.title}" ออกจากคลังแสดงผลงานแล้ว` : 'ลบโครงงานเรียบร้อยแล้ว',
       badgeEmoji: '🗑️',
+    });
+  };
+
+  const handleGradeProjectRubric = (
+    projectId: string,
+    evaluation: NonNullable<ShowcaseProject['rubricEvaluation']>
+  ) => {
+    const target = projects.find((p) => p.id === projectId);
+    setProjects((prev) =>
+      prev.map((p) => (p.id === projectId ? { ...p, rubricEvaluation: evaluation } : p))
+    );
+    if (target && !isBuiltInDemoShowcaseProject(target.id)) {
+      gradeShowcaseProjectRubricInFirestore(target.cloudId || target.id, evaluation).catch((err) => {
+        console.warn('Firestore showcase rubric grading skipped:', err);
+      });
+    }
+    setCelebrationEvent({
+      id: `proj_rubric_${Date.now()}`,
+      type: 'custom',
+      title: `📋 บันทึกคะแนน Rubric ${evaluation.totalScore}/16 (${evaluation.levelLabel})`,
+      subtitle: target
+        ? `ประเมินผลงาน "${target.title}" ของ ${target.studentName} เรียบร้อยแล้ว`
+        : 'บันทึกผลการประเมิน Rubric เรียบร้อยแล้ว',
+      badgeEmoji: '🏅',
     });
   };
 
@@ -1883,9 +1916,11 @@ export default function App() {
     // Create new project mode
     const newProject: ShowcaseProject = {
       ...submittedProject,
+      thumbnailUrl: resolveShowcaseThumbnail(submittedProject.thumbnailUrl, submittedProject.tool),
       ownerId: activeUid,
       cloudId: submittedProject.id,
     };
+    pendingPublishShowcaseIdsRef.current.add(newProject.id);
     setProjects((prev) => [newProject, ...prev]);
     addPoints(30, `ส่งและนำเสนอโครงงาน: ${newProject.title}`, 'showcase', {
       dailyActivityId: 'mod4_showcase_submit',
@@ -1911,9 +1946,15 @@ export default function App() {
       tags: newProject.tags,
       stage: newProject.stage,
       projectUrl: newProject.projectUrl,
-    }).catch((err) => {
-      console.warn('Firestore showcase sync skipped:', err);
-    });
+    })
+      .catch((err) => {
+        console.warn('Firestore showcase sync skipped:', err);
+      })
+      .finally(() => {
+        setTimeout(() => {
+          pendingPublishShowcaseIdsRef.current.delete(newProject.id);
+        }, 4000);
+      });
 
     if (options?.alsoSubmitToClassroom) {
       const roomCode = normalizeVirtualRoomCode(profile.enrolledClassroomCode || 'COD-2026') || 'COD-2026';
@@ -2269,7 +2310,10 @@ export default function App() {
     const unsubscribe = subscribeShowcaseProjectsFromFirestore(
       (cloudProjects) => {
         setProjects((prev) =>
-          mergeShowcaseProjectsWithCloud(prev, cloudProjects, deletedShowcaseIdsRef.current)
+          mergeShowcaseProjectsWithCloud(prev, cloudProjects, deletedShowcaseIdsRef.current, {
+            authoritativeCloud: true,
+            pendingPublishIds: pendingPublishShowcaseIdsRef.current,
+          })
         );
       },
       (err) => {
@@ -3625,6 +3669,8 @@ export default function App() {
                 onUpdateProjectStage={handleUpdateProjectStage}
                 onEditProject={handleStartEditProject}
                 onDeleteProject={handleDeleteProject}
+                onGradeProjectRubric={handleGradeProjectRubric}
+                teacherDisplayName={profile.name}
                 currentUserId={
                   auth.currentUser?.emailVerified && auth.currentUser?.uid
                     ? auth.currentUser.uid

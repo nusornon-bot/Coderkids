@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { X, Upload, Sparkles, Link as LinkIcon, Image as ImageIcon, Trash2, AlertCircle, School } from 'lucide-react';
 import { ShowcaseProject, ProjectStage } from '../../types/index.ts';
 import type { LabShowcaseDraft } from '../../utils/labExportBridge.ts';
+import { getDefaultShowcaseThumbnail } from '../../utils/showcaseThumbnails.ts';
 
 interface SubmitProjectModalProps {
   isOpen: boolean;
@@ -148,10 +149,7 @@ export const SubmitProjectModal: React.FC<SubmitProjectModalProps> = ({
     if (!title.trim() || !studentName.trim()) return;
 
     // Default thumbnails if no custom image was uploaded
-    const defaultThumbnail =
-      tool === 'Scratch'
-        ? '/src/assets/images/hero_computing_education_1791966913783.jpg'
-        : '/src/assets/images/module_scratch_microbit_1791966916245.jpg';
+    const defaultThumbnail = getDefaultShowcaseThumbnail(tool);
 
     const parsedTags = tagInput
       .split(',')

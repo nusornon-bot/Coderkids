@@ -29,6 +29,7 @@ import {
   DigitalLessonMaterial,
   ClassroomPost,
   ShowcaseProject,
+  ShowcaseRubricEvaluation,
   ProjectStage,
 } from '../types/index.ts';
 import type { EditorNode } from '../components/Module2Thinking/flowchartUtils.ts';
@@ -40,6 +41,8 @@ import {
   type VirtualClassroomSubmissionRecord,
 } from '../utils/virtualClassroomSync.ts';
 import { sanitizeStudentNickname } from '../utils/studentSearchUtils.ts';
+import { getDefaultShowcaseThumbnail } from '../utils/showcaseThumbnails.ts';
+import { buildShowcaseRubricEvaluation } from '../utils/showcaseProjectSync.ts';
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -350,10 +353,29 @@ function mapCloudShowcaseDocToProject(docId: string, data: Record<string, unknow
   const stage: ProjectStage = (ALLOWED_SHOWCASE_STAGES as readonly string[]).includes(rawStage)
     ? (rawStage as ProjectStage)
     : 'final';
-  const defaultThumbnail =
-    tool === 'Scratch'
-      ? '/src/assets/images/hero_computing_education_1791966913783.jpg'
-      : '/src/assets/images/module_scratch_microbit_1791966916245.jpg';
+  const defaultThumbnail = getDefaultShowcaseThumbnail(tool);
+  const rawRubric =
+    data.rubricEvaluation && typeof data.rubricEvaluation === 'object'
+      ? (data.rubricEvaluation as Record<string, unknown>)
+      : null;
+  const rubricEvaluation: ShowcaseRubricEvaluation | undefined =
+    rawRubric &&
+    typeof rawRubric.computationalThinking === 'number' &&
+    typeof rawRubric.codingQuality === 'number' &&
+    typeof rawRubric.creativityImpact === 'number' &&
+    typeof rawRubric.presentationEthics === 'number'
+      ? buildShowcaseRubricEvaluation({
+          computationalThinking: rawRubric.computationalThinking,
+          codingQuality: rawRubric.codingQuality,
+          creativityImpact: rawRubric.creativityImpact,
+          presentationEthics: rawRubric.presentationEthics,
+          teacherFeedback:
+            typeof rawRubric.teacherFeedback === 'string' ? rawRubric.teacherFeedback : undefined,
+          gradedByName:
+            typeof rawRubric.gradedByName === 'string' ? rawRubric.gradedByName : 'คุณครูผู้สอน',
+          gradedAt: typeof rawRubric.gradedAt === 'string' ? rawRubric.gradedAt : undefined,
+        })
+      : undefined;
 
   return {
     id: docId,
@@ -384,6 +406,7 @@ function mapCloudShowcaseDocToProject(docId: string, data: Record<string, unknow
     reflectionNote: typeof data.reflectionNote === 'string' ? data.reflectionNote : '',
     featured: true,
     stage,
+    ...(rubricEvaluation ? { rubricEvaluation } : {}),
   };
 }
 
@@ -588,6 +611,32 @@ export async function incrementShowcaseProjectLikeInFirestore(projectId: string)
     const currentLikes = Number(snap.data()?.likesCount) || 0;
     await updateDoc(ref, {
       likesCount: Math.min(1000000, Math.max(0, Math.round(currentLikes)) + 1),
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function gradeShowcaseProjectRubricInFirestore(
+  projectId: string,
+  evaluation: ShowcaseRubricEvaluation
+): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid) || !isSafeUid(projectId)) {
+    return false;
+  }
+
+  const normalized = buildShowcaseRubricEvaluation(evaluation);
+  const path = `showcaseProjects/${projectId}`;
+  try {
+    const ref = doc(db, 'showcaseProjects', projectId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return false;
+
+    await updateDoc(ref, {
+      rubricEvaluation: normalized,
       updatedAt: serverTimestamp(),
     });
     return true;

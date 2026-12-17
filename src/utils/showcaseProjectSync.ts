@@ -1,4 +1,10 @@
-import type { ClassroomAssignment, ShowcaseProject } from '../types/index.ts';
+import type {
+  ClassroomAssignment,
+  ShowcaseProject,
+  ShowcaseRubricEvaluation,
+  ShowcaseRubricLevelLabel,
+} from '../types/index.ts';
+import { resolveShowcaseThumbnail } from './showcaseThumbnails.ts';
 
 const BUILT_IN_DEMO_PROJECT_IDS = new Set([
   'proj_1',
@@ -67,6 +73,62 @@ export function canManageShowcaseProject(
   return actorName === projectAuthor;
 }
 
+export interface MergeShowcaseCloudOptions {
+  /**
+   * When true (live Firestore snapshot for a verified user), Cloud Firestore is the authoritative
+   * source of truth for all published non-demo projects. Any local non-demo project absent from
+   * `cloudProjects` (including legacy entries without `cloudId` or when all student projects have
+   * been deleted) is dropped so teacher-deleted projects never linger in Student Mode.
+   */
+  authoritativeCloud?: boolean;
+  /**
+   * Optional set of project IDs currently in-flight being published to Firestore, so an immediate
+   * optimistic local creation isn't momentarily dropped before Firestore confirms the write.
+   */
+  pendingPublishIds?: ReadonlySet<string>;
+}
+
+/**
+ * Computes total score (4..16) and Thai OBEC quality level from the 4 Showcase Rubric dimensions.
+ */
+export function buildShowcaseRubricEvaluation(input: {
+  computationalThinking: number;
+  codingQuality: number;
+  creativityImpact: number;
+  presentationEthics: number;
+  teacherFeedback?: string;
+  gradedByName: string;
+  gradedAt?: string;
+}): ShowcaseRubricEvaluation {
+  const clamp14 = (v: number) => Math.max(1, Math.min(4, Math.round(Number(v) || 1)));
+  const computationalThinking = clamp14(input.computationalThinking);
+  const codingQuality = clamp14(input.codingQuality);
+  const creativityImpact = clamp14(input.creativityImpact);
+  const presentationEthics = clamp14(input.presentationEthics);
+  const totalScore = computationalThinking + codingQuality + creativityImpact + presentationEthics;
+  const levelLabel: ShowcaseRubricLevelLabel =
+    totalScore >= 14
+      ? 'ดีเยี่ยม'
+      : totalScore >= 11
+      ? 'ดี'
+      : totalScore >= 8
+      ? 'ผ่านเกณฑ์'
+      : 'ควรพัฒนา';
+
+  const trimmedFeedback = String(input.teacherFeedback || '').trim().slice(0, 600);
+  return {
+    computationalThinking,
+    codingQuality,
+    creativityImpact,
+    presentationEthics,
+    totalScore,
+    levelLabel,
+    ...(trimmedFeedback ? { teacherFeedback: trimmedFeedback } : {}),
+    gradedByName: String(input.gradedByName || 'คุณครูผู้สอน').trim().slice(0, 120) || 'คุณครูผู้สอน',
+    gradedAt: String(input.gradedAt || new Date().toISOString()).trim().slice(0, 40),
+  };
+}
+
 /**
  * Merges Firestore-synced ShowcaseProjects with local projects (preserving local uploaded images
  * and stageHistory that are intentionally kept out of Firestore to stay well below the 1MB doc limit).
@@ -74,10 +136,15 @@ export function canManageShowcaseProject(
 export function mergeShowcaseProjectsWithCloud(
   localProjects: readonly ShowcaseProject[],
   cloudProjects: readonly ShowcaseProject[],
-  deletedIds?: ReadonlySet<string>
+  deletedIds?: ReadonlySet<string>,
+  options?: MergeShowcaseCloudOptions
 ): ShowcaseProject[] {
+  const authoritativeCloud = Boolean(options?.authoritativeCloud);
+  const pendingPublishIds = options?.pendingPublishIds;
   const isDeleted = (proj: ShowcaseProject) =>
     Boolean(deletedIds && (deletedIds.has(proj.id) || (proj.cloudId && deletedIds.has(proj.cloudId))));
+  const isPendingPublish = (proj: ShowcaseProject) =>
+    Boolean(pendingPublishIds && (pendingPublishIds.has(proj.id) || (proj.cloudId && pendingPublishIds.has(proj.cloudId))));
 
   const localByKey = new Map<string, ShowcaseProject>();
   for (const lp of localProjects) {
@@ -104,14 +171,15 @@ export function mergeShowcaseProjectsWithCloud(
       cloudId: cp.cloudId || cp.id,
       ownerId: cp.ownerId || localMatch?.ownerId,
       thumbnailUrl: hasLocalCustomImages
-        ? localMatch!.thumbnailUrl
-        : cp.thumbnailUrl || localMatch?.thumbnailUrl || '/src/assets/images/hero_computing_education_1791966913783.jpg',
+        ? resolveShowcaseThumbnail(localMatch!.thumbnailUrl, cp.tool || localMatch?.tool)
+        : resolveShowcaseThumbnail(cp.thumbnailUrl || localMatch?.thumbnailUrl, cp.tool || localMatch?.tool),
       images: hasLocalCustomImages ? localMatch!.images : cp.images,
       codeHighlights: cp.codeHighlights || localMatch?.codeHighlights || '',
       reflectionNote: cp.reflectionNote || localMatch?.reflectionNote || '',
       tags: cp.tags && cp.tags.length > 0 ? cp.tags : localMatch?.tags || [],
       stage: cp.stage || localMatch?.stage || 'final',
       stageHistory: localMatch?.stageHistory || cp.stageHistory,
+      rubricEvaluation: cp.rubricEvaluation || localMatch?.rubricEvaluation,
       likes: Math.max(cp.likes || 0, localMatch?.likes || 0),
     };
     mergedById.set(merged.id, merged);
@@ -121,12 +189,26 @@ export function mergeShowcaseProjectsWithCloud(
     if (!lp || isDeleted(lp)) continue;
     if (matchedLocalIds.has(lp.id) || mergedById.has(lp.id)) continue;
     if (lp.cloudId && mergedById.has(lp.cloudId)) continue;
-    // If a project was previously synced from cloud (has cloudId) and is no longer returned
-    // by the live cloud snapshot, it was deleted on another device — drop it.
-    if (lp.cloudId && cloudProjects.length > 0 && !isBuiltInDemoShowcaseProject(lp.id)) {
-      continue;
+
+    const isDemo = isBuiltInDemoShowcaseProject(lp.id);
+    if (!isDemo) {
+      // In authoritative cloud mode, drop any non-demo local project absent from Firestore
+      // unless it is currently in-flight being published. This guarantees teacher-deleted
+      // projects immediately disappear from Student Mode (even legacy items without cloudId
+      // and even when Firestore has 0 remaining student projects).
+      if (authoritativeCloud) {
+        if (!isPendingPublish(lp)) {
+          continue;
+        }
+      } else if (lp.cloudId && cloudProjects.length > 0) {
+        continue;
+      }
     }
-    mergedById.set(lp.id, lp);
+
+    mergedById.set(lp.id, {
+      ...lp,
+      thumbnailUrl: resolveShowcaseThumbnail(lp.thumbnailUrl, lp.tool),
+    });
   }
 
   const all = Array.from(mergedById.values());
