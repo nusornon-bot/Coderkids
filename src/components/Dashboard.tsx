@@ -617,6 +617,22 @@ export const Dashboard: React.FC<DashboardProps> = ({
             type="button"
             onClick={() => {
               soundEffects.play('click');
+              setActiveCategory('progress');
+            }}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+              activeCategory === 'progress'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <TrendingUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>2. ผลการเรียน &amp; อันดับ</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              soundEffects.play('click');
               setActiveCategory('labs');
             }}
             className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
@@ -626,7 +642,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             }`}
           >
             <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span>2. ฝึกแล็บ &amp; มินิเกม (20)</span>
+            <span>3. ฝึกแล็บ &amp; มินิเกม (20)</span>
           </button>
 
           <button
@@ -642,7 +658,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             }`}
           >
             <Trophy className={`w-3.5 h-3.5 shrink-0 ${activeCategory === 'onet' ? 'text-amber-200' : 'text-rose-500 dark:text-rose-400'}`} />
-            <span>3. คลังข้อสอบ O-NET (25 ชุด)</span>
+            <span>4. คลังข้อสอบ O-NET (25 ชุด)</span>
           </button>
 
           <button
@@ -658,23 +674,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             }`}
           >
             <Rocket className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-            <span>4. โครงงาน STEM &amp; สะเต็มศึกษา</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              soundEffects.play('click');
-              setActiveCategory('progress');
-            }}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
-              activeCategory === 'progress'
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <TrendingUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>5. ผลการเรียน &amp; อันดับ</span>
+            <span>5. โครงงาน STEM &amp; สะเต็มศึกษา</span>
           </button>
 
           {(viewRoleMode === 'teacher' || isAdmin) && (
@@ -1718,7 +1718,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
               <div className="text-xs font-bold text-amber-600 dark:text-amber-400">
-                ขั้นตอนที่ 2 ของการเรียนรู้ · ฝึกแก้โจทย์และลงมือปฏิบัติให้คล่องแคล่ว (ครบทั้ง 20 ระบบแล็บ &amp; มินิเกม)
+                ขั้นตอนที่ 3 ของการเรียนรู้ · ฝึกแก้โจทย์และลงมือปฏิบัติให้คล่องแคล่ว (ครบทั้ง 20 ระบบแล็บ &amp; มินิเกม)
               </div>
               <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5">
                 มินิแล็บฝึกทักษะ &amp; สังเวียนประลองการคิดเชิงคำนวณ
@@ -2568,7 +2568,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
               <div className="text-xs font-bold text-rose-600 dark:text-rose-400">
-                ขั้นตอนที่ 3 ของการเรียนรู้ · ทดสอบความรู้และวิเคราะห์จุดที่ควรทบทวน
+                ขั้นตอนที่ 4 ของการเรียนรู้ · ทดสอบความรู้และวิเคราะห์จุดที่ควรทบทวน
               </div>
               <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5">
                 คลังข้อสอบ O-NET &amp; สสวท. ป.6 (ครบ 25 ชุด · 250 ข้อ) &amp; รายงานวิเคราะห์รายบุคคล
@@ -2680,7 +2680,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
               <div className="text-xs font-bold text-teal-600 dark:text-teal-400">
-                ขั้นตอนที่ 4 ของการเรียนรู้ · บูรณาการความรู้สร้างนวัตกรรมแก้ปัญหาจริง (STEM Project Hub &amp; สะเต็มศึกษา 5E)
+                ขั้นตอนที่ 5 ของการเรียนรู้ · บูรณาการความรู้สร้างนวัตกรรมแก้ปัญหาจริง (STEM Project Hub &amp; สะเต็มศึกษา 5E)
               </div>
               <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5">
                 คลังโครงงาน STEM Project Hub ({STEM_PROJECTS.length} โครงงาน) &amp; ชุดกิจกรรมสะเต็มศึกษา 5E (S·T·E·M {STEM_PACKS.length} ชุด)
@@ -3195,7 +3195,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
               <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                ขั้นตอนที่ 5 ของการเรียนรู้ · ติดตามพัฒนาการและสะสมผลงานสู่เกียรติบัตร
+                ขั้นตอนที่ 2 ของการเรียนรู้ · ติดตามพัฒนาการ ผลการเรียน และสะสมผลงานสู่เกียรติบัตร
               </div>
               <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5">
                 {activeCategory === 'all' && !showFullCatalogInAll
