@@ -891,290 +891,366 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
             return (
               <div
                 key={proj.id}
-                className="group bg-white rounded-3xl border border-slate-200 hover:border-indigo-300 hover:shadow-lg transition-all overflow-hidden flex flex-col justify-between"
+                className="group relative rounded-[26px] p-[2px] bg-slate-200/90 dark:bg-slate-800 shadow-xs hover:-translate-y-1.5 hover:scale-[1.02] hover:shadow-2xl hover:shadow-indigo-200/60 dark:hover:shadow-indigo-950/60 transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] will-change-transform motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:hover:scale-100"
               >
-                <div>
-                  {/* Thumbnail & Badges */}
-                  <div className="relative aspect-video w-full overflow-hidden bg-slate-100">
-                    <img
-                      src={resolveShowcaseThumbnail(proj.thumbnailUrl, proj.tool)}
-                      alt={proj.title}
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        const fallback = getDefaultShowcaseThumbnail(proj.tool);
-                        if (e.currentTarget.src !== fallback) {
-                          e.currentTarget.src = fallback;
-                        }
-                      }}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
+                {/* Soft outer rainbow-indigo aura glow on hover */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-1 rounded-[30px] showcase-glow-gradient opacity-0 blur-md group-hover:opacity-60 dark:group-hover:opacity-75 transition-opacity duration-400"
+                />
 
-                    {/* Tool Badge */}
-                    <div className="absolute top-2.5 right-2.5 px-2.5 py-1 bg-black/75 backdrop-blur-sm rounded-lg text-[11px] font-bold text-white shadow-sm">
-                      {proj.tool}
-                    </div>
+                {/* Crisp animated glowing gradient border ring */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-[26px] showcase-glow-gradient opacity-0 group-hover:opacity-100 transition-opacity duration-300"
+                />
 
-                    {/* Stage Badge on Thumbnail */}
-                    <div className="absolute top-2.5 left-2.5">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black shadow-sm ${stageMeta.badgeColor}`}
-                      >
-                        <span>{stageMeta.emoji}</span>
-                        <span>{stageMeta.labelShort}</span>
-                      </span>
-                    </div>
+                {/* Cute twinkling sparkle stars around card edges on hover */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-2.5 -right-2 z-30 opacity-0 scale-0 group-hover:opacity-100 group-hover:scale-100 transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
+                >
+                  <Sparkles className="w-5 h-5 text-amber-400 fill-amber-300 drop-shadow-[0_0_8px_rgba(251,191,36,0.9)] showcase-star-twinkle showcase-star-delay-1" />
+                </div>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-2 left-7 z-30 opacity-0 scale-0 group-hover:opacity-100 group-hover:scale-100 transition-all duration-300 delay-75 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
+                >
+                  <Sparkle className="w-3.5 h-3.5 text-fuchsia-400 fill-fuchsia-300 drop-shadow-[0_0_6px_rgba(232,121,249,0.85)] showcase-star-twinkle showcase-star-delay-2" />
+                </div>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/3 -right-2.5 z-30 opacity-0 scale-0 group-hover:opacity-100 group-hover:scale-100 transition-all duration-300 delay-100 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
+                >
+                  <Sparkle className="w-3.5 h-3.5 text-sky-400 fill-sky-300 drop-shadow-[0_0_6px_rgba(56,189,248,0.85)] showcase-star-twinkle showcase-star-delay-3" />
+                </div>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -bottom-2 -left-2 z-30 opacity-0 scale-0 group-hover:opacity-100 group-hover:scale-100 transition-all duration-300 delay-75 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
+                >
+                  <Sparkles className="w-4 h-4 text-indigo-400 fill-indigo-300 drop-shadow-[0_0_7px_rgba(129,140,248,0.85)] showcase-star-twinkle showcase-star-delay-4" />
+                </div>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -bottom-1.5 right-10 z-30 opacity-0 scale-0 group-hover:opacity-100 group-hover:scale-100 transition-all duration-300 delay-150 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
+                >
+                  <Sparkle className="w-3 h-3 text-amber-400 fill-amber-200 drop-shadow-[0_0_6px_rgba(251,191,36,0.85)] showcase-star-twinkle showcase-star-delay-2" />
+                </div>
 
-                    {/* Multi-image indicator */}
-                    {proj.images && proj.images.length > 1 && (
-                      <div className="absolute bottom-2.5 right-2.5 px-2 py-0.5 bg-black/70 backdrop-blur-sm rounded-md text-[10px] font-semibold text-white flex items-center gap-1">
-                        <span>📷 {proj.images.length} ภาพ</span>
-                      </div>
-                    )}
+                {/* Inner Card Surface */}
+                <div className="relative z-10 h-full bg-white dark:bg-slate-900 rounded-[24px] overflow-hidden flex flex-col justify-between">
+                  {/* Diagonal Shine Sweep Beam on Hover */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 z-20 overflow-hidden rounded-[24px]"
+                  >
+                    <div className="showcase-card-shine-beam absolute inset-y-0 left-0 w-1/2 -translate-x-full bg-gradient-to-r from-transparent via-white/55 dark:via-white/20 to-transparent opacity-0" />
                   </div>
 
-                  {/* Visual Progress Timeline Stepper on Card */}
-                  <div className="px-5 pt-3.5 pb-2 bg-slate-50/70 border-b border-slate-100">
-                    <div className="flex items-center justify-between text-[11px] mb-1.5">
-                      <span className="font-bold text-slate-700 flex items-center gap-1">
-                        <TrendingUp className="w-3.5 h-3.5 text-indigo-600" />
-                        <span>ไทม์ไลน์การเติบโต:</span>
-                      </span>
-                      <span className="font-bold text-slate-900 font-mono text-[10px]">
-                        ขั้นที่ {stageMeta.stepNumber}/4 ({stageMeta.progressPercent}%)
-                      </span>
-                    </div>
+                  <div>
+                    {/* Thumbnail & Badges */}
+                    <div
+                      onClick={() => setSelectedDetailProject(proj)}
+                      className="relative aspect-video w-full overflow-hidden bg-slate-100 cursor-pointer"
+                    >
+                      <img
+                        src={resolveShowcaseThumbnail(proj.thumbnailUrl, proj.tool)}
+                        alt={proj.title}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const fallback = getDefaultShowcaseThumbnail(proj.tool);
+                          if (e.currentTarget.src !== fallback) {
+                            e.currentTarget.src = fallback;
+                          }
+                        }}
+                        className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500 ease-out motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+                      />
 
-                    {/* 4 Connected Dots Indicator */}
-                    <div className="flex items-center gap-1 relative my-1">
-                      {PROJECT_STAGES_CONFIG.map((s, idx) => {
-                        const isPast = idx < stageIdx;
-                        const isCurrent = idx === stageIdx;
-                        return (
-                          <div key={s.stage} className="flex-1 flex items-center">
-                            <div
-                              title={`${s.labelTh} (${s.progressPercent}%)`}
-                              className={`h-2 flex-1 rounded-full transition-all ${
-                                isPast
-                                  ? 'bg-emerald-500'
-                                  : isCurrent
-                                  ? `${s.dotColor} ring-2 ring-indigo-200`
-                                  : 'bg-slate-200'
-                              }`}
-                            />
-                            {idx < PROJECT_STAGES_CONFIG.length - 1 && <div className="w-1" />}
-                          </div>
-                        );
-                      })}
-                    </div>
+                      {/* Soft luminous hover sheen */}
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-indigo-950/40 via-transparent to-white/10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"
+                      />
 
-                    <div className="flex items-center justify-between text-[10px] text-slate-500 mt-1">
-                      <span className="truncate">{stageMeta.labelTh}</span>
-                      {stageIdx < stageOrder.length - 1 && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleAdvanceStage(proj);
-                          }}
-                          className="font-bold text-indigo-600 hover:text-indigo-800 transition-colors ml-2 shrink-0 flex items-center gap-0.5 cursor-pointer"
-                          title="คลิกเพื่อเลื่อนระดับการเติบโตของโครงงานนี้"
+                      {/* Tool Badge */}
+                      <div className="absolute top-2.5 right-2.5 px-2.5 py-1 bg-black/75 group-hover:bg-indigo-600/90 backdrop-blur-sm rounded-lg text-[11px] font-bold text-white shadow-sm group-hover:-translate-y-0.5 transition-all duration-300 ease-out">
+                        {proj.tool}
+                      </div>
+
+                      {/* Stage Badge on Thumbnail */}
+                      <div className="absolute top-2.5 left-2.5 group-hover:-translate-y-0.5 group-hover:scale-105 transition-transform duration-300 ease-out">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black shadow-sm ${stageMeta.badgeColor}`}
                         >
-                          <span>ก้าวสู่ขั้นต่อไป</span>
-                          <ArrowRight className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Content */}
-                  <div className="p-5">
-                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mb-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-medium text-slate-700 truncate">{proj.studentName}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="shrink-0">{proj.grade}</span>
-                      </div>
-                      {canManage(proj) && (
-                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold shrink-0">
-                          {isTeacherAdmin ? 'จัดการได้' : 'ผลงานของฉัน'}
+                          <span className="inline-block group-hover:rotate-12 transition-transform duration-300">
+                            {stageMeta.emoji}
+                          </span>
+                          <span>{stageMeta.labelShort}</span>
                         </span>
+                      </div>
+
+                      {/* Cute hover peek prompt */}
+                      <div className="pointer-events-none absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-xl bg-white/90 backdrop-blur-sm text-indigo-700 text-[10px] font-bold shadow-sm opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 ease-out flex items-center gap-1">
+                        <Sparkles className="w-3 h-3 text-amber-500" />
+                        <span>คลิกดูรายละเอียด</span>
+                      </div>
+
+                      {/* Multi-image indicator */}
+                      {proj.images && proj.images.length > 1 && (
+                        <div className="absolute bottom-2.5 right-2.5 px-2 py-0.5 bg-black/70 backdrop-blur-sm rounded-md text-[10px] font-semibold text-white flex items-center gap-1 group-hover:-translate-y-0.5 transition-transform duration-300">
+                          <span>📷 {proj.images.length} ภาพ</span>
+                        </div>
                       )}
                     </div>
 
-                    <h4 className="text-base font-bold text-slate-900 group-hover:text-indigo-600 transition-colors mb-2 line-clamp-1">
-                      {proj.title}
-                    </h4>
-
-                    <p className="text-xs text-slate-600 leading-relaxed line-clamp-2 mb-3">
-                      {proj.description}
-                    </p>
-
-                    {proj.projectUrl && (
-                      <div className="mb-3">
-                        <a
-                          href={proj.projectUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-1 text-[11px] text-indigo-600 hover:text-indigo-800 font-semibold bg-indigo-50 px-2.5 py-1 rounded-lg transition-colors"
-                        >
-                          <ExternalLink className="w-3 h-3" />
-                          <span>เปิดดูโครงงานจริง</span>
-                        </a>
+                    {/* Visual Progress Timeline Stepper on Card */}
+                    <div className="px-5 pt-3.5 pb-2 bg-slate-50/70 group-hover:bg-indigo-50/45 border-b border-slate-100 group-hover:border-indigo-100/80 transition-colors duration-300">
+                      <div className="flex items-center justify-between text-[11px] mb-1.5">
+                        <span className="font-bold text-slate-700 flex items-center gap-1">
+                          <TrendingUp className="w-3.5 h-3.5 text-indigo-600 group-hover:scale-110 transition-transform duration-300" />
+                          <span>ไทม์ไลน์การเติบโต:</span>
+                        </span>
+                        <span className="font-bold text-slate-900 font-mono text-[10px]">
+                          ขั้นที่ {stageMeta.stepNumber}/4 ({stageMeta.progressPercent}%)
+                        </span>
                       </div>
-                    )}
 
-                    {/* Interactive clickable tags for instant filtering */}
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                      {proj.tags.map((rawTag, idx) => {
-                        const cleanTag = normalizeShowcaseTag(rawTag);
-                        if (!cleanTag) return null;
-                        const isTagActive = selectedTags.includes(cleanTag.toLowerCase());
-                        return (
+                      {/* 4 Connected Dots Indicator */}
+                      <div className="flex items-center gap-1 relative my-1">
+                        {PROJECT_STAGES_CONFIG.map((s, idx) => {
+                          const isPast = idx < stageIdx;
+                          const isCurrent = idx === stageIdx;
+                          return (
+                            <div key={s.stage} className="flex-1 flex items-center">
+                              <div
+                                title={`${s.labelTh} (${s.progressPercent}%)`}
+                                className={`h-2 flex-1 rounded-full transition-all duration-300 ${
+                                  isPast
+                                    ? 'bg-emerald-500'
+                                    : isCurrent
+                                    ? `${s.dotColor} ring-2 ring-indigo-200 group-hover:ring-indigo-300`
+                                    : 'bg-slate-200'
+                                }`}
+                              />
+                              {idx < PROJECT_STAGES_CONFIG.length - 1 && <div className="w-1" />}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex items-center justify-between text-[10px] text-slate-500 mt-1">
+                        <span className="truncate">{stageMeta.labelTh}</span>
+                        {stageIdx < stageOrder.length - 1 && (
                           <button
-                            key={`${cleanTag}_${idx}`}
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              toggleTagFilter(cleanTag);
+                              handleAdvanceStage(proj);
                             }}
-                            title={`คลิกเพื่อกรองโครงงานที่มีแท็ก #${cleanTag}`}
-                            className={`px-2 py-0.5 rounded-md font-medium transition-colors cursor-pointer ${
-                              isTagActive
-                                ? 'bg-indigo-100 text-indigo-800 font-bold ring-1 ring-indigo-300'
-                                : 'text-slate-500 hover:text-indigo-700 hover:bg-indigo-50'
-                            }`}
+                            className="group/advance font-bold text-indigo-600 hover:text-indigo-800 transition-colors ml-2 shrink-0 flex items-center gap-0.5 cursor-pointer"
+                            title="คลิกเพื่อเลื่อนระดับการเติบโตของโครงงานนี้"
                           >
-                            #{cleanTag}
+                            <span>ก้าวสู่ขั้นต่อไป</span>
+                            <ArrowRight className="w-3 h-3 group-hover/advance:translate-x-0.5 transition-transform duration-200" />
                           </button>
-                        );
-                      })}
+                        )}
+                      </div>
                     </div>
 
-                    {/* Rubric Score Summary Badge (visible to both teachers and students once graded) */}
-                    {proj.rubricEvaluation && (
-                      <div className="mt-3 p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200 space-y-1">
-                        <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <span className="inline-flex items-center gap-1 font-bold text-emerald-900">
-                            <Award className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                            <span>ผลประเมิน Rubric: {proj.rubricEvaluation.totalScore}/16</span>
-                          </span>
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black">
-                            {proj.rubricEvaluation.levelLabel}
-                          </span>
+                    {/* Content */}
+                    <div className="p-5">
+                      <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mb-1.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-medium text-slate-700 truncate">{proj.studentName}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="shrink-0">{proj.grade}</span>
                         </div>
-                        {proj.rubricEvaluation.teacherFeedback && (
-                          <p className="text-[11px] text-emerald-800 line-clamp-2 leading-snug">
-                            &quot;{proj.rubricEvaluation.teacherFeedback}&quot;
-                          </p>
+                        {canManage(proj) && (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold shrink-0">
+                            {isTeacherAdmin ? 'จัดการได้' : 'ผลงานของฉัน'}
+                          </span>
                         )}
                       </div>
-                    )}
 
-                    {/* Owner / Teacher Action Bar (Rubric Grading + Edit & Delete) */}
-                    {((isTeacherAdmin && onGradeProjectRubric) ||
-                      (canManage(proj) && (onEditProject || onDeleteProject))) && (
-                      <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-end gap-1.5">
-                        {confirmDeleteId === proj.id ? (
-                          <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-xl text-[11px]">
-                            <span className="font-bold text-rose-700">ยืนยันลบผลงานนี้?</span>
+                      <h4 className="text-base font-bold text-slate-900 group-hover:text-indigo-600 transition-colors duration-200 mb-2 line-clamp-1">
+                        {proj.title}
+                      </h4>
+
+                      <p className="text-xs text-slate-600 leading-relaxed line-clamp-2 mb-3">
+                        {proj.description}
+                      </p>
+
+                      {proj.projectUrl && (
+                        <div className="mb-3">
+                          <a
+                            href={proj.projectUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 text-[11px] text-indigo-600 hover:text-indigo-800 font-semibold bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded-lg hover:-translate-y-0.5 transition-all duration-200"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>เปิดดูโครงงานจริง</span>
+                          </a>
+                        </div>
+                      )}
+
+                      {/* Interactive clickable tags for instant filtering */}
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        {proj.tags.map((rawTag, idx) => {
+                          const cleanTag = normalizeShowcaseTag(rawTag);
+                          if (!cleanTag) return null;
+                          const isTagActive = selectedTags.includes(cleanTag.toLowerCase());
+                          return (
                             <button
+                              key={`${cleanTag}_${idx}`}
                               type="button"
-                              onClick={() => handleConfirmDelete(proj.id)}
-                              className="px-2 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleTagFilter(cleanTag);
+                              }}
+                              title={`คลิกเพื่อกรองโครงงานที่มีแท็ก #${cleanTag}`}
+                              className={`px-2 py-0.5 rounded-md font-medium hover:-translate-y-0.5 active:scale-95 transition-all duration-200 cursor-pointer ${
+                                isTagActive
+                                  ? 'bg-indigo-100 text-indigo-800 font-bold ring-1 ring-indigo-300'
+                                  : 'text-slate-500 hover:text-indigo-700 hover:bg-indigo-50'
+                              }`}
                             >
-                              ลบเลย
+                              #{cleanTag}
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 font-semibold cursor-pointer"
-                            >
-                              ยกเลิก
-                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Rubric Score Summary Badge (visible to both teachers and students once graded) */}
+                      {proj.rubricEvaluation && (
+                        <div className="mt-3 p-2.5 rounded-xl bg-emerald-50/80 group-hover:bg-emerald-50 border border-emerald-200 transition-colors duration-300 space-y-1">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="inline-flex items-center gap-1 font-bold text-emerald-900">
+                              <Award className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                              <span>ผลประเมิน Rubric: {proj.rubricEvaluation.totalScore}/16</span>
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black">
+                              {proj.rubricEvaluation.levelLabel}
+                            </span>
                           </div>
-                        ) : (
-                          <>
-                            {isTeacherAdmin && onGradeProjectRubric && (
+                          {proj.rubricEvaluation.teacherFeedback && (
+                            <p className="text-[11px] text-emerald-800 line-clamp-2 leading-snug">
+                              &quot;{proj.rubricEvaluation.teacherFeedback}&quot;
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Owner / Teacher Action Bar (Rubric Grading + Edit & Delete) */}
+                      {((isTeacherAdmin && onGradeProjectRubric) ||
+                        (canManage(proj) && (onEditProject || onDeleteProject))) && (
+                        <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-end gap-1.5">
+                          {confirmDeleteId === proj.id ? (
+                            <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-xl text-[11px]">
+                              <span className="font-bold text-rose-700">ยืนยันลบผลงานนี้?</span>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  soundEffects.playClick();
-                                  setRubricProjectId(proj.id);
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-[11px] transition-colors cursor-pointer"
+                                onClick={() => handleConfirmDelete(proj.id)}
+                                className="px-2 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold active:scale-95 transition-all cursor-pointer"
                               >
-                                <ClipboardCheck className="w-3 h-3" />
-                                <span>
-                                  {proj.rubricEvaluation
-                                    ? `แก้ไข Rubric (${proj.rubricEvaluation.totalScore}/16)`
-                                    : 'ให้คะแนน Rubric'}
-                                </span>
+                                ลบเลย
                               </button>
-                            )}
-                            {canManage(proj) && onEditProject && (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  soundEffects.playClick();
-                                  onEditProject(proj);
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[11px] transition-colors cursor-pointer"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 font-semibold active:scale-95 transition-all cursor-pointer"
                               >
-                                <Pencil className="w-3 h-3" />
-                                <span>แก้ไขผลงาน</span>
+                                ยกเลิก
                               </button>
-                            )}
-                            {canManage(proj) && onDeleteProject && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  soundEffects.playClick();
-                                  setConfirmDeleteId(proj.id);
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] transition-colors cursor-pointer"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                <span>ลบผลงาน</span>
-                              </button>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    )}
+                            </div>
+                          ) : (
+                            <>
+                              {isTeacherAdmin && onGradeProjectRubric && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    soundEffects.playClick();
+                                    setRubricProjectId(proj.id);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-[11px] hover:-translate-y-0.5 active:scale-95 transition-all duration-200 cursor-pointer"
+                                >
+                                  <ClipboardCheck className="w-3 h-3" />
+                                  <span>
+                                    {proj.rubricEvaluation
+                                      ? `แก้ไข Rubric (${proj.rubricEvaluation.totalScore}/16)`
+                                      : 'ให้คะแนน Rubric'}
+                                  </span>
+                                </button>
+                              )}
+                              {canManage(proj) && onEditProject && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    soundEffects.playClick();
+                                    onEditProject(proj);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[11px] hover:-translate-y-0.5 active:scale-95 transition-all duration-200 cursor-pointer"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  <span>แก้ไขผลงาน</span>
+                                </button>
+                              )}
+                              {canManage(proj) && onDeleteProject && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    soundEffects.playClick();
+                                    setConfirmDeleteId(proj.id);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] hover:-translate-y-0.5 active:scale-95 transition-all duration-200 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>ลบผลงาน</span>
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
 
-                {/* Card Footer Actions */}
-                <div className="px-5 py-3.5 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <button
-                    type="button"
-                    onClick={() => onLikeProject(proj.id)}
-                    className={`flex items-center gap-1.5 font-bold transition-colors cursor-pointer ${
-                      isLiked ? 'text-rose-600' : 'text-slate-500 hover:text-rose-600'
-                    }`}
-                  >
-                    <Heart className={`w-4 h-4 ${isLiked ? 'fill-rose-600' : ''}`} />
-                    <span className="tabular-nums">{proj.likes}</span>
-                  </button>
-
-                  <div className="flex items-center gap-2">
+                  {/* Card Footer Actions */}
+                  <div className="px-5 py-3.5 bg-slate-50/80 group-hover:bg-indigo-50/40 border-t border-slate-100 group-hover:border-indigo-100/80 transition-colors duration-300 flex items-center justify-between text-xs">
                     <button
                       type="button"
-                      onClick={() => setSelectedDetailProject(proj)}
-                      className="text-slate-700 hover:text-indigo-600 font-bold text-xs px-2.5 py-1 rounded-lg hover:bg-white transition-all cursor-pointer"
+                      onClick={() => onLikeProject(proj.id)}
+                      className={`group/like flex items-center gap-1.5 font-bold hover:scale-110 active:scale-90 transition-all duration-200 cursor-pointer ${
+                        isLiked ? 'text-rose-600' : 'text-slate-500 hover:text-rose-600'
+                      }`}
                     >
-                      ดูแนวคิด &amp; ไทม์ไลน์
+                      <Heart
+                        className={`w-4 h-4 transition-transform duration-200 group-hover/like:scale-110 ${
+                          isLiked ? 'fill-rose-600' : ''
+                        }`}
+                      />
+                      <span className="tabular-nums">{proj.likes}</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => onSelectProjectForReview(proj)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-lg font-bold text-xs transition-colors cursor-pointer"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5" />
-                      <span>ให้คำชม (2 Stars)</span>
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDetailProject(proj)}
+                        className="text-slate-700 hover:text-indigo-600 font-bold text-xs px-2.5 py-1 rounded-lg hover:bg-white hover:shadow-xs hover:-translate-y-0.5 active:scale-95 transition-all duration-200 cursor-pointer"
+                      >
+                        ดูแนวคิด &amp; ไทม์ไลน์
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onSelectProjectForReview(proj)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white rounded-lg font-bold text-xs hover:-translate-y-0.5 hover:shadow-sm active:scale-95 transition-all duration-200 cursor-pointer"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>ให้คำชม (2 Stars)</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

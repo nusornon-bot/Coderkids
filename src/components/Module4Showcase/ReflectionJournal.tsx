@@ -5,6 +5,8 @@ import { BookOpen, CheckCircle2, Award, ArrowRight } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 interface ReflectionJournalProps {
+  defaultStudentName?: string;
+  defaultGrade?: string;
   onComplete: () => void;
   addPoints: (points: number) => void;
   onOpenCertificate: () => void;
@@ -13,6 +15,8 @@ interface ReflectionJournalProps {
 }
 
 export const ReflectionJournal: React.FC<ReflectionJournalProps> = ({
+  defaultStudentName = '',
+  defaultGrade = '',
   onComplete,
   addPoints,
   onOpenCertificate,
@@ -26,8 +30,8 @@ export const ReflectionJournal: React.FC<ReflectionJournalProps> = ({
   const [challenge1, setChallenge1] = useState('การเขียนลูปให้หุ่นยนต์เดินเลี้ยวหลบสิ่งกีดขวางในเขาวงกตโดยไม่ชนกำแพง');
   const [challenge2, setChallenge2] = useState('การตั้งค่าองศาการหมุนของตัวละครแมว Scratch เพื่อให้วาดรูปดาวได้พอดี 360 องศา');
   const [futureIdea, setFutureIdea] = useState('อยากสร้างโครงงานเครื่องให้อาหารสัตว์เลี้ยงอัตโนมัติที่สั่งงานผ่านอินเทอร์เน็ตได้');
-  const [studentName, setStudentName] = useState('');
-  const [schoolName, setSchoolName] = useState('');
+  const [studentName, setStudentName] = useState(defaultStudentName);
+  const [gradeLevel, setGradeLevel] = useState(defaultGrade);
   const [isSaved, setIsSaved] = useState(false);
 
   // Rubric Scores (1 to 4)
@@ -93,12 +97,12 @@ export const ReflectionJournal: React.FC<ReflectionJournalProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">โรงเรียน / สถาบันการศึกษา</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">ระดับชั้น</label>
               <input
                 type="text"
-                value={schoolName}
-                onChange={(e) => setSchoolName(e.target.value)}
-                placeholder="เช่น โรงเรียนวิทยาศาสตร์จุฬาภรณราชวิทยาลัย"
+                value={gradeLevel}
+                onChange={(e) => setGradeLevel(e.target.value)}
+                placeholder="เช่น ป.4/1, ป.5/2, ป.6/1"
                 className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
               />
             </div>

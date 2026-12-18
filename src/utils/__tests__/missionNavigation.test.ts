@@ -168,7 +168,17 @@ describe('missionNavigation', () => {
     expect(afterLastSafety.moduleKey).toBe('thinking');
     expect(afterLastSafety.subTab).toBe('pillars');
 
-    const afterLastShowcase = getNextMissionStep('showcase', 'dataLab');
+    const afterReviews = getNextMissionStep('showcase', 'reviews');
+    expect(afterReviews.type).toBe('subTab');
+    expect(afterReviews.moduleKey).toBe('showcase');
+    expect(afterReviews.subTab).toBe('dataLab');
+
+    const afterDataLab = getNextMissionStep('showcase', 'dataLab');
+    expect(afterDataLab.type).toBe('subTab');
+    expect(afterDataLab.moduleKey).toBe('showcase');
+    expect(afterDataLab.subTab).toBe('dailyJournal');
+
+    const afterLastShowcase = getNextMissionStep('showcase', 'reflection');
     expect(afterLastShowcase.type).toBe('module');
     expect(afterLastShowcase.moduleKey).toBe('learningMap');
   });
