@@ -1,0 +1,34 @@
+# ============================================================================
+# Coder Kids — Apache .htaccess for PHP 8 + MySQL Shared Hosting
+# ============================================================================
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # Pass Authorization: Bearer header to PHP-FPM / FastCGI / CGI
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+  # Block direct web access to private server files & directories
+  RewriteRule ^(config\.php|config\.example\.php|schema\.sql|README_DEPLOY_PHP_MYSQL\.md)$ - [F,L]
+  RewriteRule ^lib(/.*)?$ - [F,L]
+  RewriteRule ^api/handlers(/.*)?$ - [F,L]
+
+  # Route all /api/* requests to the PHP API front controller
+  RewriteRule ^api/(.*)$ api/index.php?route=$1 [QSA,L]
+
+  # Serve existing static files (JS, CSS, images, fonts) directly
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # React SPA fallback: send all client-side routes to index.html
+  RewriteRule ^ index.html [L]
+</IfModule>
+
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>

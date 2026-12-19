@@ -13,7 +13,8 @@
     "lint": "tsc --noEmit",
     "test": "vitest run",
     "preview:cloudflare": "npm run build && npx wrangler dev",
-    "deploy:cloudflare": "npm run build && npx wrangler deploy"
+    "deploy:cloudflare": "npm run build && npx wrangler deploy",
+    "build:php": "VITE_BACKEND_MODE=php vite build"
   },
   "dependencies": {
     "@google/genai": "^3.3.0",

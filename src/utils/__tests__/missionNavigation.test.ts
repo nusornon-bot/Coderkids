@@ -1,14 +1,40 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ALL_CURRICULUM_GRADES,
+  computeAllGradesCertificateStatus,
+  computeGradeCurriculumProgress,
   findSubMissionByActivityId,
   findSubMissionMeta,
   getModuleMissionStats,
+  getModuleSubMissionsForGrade,
   getNextMissionStep,
   getSubMissionProgress,
   hasCompletedSubMission,
   makeSubPartDoneKey,
   MODULE_SUBMISSIONS,
+  normalizeCurriculumGrade,
+  type CoreModuleKey,
+  type CurriculumGradeLevel,
 } from '../missionNavigation.ts';
+
+function collectAllDoneKeysForGrades(grades: readonly CurriculumGradeLevel[]): string[] {
+  const keys: string[] = [];
+  const moduleKeys: CoreModuleKey[] = ['safety', 'thinking', 'codingLab', 'showcase'];
+  for (const mk of moduleKeys) {
+    for (const meta of MODULE_SUBMISSIONS[mk]) {
+      if (!grades.includes(meta.gradeLevel)) continue;
+      keys.push(meta.doneKey);
+      if (meta.requiredActivityIds?.length) {
+        for (const reqId of meta.requiredActivityIds) {
+          keys.push(makeSubPartDoneKey(reqId));
+        }
+      } else {
+        keys.push(makeSubPartDoneKey(meta.activityKey));
+      }
+    }
+  }
+  return keys;
+}
 
 describe('missionNavigation', () => {
   it('detects single-part completion via lifetime mission_done keys, sub_done keys, or daily_mod keys', () => {
@@ -195,4 +221,127 @@ describe('missionNavigation', () => {
       'นับถอยหลังปล่อยจรวด'
     );
   });
+
+  it('normalizes Thai grade strings cleanly without misreading room numbers', () => {
+    expect(normalizeCurriculumGrade('ป.4/5')).toBe('ป.4');
+    expect(normalizeCurriculumGrade('ป.5/6')).toBe('ป.5');
+    expect(normalizeCurriculumGrade('ป.6/1')).toBe('ป.6');
+    expect(normalizeCurriculumGrade('', 'ป.4')).toBe('ป.4');
+  });
+
+  it('locks module sub-missions strictly by cumulative grade level (ป.4 -> ป.5 -> ป.6)', () => {
+    // ป.4 sees only ป.4 missions (8 total)
+    expect(getModuleSubMissionsForGrade('safety', 'ป.4').map((m) => m.subTab)).toEqual([
+      'pdpaLab',
+      'pdpa',
+      'password',
+    ]);
+    expect(getModuleSubMissionsForGrade('thinking', 'ป.4').map((m) => m.subTab)).toEqual([
+      'pillars',
+      'puzzle',
+    ]);
+    expect(getModuleSubMissionsForGrade('codingLab', 'ป.4').map((m) => m.subTab)).toEqual([
+      'scratch',
+    ]);
+    expect(getModuleSubMissionsForGrade('showcase', 'ป.4').map((m) => m.subTab)).toEqual([
+      'gallery',
+      'dailyJournal',
+    ]);
+    expect(findSubMissionMeta('safety', 'searchLab', 'ป.4')).toBeUndefined();
+    expect(findSubMissionMeta('codingLab', 'microbit', 'ป.4')).toBeUndefined();
+
+    // ป.4 next step after 'password' jumps directly to thinking -> pillars
+    const p4AfterPassword = getNextMissionStep('safety', 'password', 'ป.4');
+    expect(p4AfterPassword.type).toBe('module');
+    expect(p4AfterPassword.moduleKey).toBe('thinking');
+    expect(p4AfterPassword.subTab).toBe('pillars');
+
+    // ป.4 next step after 'dailyJournal' jumps to learningMap
+    const p4AfterDailyJournal = getNextMissionStep('showcase', 'dailyJournal', 'ป.4');
+    expect(p4AfterDailyJournal.type).toBe('module');
+    expect(p4AfterDailyJournal.moduleKey).toBe('learningMap');
+
+    // ป.5 sees cumulative ป.4 + ป.5 (17 total: 5 + 4 + 4 + 4), sorted ป.4 first then ป.5
+    const p5Safety = getModuleSubMissionsForGrade('safety', 'ป.5');
+    expect(p5Safety.map((m) => m.subTab)).toEqual([
+      'pdpaLab',
+      'pdpa',
+      'password',
+      'netiquette',
+      'quiz',
+    ]);
+    expect(getModuleSubMissionsForGrade('thinking', 'ป.5')).toHaveLength(4);
+    expect(getModuleSubMissionsForGrade('codingLab', 'ป.5')).toHaveLength(4);
+    expect(getModuleSubMissionsForGrade('showcase', 'ป.5')).toHaveLength(4);
+    expect(findSubMissionMeta('codingLab', 'debugLab', 'ป.5')).toBeUndefined();
+
+    // ป.6 sees all 23 missions cumulatively (8 + 5 + 5 + 5)
+    expect(getModuleSubMissionsForGrade('safety', 'ป.6')).toHaveLength(8);
+    expect(getModuleSubMissionsForGrade('thinking', 'ป.6')).toHaveLength(5);
+    expect(getModuleSubMissionsForGrade('codingLab', 'ป.6')).toHaveLength(5);
+    expect(getModuleSubMissionsForGrade('showcase', 'ป.6')).toHaveLength(5);
+  });
+
+  it('requires cumulative prior-grade missions for ป.5 and ป.6 progress and certificates', () => {
+    const onlyP4Keys = collectAllDoneKeysForGrades(['ป.4']);
+    const onlyP5Keys = collectAllDoneKeysForGrades(['ป.5']);
+    const p4AndP5Keys = collectAllDoneKeysForGrades(['ป.4', 'ป.5']);
+    const allKeys = collectAllDoneKeysForGrades(ALL_CURRICULUM_GRADES);
+
+    // Finishing only ป.4 = 100% for ป.4, 8/17 (47%) for ป.5, 8/23 (35%) for ป.6
+    const p4SummaryWhenP4Done = computeGradeCurriculumProgress(onlyP4Keys, 'ป.4');
+    expect(p4SummaryWhenP4Done.totalCompletedMissions).toBe(8);
+    expect(p4SummaryWhenP4Done.totalRequiredMissions).toBe(8);
+    expect(p4SummaryWhenP4Done.overallPercent).toBe(100);
+    expect(p4SummaryWhenP4Done.isAllCompleted).toBe(true);
+
+    const p5SummaryWhenOnlyP4Done = computeGradeCurriculumProgress(onlyP4Keys, 'ป.5');
+    expect(p5SummaryWhenOnlyP4Done.totalCompletedMissions).toBe(8);
+    expect(p5SummaryWhenOnlyP4Done.totalRequiredMissions).toBe(17);
+    expect(p5SummaryWhenOnlyP4Done.overallPercent).toBe(47);
+    expect(p5SummaryWhenOnlyP4Done.isAllCompleted).toBe(false);
+
+    // Finishing only ป.5 without ป.4 MUST NOT reach 100% for ป.5
+    const p5SummaryWithoutP4 = computeGradeCurriculumProgress(onlyP5Keys, 'ป.5');
+    expect(p5SummaryWithoutP4.totalCompletedMissions).toBe(9);
+    expect(p5SummaryWithoutP4.totalRequiredMissions).toBe(17);
+    expect(p5SummaryWithoutP4.overallPercent).toBe(53);
+    expect(p5SummaryWithoutP4.isAllCompleted).toBe(false);
+
+    // Finishing ป.4 + ป.5 unlocks ป.5 certificate (17/17 = 100%) but NOT ป.6 (17/23 = 74%)
+    const p5StudentCerts = computeAllGradesCertificateStatus(p4AndP5Keys, 'ป.5', false);
+    expect(p5StudentCerts['ป.4'].unlocked).toBe(true);
+    expect(p5StudentCerts['ป.5'].unlocked).toBe(true);
+    expect(p5StudentCerts['ป.5'].percent).toBe(100);
+    expect(p5StudentCerts['ป.6'].unlocked).toBe(false);
+    expect(p5StudentCerts['ป.6'].isGradeLockedOut).toBe(true);
+
+    // ป.4 student cannot unlock ป.5 / ป.6 tracks even with extra keys
+    const p4StudentCerts = computeAllGradesCertificateStatus(allKeys, 'ป.4', false);
+    expect(p4StudentCerts['ป.4'].unlocked).toBe(true);
+    expect(p4StudentCerts['ป.5'].unlocked).toBe(false);
+    expect(p4StudentCerts['ป.5'].isGradeLockedOut).toBe(true);
+    expect(p4StudentCerts['ป.6'].unlocked).toBe(false);
+    expect(p4StudentCerts['ป.6'].isGradeLockedOut).toBe(true);
+
+    // ป.6 student requires all 23 missions (ป.4 + ป.5 + ป.6) to unlock Master ป.6 certificate
+    const p6PartialCerts = computeAllGradesCertificateStatus(p4AndP5Keys, 'ป.6', false);
+    expect(p6PartialCerts['ป.6'].unlocked).toBe(false);
+    expect(p6PartialCerts['ป.6'].completedMissions).toBe(17);
+    expect(p6PartialCerts['ป.6'].requiredMissions).toBe(23);
+    expect(p6PartialCerts['ป.6'].percent).toBe(74);
+
+    const p6FullCerts = computeAllGradesCertificateStatus(allKeys, 'ป.6', false);
+    expect(p6FullCerts['ป.4'].unlocked).toBe(true);
+    expect(p6FullCerts['ป.5'].unlocked).toBe(true);
+    expect(p6FullCerts['ป.6'].unlocked).toBe(true);
+    expect(p6FullCerts['ป.6'].percent).toBe(100);
+
+    // Teacher Admin can preview/print all tracks regardless of activity state
+    const teacherCerts = computeAllGradesCertificateStatus([], 'ป.4', true);
+    expect(teacherCerts['ป.4'].unlocked).toBe(true);
+    expect(teacherCerts['ป.5'].unlocked).toBe(true);
+    expect(teacherCerts['ป.6'].unlocked).toBe(true);
+  });
 });
+

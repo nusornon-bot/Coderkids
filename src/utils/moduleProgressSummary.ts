@@ -1,4 +1,8 @@
 import type { PointTransaction } from '../types/index.ts';
+import {
+  computeGradeCurriculumProgress,
+  type CurriculumGradeLevel,
+} from './missionNavigation.ts';
 
 export interface ModuleProgressState {
   safety: boolean;
@@ -17,17 +21,29 @@ export interface OverallModuleItem {
   subtitle: string;
   done: boolean;
   isNextUp: boolean;
+  completedMissions?: number;
+  requiredMissions?: number;
+  missionPercent?: number;
 }
 
 export interface OverallModuleProgressSummary {
   completedCount: number;
   totalCount: number;
   progressPercent: number;
+  totalCompletedMissions?: number;
+  totalRequiredMissions?: number;
+  gradeLevel?: CurriculumGradeLevel;
+  requirementLabel?: string;
   encouragementText: string;
   nextModuleKey: ModuleProgressKey | null;
   nextModuleTitle: string | null;
   isAllCompleted: boolean;
   modules: OverallModuleItem[];
+}
+
+export interface GradeProgressOptions {
+  claimedActivities?: readonly string[];
+  gradeLevel?: CurriculumGradeLevel;
 }
 
 const MODULE_META: Array<{
@@ -86,44 +102,94 @@ const MODULE_CARD_META: Record<
   showcase: { txCategory: 'showcase', standardCode: 'ว 4.2 ป.4–ป.6/3–4', targetActivities: 3 },
 };
 
+const MODULE_GRADE_STANDARD_CODES: Record<CurriculumGradeLevel, Record<ModuleProgressKey, string>> = {
+  'ป.4': {
+    safety: 'ว 4.2 ป.4/5',
+    thinking: 'ว 4.2 ป.4/1',
+    codingLab: 'ว 4.2 ป.4/2',
+    showcase: 'ว 4.2 ป.4/4',
+  },
+  'ป.5': {
+    safety: 'ว 4.2 ป.4–ป.5/5',
+    thinking: 'ว 4.2 ป.4–ป.5/1',
+    codingLab: 'ว 4.2 ป.4–ป.5/2',
+    showcase: 'ว 4.2 ป.4–ป.5/4',
+  },
+  'ป.6': {
+    safety: 'ว 4.2 ป.4–ป.6/3–4',
+    thinking: 'ว 4.2 ป.4–ป.6/1',
+    codingLab: 'ว 4.2 ป.4–ป.6/2',
+    showcase: 'ว 4.2 ป.4–ป.6/3–4',
+  },
+};
+
 export function computeOverallModuleProgressSummary(
-  moduleProgress: ModuleProgressState
+  moduleProgress: ModuleProgressState,
+  options?: GradeProgressOptions
 ): OverallModuleProgressSummary {
-  const safeProgress: ModuleProgressState = {
-    safety: Boolean(moduleProgress?.safety),
-    thinking: Boolean(moduleProgress?.thinking),
-    codingLab: Boolean(moduleProgress?.codingLab),
-    showcase: Boolean(moduleProgress?.showcase),
-  };
+  const gradeSummary =
+    options?.gradeLevel && Array.isArray(options?.claimedActivities)
+      ? computeGradeCurriculumProgress(options.claimedActivities, options.gradeLevel)
+      : null;
+
+  const safeProgress: ModuleProgressState = gradeSummary
+    ? {
+        safety: gradeSummary.modules.safety.isDone,
+        thinking: gradeSummary.modules.thinking.isDone,
+        codingLab: gradeSummary.modules.codingLab.isDone,
+        showcase: gradeSummary.modules.showcase.isDone,
+      }
+    : {
+        safety: Boolean(moduleProgress?.safety),
+        thinking: Boolean(moduleProgress?.thinking),
+        codingLab: Boolean(moduleProgress?.codingLab),
+        showcase: Boolean(moduleProgress?.showcase),
+      };
 
   const firstIncomplete = MODULE_META.find((m) => !safeProgress[m.key]) || null;
 
-  const modules: OverallModuleItem[] = MODULE_META.map((m) => ({
-    ...m,
-    done: safeProgress[m.key],
-    isNextUp: firstIncomplete?.key === m.key,
-  }));
+  const modules: OverallModuleItem[] = MODULE_META.map((m) => {
+    const gradeMod = gradeSummary?.modules[m.key];
+    return {
+      ...m,
+      done: safeProgress[m.key],
+      isNextUp: firstIncomplete?.key === m.key,
+      completedMissions: gradeMod?.completedCount,
+      requiredMissions: gradeMod?.totalCount,
+      missionPercent: gradeMod?.percent,
+    };
+  });
 
   const completedCount = modules.filter((m) => m.done).length;
   const totalCount = MODULE_META.length;
-  const progressPercent = Math.round((completedCount / totalCount) * 100);
-  const isAllCompleted = completedCount === totalCount;
+  const progressPercent = gradeSummary
+    ? gradeSummary.overallPercent
+    : Math.round((completedCount / totalCount) * 100);
+  const isAllCompleted = gradeSummary
+    ? gradeSummary.isAllCompleted
+    : completedCount === totalCount;
 
   let encouragementText = 'เริ่มต้นก้าวแรกสู่โลกวิทยาการคำนวณกันเลย!';
-  if (completedCount === 1) {
-    encouragementText = 'เริ่มต้นได้เยี่ยมมาก! ไปต่อโมดูลถัดไปกันเถอะ';
-  } else if (completedCount === 2) {
-    encouragementText = 'เก่งมาก! ผ่านมาครึ่งทางแล้ว อีกนิดเดียว';
-  } else if (completedCount === 3) {
-    encouragementText = 'ยอดเยี่ยม! เหลืออีกเพียง 1 โมดูลก็จะครบแล้ว';
-  } else if (completedCount === 4) {
-    encouragementText = 'สุดยอด! เรียนสำเร็จครบทั้ง 4 โมดูลหลักแล้ว';
+  if (isAllCompleted) {
+    encouragementText = options?.gradeLevel
+      ? `สุดยอด! ผ่านภารกิจหลักสูตรชั้น ${options.gradeLevel} ครบ 100% แล้ว`
+      : 'สุดยอด! เรียนสำเร็จครบทั้ง 4 โมดูลหลักแล้ว';
+  } else if (progressPercent >= 75 || completedCount === 3) {
+    encouragementText = 'ยอดเยี่ยม! เหลืออีกนิดเดียวก็จะปลดล็อกเกียรติบัตรแล้ว';
+  } else if (progressPercent >= 50 || completedCount === 2) {
+    encouragementText = 'เก่งมาก! ผ่านมาครึ่งทางแล้ว ลุยต่อกันเลย';
+  } else if (progressPercent > 0 || completedCount === 1) {
+    encouragementText = 'เริ่มต้นได้เยี่ยมมาก! ทำภารกิจสะสมความก้าวหน้าต่อกันเถอะ';
   }
 
   return {
     completedCount,
     totalCount,
     progressPercent,
+    totalCompletedMissions: gradeSummary?.totalCompletedMissions,
+    totalRequiredMissions: gradeSummary?.totalRequiredMissions,
+    gradeLevel: options?.gradeLevel,
+    requirementLabel: gradeSummary?.requirementLabel,
     encouragementText,
     nextModuleKey: firstIncomplete ? firstIncomplete.key : null,
     nextModuleTitle: firstIncomplete ? firstIncomplete.title : null,
@@ -134,9 +200,10 @@ export function computeOverallModuleProgressSummary(
 
 export function computeModuleCardStats(
   moduleProgress: ModuleProgressState,
-  transactions: readonly Pick<PointTransaction, 'type' | 'amount' | 'category'>[] = []
+  transactions: readonly Pick<PointTransaction, 'type' | 'amount' | 'category'>[] = [],
+  options?: GradeProgressOptions
 ): ModuleCardStatItem[] {
-  const overall = computeOverallModuleProgressSummary(moduleProgress);
+  const overall = computeOverallModuleProgressSummary(moduleProgress, options);
   const earnTxs = Array.isArray(transactions)
     ? transactions.filter((t) => t && t.type === 'earn' && Number.isFinite(t.amount) && t.amount > 0)
     : [];
@@ -147,24 +214,36 @@ export function computeModuleCardStats(
     const xpEarned = matchingTxs.reduce((sum, t) => sum + Math.max(0, Math.round(t.amount)), 0);
     const activityCount = matchingTxs.length;
 
-    const completionPercent = mod.done
-      ? 100
-      : activityCount > 0
-      ? Math.min(85, Math.max(25, Math.round((activityCount / meta.targetActivities) * 85)))
-      : 0;
+    const completionPercent =
+      typeof mod.missionPercent === 'number'
+        ? mod.missionPercent
+        : mod.done
+        ? 100
+        : activityCount > 0
+        ? Math.min(85, Math.max(25, Math.round((activityCount / meta.targetActivities) * 85)))
+        : 0;
+
+    const hasProgress =
+      typeof mod.completedMissions === 'number'
+        ? mod.completedMissions > 0
+        : activityCount > 0;
 
     const statusText = mod.done
       ? 'สำเร็จครบถ้วน'
-      : activityCount > 0
+      : hasProgress
       ? 'กำลังดำเนินการ'
       : mod.isNextUp
       ? 'แนะนำถัดไป'
       : 'รอเริ่มเรียน';
 
+    const standardCode = options?.gradeLevel
+      ? MODULE_GRADE_STANDARD_CODES[options.gradeLevel][mod.key]
+      : meta.standardCode;
+
     return {
       ...mod,
       txCategory: meta.txCategory,
-      standardCode: meta.standardCode,
+      standardCode,
       xpEarned,
       activityCount,
       completionPercent,

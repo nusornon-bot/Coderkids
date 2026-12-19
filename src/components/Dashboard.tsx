@@ -47,6 +47,7 @@ import {
   HeartHandshake,
   School,
   RotateCcw,
+  Lock,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { soundEffects } from '../utils/soundEffects.ts';
@@ -68,6 +69,12 @@ import {
   ClassroomAssignment,
   ShowcaseProject,
 } from '../types/index.ts';
+import {
+  ALL_CURRICULUM_GRADES,
+  type CurriculumGradeLevel,
+  computeGradeCurriculumProgress,
+  normalizeCurriculumGrade,
+} from '../utils/missionNavigation.ts';
 import { computeModuleCardStats } from '../utils/moduleProgressSummary.ts';
 import { TARGET_SPREADSHEET_ID, syncAllToGoogleSheet } from '../services/googleSheetsService.ts';
 import { subscribeVirtualClassroomAssignmentsInFirestore } from '../services/firestoreService.ts';
@@ -136,6 +143,8 @@ interface DashboardProps {
   battlePoints?: LiveBattlePointsState;
   showcaseProjects?: readonly ShowcaseProject[];
   claimedActivities?: readonly string[];
+  curriculumGrade?: CurriculumGradeLevel;
+  onChangeTeacherPreviewGrade?: (grade: CurriculumGradeLevel) => void;
 }
 
 export const getGoalDestination = (goalText: string, category?: string) => {
@@ -302,14 +311,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
   battlePoints,
   showcaseProjects = [],
   claimedActivities,
+  curriculumGrade,
+  onChangeTeacherPreviewGrade,
 }) => {
+  const effectiveCurriculumGrade = curriculumGrade || normalizeCurriculumGrade(profile.grade, 'ป.4');
+  const isTeacherModeActive = Boolean(isAdmin && viewRoleMode === 'teacher');
+
   const [activeCategory, setActiveCategory] = useState<
-    'all' | 'curriculum' | 'labs' | 'onet' | 'stem' | 'progress' | 'teacher'
+    'all' | 'curriculum' | 'progress' | 'project2570' | 'labs' | 'onet' | 'stem' | 'teacher'
   >('all');
   const [showFullCatalogInAll, setShowFullCatalogInAll] = useState(false);
   const [showGoalPicker, setShowGoalPicker] = useState(false);
-  const [gradeFocusFilter, setGradeFocusFilter] = useState<'All' | 'ป.4' | 'ป.5' | 'ป.6'>('All');
-  const [stemGradeFilter, setStemGradeFilter] = useState<'All' | 'ป.4' | 'ป.5' | 'ป.6'>('All');
+  const [gradeFocusFilter, setGradeFocusFilter] = useState<'All' | 'ป.4' | 'ป.5' | 'ป.6'>(effectiveCurriculumGrade);
+  const [stemGradeFilter, setStemGradeFilter] = useState<'All' | 'ป.4' | 'ป.5' | 'ป.6'>(effectiveCurriculumGrade);
   const [stemViewMode, setStemViewMode] = useState<'all' | 'hub' | 'stem5e'>('all');
   const [expandedStemProjectId, setExpandedStemProjectId] = useState<string | null>(null);
   const [expandedStemPackId, setExpandedStemPackId] = useState<string | null>(null);
@@ -406,10 +420,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
     onNavigate(action.moduleKey, action.subSection);
   };
 
+  useEffect(() => {
+    setGradeFocusFilter(effectiveCurriculumGrade);
+    if (!isTeacherModeActive) {
+      setStemGradeFilter(effectiveCurriculumGrade);
+    }
+  }, [effectiveCurriculumGrade, isTeacherModeActive]);
+
   const handleSelectGradeFocus = (grade: 'All' | 'ป.4' | 'ป.5' | 'ป.6') => {
     soundEffects.play('click');
+    if (!isTeacherModeActive) {
+      setGradeFocusFilter(effectiveCurriculumGrade);
+      setStemGradeFilter(effectiveCurriculumGrade);
+      return;
+    }
     setGradeFocusFilter(grade);
     setStemGradeFilter(grade);
+    if (grade !== 'All') {
+      onChangeTeacherPreviewGrade?.(grade);
+    }
   };
 
   const handleSyncGoogleSheet = async () => {
@@ -440,58 +469,93 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
   };
 
-  const completedCount = Object.values(moduleProgress).filter(Boolean).length;
-  const progressPercent = Math.round((completedCount / 4) * 100);
-  const moduleCardStats = useMemo(
-    () => computeModuleCardStats(moduleProgress, transactions),
-    [moduleProgress, transactions]
+  const activeClaimedList = claimedActivities || [];
+  const gradeCurriculumSummary = useMemo(
+    () => computeGradeCurriculumProgress(activeClaimedList, effectiveCurriculumGrade),
+    [activeClaimedList, effectiveCurriculumGrade]
+  );
+  const effectiveModuleProgress = gradeCurriculumSummary.moduleProgressFlags;
+  const completedCount = gradeCurriculumSummary.completedModulesCount;
+  const progressPercent = gradeCurriculumSummary.overallPercent;
+  const remainingMissionsCount = Math.max(
+    0,
+    gradeCurriculumSummary.totalRequiredMissions - gradeCurriculumSummary.totalCompletedMissions
   );
 
-  // Next Recommended Mission based on student's current step
+  const moduleCardStats = useMemo(
+    () =>
+      computeModuleCardStats(effectiveModuleProgress, transactions, {
+        claimedActivities: activeClaimedList,
+        gradeLevel: effectiveCurriculumGrade,
+      }),
+    [effectiveModuleProgress, transactions, activeClaimedList, effectiveCurriculumGrade]
+  );
+
+  // Next Recommended Mission based on student's grade-locked cumulative progress
   const nextRecommended = useMemo(() => {
-    if (!moduleProgress.safety) {
+    if (!effectiveModuleProgress.safety) {
       return {
         key: 'safety',
-        stepNum: 'ก้าวที่ 1 จาก 4',
+        stepNum: `ก้าวที่ 1 จาก 4 · ชั้น ${effectiveCurriculumGrade}`,
         title: '01. ความปลอดภัยดิจิทัล & กฎหมาย PDPA',
-        desc: 'เริ่มต้นก้าวแรกด้วยการปกป้องข้อมูลส่วนบุคคล สร้างรหัสผ่านที่แข็งแรง และรู้เท่าทันภัยไซเบอร์ก่อนท่องโลกดิจิทัล',
-        badge: 'เริ่มต้นก้าวแรก',
+        desc:
+          effectiveCurriculumGrade === 'ป.4'
+            ? 'เรียนรู้สิทธิ PDPA เบื้องต้น จำแนกข้อมูลส่วนบุคคล และตั้งรหัสผ่านปลอดภัยสำหรับชั้น ป.4'
+            : effectiveCurriculumGrade === 'ป.5'
+            ? 'ทบทวน PDPA/รหัสผ่าน ป.4 ต่อยอดมารยาทดิจิทัล 4 สถานการณ์ และแบบทดสอบเลือกตอบเชิงซ้อน ป.5'
+            : 'ครบทุกช่วงชั้น ป.4–ป.6: PDPA, มารยาทดิจิทัล, สืบค้นข้อมูล ป.6/3, ใบยินยอม PDPA และพลเมืองดิจิทัล 8 ภารกิจ',
+        badge: `หลักสูตร ${effectiveCurriculumGrade}`,
         btnText: 'เริ่มเรียนก้าวที่ 1 (ความปลอดภัยดิจิทัล)',
         gradient: 'from-emerald-600 to-teal-700',
         activeStepIndex: 1,
       };
     }
-    if (!moduleProgress.thinking) {
+    if (!effectiveModuleProgress.thinking) {
       return {
         key: 'thinking',
-        stepNum: 'ก้าวที่ 2 จาก 4',
-        title: '02. การคิดเชิงคำนวณ & ผังงาน Flowchart',
-        desc: 'ฝึกแยกย่อยปัญหา หารูปแบบ คิดเชิงนามธรรม และออกแบบลำดับขั้นตอนอัลกอริทึมด้วยผังงาน',
-        badge: 'ก้าวต่อไปของคุณ',
+        stepNum: `ก้าวที่ 2 จาก 4 · ชั้น ${effectiveCurriculumGrade}`,
+        title: '02. การคิดเชิงคำนวณ & อัลกอริทึม',
+        desc:
+          effectiveCurriculumGrade === 'ป.4'
+            ? 'ฝึก 4 เสาหลักการคิดเชิงคำนวณ และแก้ปัญหาเกมเขาวงกตอัลกอริทึม 5 ด่านสำหรับชั้น ป.4'
+            : effectiveCurriculumGrade === 'ป.5'
+            ? 'ต่อยอดจาก ป.4 สู่การเขียนผังงาน Flowchart และโครงสร้างควบคุม 3 แบบ (เรียงลำดับ-เงื่อนไข-วนซ้ำ)'
+            : 'ครบทุกช่วงชั้น ป.4–ป.6: ผังงาน Flowchart และห้องแล็บตรรกะ Binary Search · OX/Sudoku · สตอรีบอร์ด',
+        badge: `ก้าวต่อไป · ${effectiveCurriculumGrade}`,
         btnText: 'เรียนต่อก้าวที่ 2 (การคิดเชิงคำนวณ)',
         gradient: 'from-sky-600 to-indigo-700',
         activeStepIndex: 2,
       };
     }
-    if (!moduleProgress.codingLab) {
+    if (!effectiveModuleProgress.codingLab) {
       return {
         key: 'codingLab',
-        stepNum: 'ก้าวที่ 3 จาก 4',
+        stepNum: `ก้าวที่ 3 จาก 4 · ชั้น ${effectiveCurriculumGrade}`,
         title: '03. ปฏิบัติการโค้ดดิ้ง Scratch & Micro:bit V2',
-        desc: 'นำวิธีคิดเชิงตรรกะมาต่อบล็อกคำสั่ง Scratch และเขียนโปรแกรมควบคุมเซนเซอร์บนบอร์ดสมองกล Micro:bit V2',
-        badge: 'ลงมือเขียนโค้ดจริง',
-        btnText: 'เข้าห้องแล็บก้าวที่ 3 (Scratch & Micro:bit)',
+        desc:
+          effectiveCurriculumGrade === 'ป.4'
+            ? 'ลงมือต่อบล็อกคำสั่ง Scratch Visual Studio สร้างแอนิเมชันและเหตุการณ์พื้นฐาน ป.4/2'
+            : effectiveCurriculumGrade === 'ป.5'
+            ? 'ต่อยอดจาก Scratch ป.4 สู่บอร์ด Micro:bit V2, Music Synth และคลังโจทย์ตัวอย่างโค้ด 9 ภารกิจ'
+            : 'ครบทุกช่วงชั้น ป.4–ป.6: Scratch, Micro:bit V2, Music Lab, คลังตัวอย่างโค้ด และห้องจับผิด & แก้บั๊กโค้ด ป.6/2',
+        badge: `ลงมือเขียนโค้ด · ${effectiveCurriculumGrade}`,
+        btnText: 'เข้าห้องแล็บก้าวที่ 3 (Coding Lab)',
         gradient: 'from-indigo-600 to-blue-700',
         activeStepIndex: 3,
       };
     }
-    if (!moduleProgress.showcase) {
+    if (!effectiveModuleProgress.showcase) {
       return {
         key: 'showcase',
-        stepNum: 'ก้าวที่ 4 จาก 4',
+        stepNum: `ก้าวที่ 4 จาก 4 · ชั้น ${effectiveCurriculumGrade}`,
         title: '04. สร้างสรรค์โครงงาน & ขอรับเกียรติบัตร',
-        desc: 'สรุปผลการเรียนรู้ด้วยการส่งผลงานโครงงาน แลกเปลี่ยนคำชม 2 Stars & A Wish กับเพื่อน และรับเกียรติบัตร',
-        badge: 'ก้าวสุดท้ายสู่ความสำเร็จ',
+        desc:
+          effectiveCurriculumGrade === 'ป.4'
+            ? 'ส่งผลงานเข้าคลังและบันทึกประจำวัน Daily Journal ให้ครบเพื่อปลดล็อกเกียรติบัตร ป.4'
+            : effectiveCurriculumGrade === 'ป.5'
+            ? 'ส่งผลงาน & Daily Journal (ป.4) พร้อมรีวิวเพื่อน 2 Stars & Wish และประมวลผลข้อมูล ป.5/4 เพื่อปลดล็อกเกียรติบัตร ป.5'
+            : 'ครบภารกิจ ป.4–ป.5 พร้อมสมุดสะท้อนคิด 3-2-1 ระดับ ป.6 เพื่อปลดล็อกเกียรติบัตรขั้นสูง ป.6',
+        badge: `ก้าวสุดท้ายสู่เกียรติบัตร ${effectiveCurriculumGrade}`,
         btnText: 'ไปที่ก้าวที่ 4 (ส่งผลงาน & รับเกียรติบัตร)',
         gradient: 'from-purple-600 to-pink-700',
         activeStepIndex: 4,
@@ -499,15 +563,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
     return {
       key: 'certificate',
-      stepNum: 'สำเร็จครบ 4 ก้าว',
-      title: 'เรียนจบครบทั้ง 4 ก้าวหลักเรียบร้อยแล้ว!',
-      desc: 'ยอดเยี่ยมมาก! คุณผ่านครบทุกบทเรียนหลัก สามารถเปิดรับเกียรติบัตร หรือท้าทายคลังข้อสอบ O-NET 25 ชุดได้เลย',
+      stepNum: `สำเร็จครบหลักสูตร ${effectiveCurriculumGrade}`,
+      title: `เรียนจบครบภารกิจชั้น ${effectiveCurriculumGrade} (${gradeCurriculumSummary.totalCompletedMissions}/${gradeCurriculumSummary.totalRequiredMissions}) แล้ว!`,
+      desc: `ยอดเยี่ยมมาก! คุณผ่านครบทุกภารกิจตามเกณฑ์${gradeCurriculumSummary.requirementLabel} พร้อมเปิดรับเกียรติบัตรชั้น ${effectiveCurriculumGrade} ได้เลย`,
       badge: 'สำเร็จสมบูรณ์ 100%',
-      btnText: 'เปิดดูเกียรติบัตรทางการ',
+      btnText: `เปิดดูเกียรติบัตร ${effectiveCurriculumGrade}`,
       gradient: 'from-amber-600 to-orange-700',
       activeStepIndex: 5,
     };
-  }, [moduleProgress]);
+  }, [effectiveModuleProgress, effectiveCurriculumGrade, gradeCurriculumSummary]);
 
   const moduleStepMeta: Record<
     'safety' | 'thinking' | 'codingLab' | 'showcase',
@@ -520,60 +584,167 @@ export const Dashboard: React.FC<DashboardProps> = ({
       secondaryLabel: string;
       onSecondaryClick: () => void;
     }
-  > = {
-    safety: {
-      stepNum: 'ก้าวที่ 01',
-      stepIndex: 1,
-      topics: [
-        '1. ข้อมูลส่วนบุคคล & สิทธิ PDPA (ป.6/4)',
-        '2. สืบค้นข้อมูล Operators & กรองข่าวจริง (ป.6/3)',
-        '3. แบบทดสอบ PDPA & เลือกตอบเชิงซ้อน',
-      ],
-      primaryDoneLabel: 'ทบทวนก้าวที่ 1',
-      primaryStartLabel: 'เริ่มเรียนก้าวที่ 1',
-      secondaryLabel: 'ฝึกสร้างใบยินยอม PDPA',
-      onSecondaryClick: () => onNavigate('safety', 'pdpaGenerator'),
-    },
-    thinking: {
-      stepNum: 'ก้าวที่ 02',
-      stepIndex: 2,
-      topics: [
-        '1. 4 เสาหลัก CT & ออกแบบ Flowchart',
-        '2. Binary Search · เกม OX & Sudoku (ป.4/1–ป.6/1)',
-        '3. ออกแบบสตอรีบอร์ด & เขาวงกตอัลกอริทึม',
-      ],
-      primaryDoneLabel: 'ทบทวนก้าวที่ 2',
-      primaryStartLabel: 'เข้าเรียนก้าวที่ 2',
-      secondaryLabel: 'ฝึกแก้โจทย์เขาวงกต 3 ด่าน',
-      onSecondaryClick: () => onNavigate('thinking', 'puzzle'),
-    },
-    codingLab: {
-      stepNum: 'ก้าวที่ 03',
-      stepIndex: 3,
-      topics: [
-        '1. ต่อบล็อก Scratch ตัวแปร เงื่อนไข ลูป & Broadcast',
-        '2. ห้องฝึกดีบักโค้ดผู้อื่นทีละบรรทัด (ป.4/2–ป.6/2)',
-        '3. บอร์ดจำลอง Micro:bit V2 & เซนเซอร์',
-      ],
-      primaryDoneLabel: 'ทบทวนก้าวที่ 3',
-      primaryStartLabel: 'เข้าห้องแล็บก้าวที่ 3',
-      secondaryLabel: 'ดูคลังตัวอย่างโจทย์โค้ด',
-      onSecondaryClick: () => onNavigate('codingLab', 'examplesGallery'),
-    },
-    showcase: {
-      stepNum: 'ก้าวที่ 04',
-      stepIndex: 4,
-      topics: [
-        '1. ประมวลผลข้อมูล & ตารางอาหาร 5 วัน (ป.4/4)',
-        '2. โพลสำรวจ แผนที่พื้นที่ & Blog/Web (ป.5/4)',
-        '3. ส่งผลงาน รีวิวเพื่อน & พิมพ์เกียรติบัตร',
-      ],
-      primaryDoneLabel: 'ดูผลงานและเกียรติบัตร',
-      primaryStartLabel: 'เข้าสู่ก้าวที่ 4',
-      secondaryLabel: 'ตรวจสอบสิทธิ์รับเกียรติบัตร',
-      onSecondaryClick: onOpenCertificate,
-    },
-  };
+  > =
+    effectiveCurriculumGrade === 'ป.4'
+      ? {
+          safety: {
+            stepNum: 'ก้าวที่ 01 · ป.4',
+            stepIndex: 1,
+            topics: [
+              '1. จำลองสถานการณ์ PDPA Lab (ป.4/5)',
+              '2. เกมจำแนกข้อมูลส่วนบุคคล (ป.4/5)',
+              '3. แล็บสร้างรหัสผ่านปลอดภัย (Passphrase)',
+            ],
+            primaryDoneLabel: 'ทบทวนก้าวที่ 1',
+            primaryStartLabel: 'เริ่มเรียนก้าวที่ 1',
+            secondaryLabel: 'เข้าแล็บรหัสผ่านปลอดภัย',
+            onSecondaryClick: () => onNavigate('safety', 'password'),
+          },
+          thinking: {
+            stepNum: 'ก้าวที่ 02 · ป.4',
+            stepIndex: 2,
+            topics: [
+              '1. 4 เสาหลักการคิดเชิงคำนวณ (ป.4/1)',
+              '2. เกมเขาวงกตอัลกอริทึม 5 ด่าน (ป.4/1)',
+            ],
+            primaryDoneLabel: 'ทบทวนก้าวที่ 2',
+            primaryStartLabel: 'เข้าเรียนก้าวที่ 2',
+            secondaryLabel: 'ลุยเขาวงกตอัลกอริทึม 5 ด่าน',
+            onSecondaryClick: () => onNavigate('thinking', 'puzzle'),
+          },
+          codingLab: {
+            stepNum: 'ก้าวที่ 03 · ป.4',
+            stepIndex: 3,
+            topics: [
+              '1. Scratch Visual Studio บล็อกพื้นฐาน & ลูป (ป.4/2)',
+            ],
+            primaryDoneLabel: 'ทบทวนก้าวที่ 3',
+            primaryStartLabel: 'เข้าห้องแล็บก้าวที่ 3',
+            secondaryLabel: 'เปิดห้องเรียน Scratch Studio',
+            onSecondaryClick: () => onNavigate('codingLab', 'scratch'),
+          },
+          showcase: {
+            stepNum: 'ก้าวที่ 04 · ป.4',
+            stepIndex: 4,
+            topics: [
+              '1. คลังแสดงผลงานสร้างสรรค์ (ป.4/4)',
+              '2. บันทึกประจำวัน Daily Journal (ป.4/4)',
+            ],
+            primaryDoneLabel: 'ดูผลงานและเกียรติบัตร ป.4',
+            primaryStartLabel: 'เข้าสู่ก้าวที่ 4',
+            secondaryLabel: 'ตรวจสอบสิทธิ์รับเกียรติบัตร ป.4',
+            onSecondaryClick: onOpenCertificate,
+          },
+        }
+      : effectiveCurriculumGrade === 'ป.5'
+      ? {
+          safety: {
+            stepNum: 'ก้าวที่ 01 · ป.4–ป.5',
+            stepIndex: 1,
+            topics: [
+              '1. พื้นฐาน ป.4: PDPA Lab · จำแนกข้อมูล · รหัสผ่าน',
+              '2. มารยาทดิจิทัล 4 สถานการณ์ (ป.5/5)',
+              '3. แบบทดสอบความปลอดภัย & เลือกตอบเชิงซ้อน',
+            ],
+            primaryDoneLabel: 'ทบทวนก้าวที่ 1',
+            primaryStartLabel: 'เริ่มเรียนก้าวที่ 1',
+            secondaryLabel: 'ฝึกสถานการณ์มารยาทดิจิทัล',
+            onSecondaryClick: () => onNavigate('safety', 'netiquette'),
+          },
+          thinking: {
+            stepNum: 'ก้าวที่ 02 · ป.4–ป.5',
+            stepIndex: 2,
+            topics: [
+              '1. พื้นฐาน ป.4: 4 เสาหลัก & เขาวงกต 5 ด่าน',
+              '2. ผังงาน Flowchart 3 ส่วนครบ (ป.5/1)',
+              '3. โครงสร้างควบคุม 3 แบบ (เรียง-เงื่อนไข-วนซ้ำ)',
+            ],
+            primaryDoneLabel: 'ทบทวนก้าวที่ 2',
+            primaryStartLabel: 'เข้าเรียนก้าวที่ 2',
+            secondaryLabel: 'ออกแบบผังงาน Flowchart',
+            onSecondaryClick: () => onNavigate('thinking', 'flowchart'),
+          },
+          codingLab: {
+            stepNum: 'ก้าวที่ 03 · ป.4–ป.5',
+            stepIndex: 3,
+            topics: [
+              '1. พื้นฐาน ป.4: Scratch Visual Studio',
+              '2. บอร์ดจำลอง Micro:bit V2 & Music Lab (ป.5/2)',
+              '3. คลังตัวอย่างโจทย์โค้ด 9 ภารกิจ',
+            ],
+            primaryDoneLabel: 'ทบทวนก้าวที่ 3',
+            primaryStartLabel: 'เข้าห้องแล็บก้าวที่ 3',
+            secondaryLabel: 'ดูคลังตัวอย่างโจทย์โค้ด',
+            onSecondaryClick: () => onNavigate('codingLab', 'examplesGallery'),
+          },
+          showcase: {
+            stepNum: 'ก้าวที่ 04 · ป.4–ป.5',
+            stepIndex: 4,
+            topics: [
+              '1. พื้นฐาน ป.4: คลังผลงาน & บันทึกประจำวัน',
+              '2. กำแพงรีวิวเพื่อน 2 Stars & Wish (ป.5/5)',
+              '3. จัดการข้อมูล & นำเสนอสารสนเทศ (ป.5/4)',
+            ],
+            primaryDoneLabel: 'ดูผลงานและเกียรติบัตร ป.5',
+            primaryStartLabel: 'เข้าสู่ก้าวที่ 4',
+            secondaryLabel: 'ตรวจสอบสิทธิ์รับเกียรติบัตร ป.5',
+            onSecondaryClick: onOpenCertificate,
+          },
+        }
+      : {
+          safety: {
+            stepNum: 'ก้าวที่ 01 · ป.4–ป.6',
+            stepIndex: 1,
+            topics: [
+              '1. พื้นฐาน ป.4–ป.5: PDPA, รหัสผ่าน & มารยาทดิจิทัล',
+              '2. สืบค้นข้อมูล Operators & กรองข่าวจริง (ป.6/3)',
+              '3. หนังสือยินยอม PDPA & พลเมืองดิจิทัล 8 ภารกิจ (ป.6/4)',
+            ],
+            primaryDoneLabel: 'ทบทวนก้าวที่ 1',
+            primaryStartLabel: 'เริ่มเรียนก้าวที่ 1',
+            secondaryLabel: 'ฝึกสร้างใบยินยอม PDPA',
+            onSecondaryClick: () => onNavigate('safety', 'pdpaGenerator'),
+          },
+          thinking: {
+            stepNum: 'ก้าวที่ 02 · ป.4–ป.6',
+            stepIndex: 2,
+            topics: [
+              '1. พื้นฐาน ป.4–ป.5: เสาหลัก, เขาวงกต & Flowchart',
+              '2. Binary Search · เกม OX & Mini Sudoku (ป.6/1)',
+              '3. สตอรีบอร์ดนิทานโต้ตอบ & โจทย์ O-NET',
+            ],
+            primaryDoneLabel: 'ทบทวนก้าวที่ 2',
+            primaryStartLabel: 'เข้าเรียนก้าวที่ 2',
+            secondaryLabel: 'เข้าแล็บตรรกะ & สตอรีบอร์ด ป.6',
+            onSecondaryClick: () => onNavigate('thinking', 'logicLab'),
+          },
+          codingLab: {
+            stepNum: 'ก้าวที่ 03 · ป.4–ป.6',
+            stepIndex: 3,
+            topics: [
+              '1. พื้นฐาน ป.4–ป.5: Scratch, Micro:bit & Music Lab',
+              '2. คลังตัวอย่างโจทย์โค้ด 9 ภารกิจ',
+              '3. ห้องจับผิด & แก้บั๊กโค้ด 5 โจทย์ (ป.6/2)',
+            ],
+            primaryDoneLabel: 'ทบทวนก้าวที่ 3',
+            primaryStartLabel: 'เข้าห้องแล็บก้าวที่ 3',
+            secondaryLabel: 'เข้าห้องจับผิด & แก้บั๊กโค้ด',
+            onSecondaryClick: () => onNavigate('codingLab', 'debugLab'),
+          },
+          showcase: {
+            stepNum: 'ก้าวที่ 04 · ป.4–ป.6',
+            stepIndex: 4,
+            topics: [
+              '1. พื้นฐาน ป.4–ป.5: คลังผลงาน, รีวิว & Data Lab',
+              '2. สมุดสะท้อนคิด 3-2-1 ระดับ ป.6 (ว 4.2 ป.6/3–4)',
+              '3. พิมพ์เกียรติบัตรหลักสูตร ป.6 ครบทุกช่วงชั้น',
+            ],
+            primaryDoneLabel: 'ดูผลงานและเกียรติบัตร ป.6',
+            primaryStartLabel: 'เข้าสู่ก้าวที่ 4',
+            secondaryLabel: 'ตรวจสอบสิทธิ์รับเกียรติบัตร ป.6',
+            onSecondaryClick: onOpenCertificate,
+          },
+        };
 
   return (
     <div className="space-y-8 pb-20">
@@ -633,6 +804,22 @@ export const Dashboard: React.FC<DashboardProps> = ({
             type="button"
             onClick={() => {
               soundEffects.play('click');
+              setActiveCategory('project2570');
+            }}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+              activeCategory === 'project2570'
+                ? 'bg-violet-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Award className={`w-3.5 h-3.5 shrink-0 ${activeCategory === 'project2570' ? 'text-amber-200' : 'text-violet-500 dark:text-violet-400'}`} />
+            <span>3. กิจกรรมโครงการ &amp; ประเมินผล</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              soundEffects.play('click');
               setActiveCategory('labs');
             }}
             className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
@@ -642,7 +829,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             }`}
           >
             <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span>3. ฝึกแล็บ &amp; มินิเกม (20)</span>
+            <span>4. ฝึกแล็บ &amp; มินิเกม (20)</span>
           </button>
 
           <button
@@ -658,7 +845,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             }`}
           >
             <Trophy className={`w-3.5 h-3.5 shrink-0 ${activeCategory === 'onet' ? 'text-amber-200' : 'text-rose-500 dark:text-rose-400'}`} />
-            <span>4. คลังข้อสอบ O-NET (25 ชุด)</span>
+            <span>5. คลังข้อสอบ O-NET (25 ชุด)</span>
           </button>
 
           <button
@@ -674,7 +861,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             }`}
           >
             <Rocket className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-            <span>5. โครงงาน STEM &amp; สะเต็มศึกษา</span>
+            <span>6. โครงงาน STEM &amp; สะเต็มศึกษา</span>
           </button>
 
           {(viewRoleMode === 'teacher' || isAdmin) && (
@@ -691,27 +878,41 @@ export const Dashboard: React.FC<DashboardProps> = ({
               }`}
             >
               <GraduationCap className="w-3.5 h-3.5 text-purple-400 shrink-0" />
-              <span>6. ห้องเรียน &amp; วัดผล · ศูนย์ครู</span>
+              <span>7. ห้องเรียน &amp; วัดผล · ศูนย์ครู</span>
             </button>
           )}
 
-          {/* แถบตัวกรองระดับชั้น ป.4–ป.6 & ปุ่มสลับโหมดผู้เรียน/คุณครู */}
+          {/* แถบระดับชั้นหลักสูตร (ล็อกตามระดับชั้นของนักเรียน หรือเลือกจำลองดูในโหมดคุณครู) */}
           <div className="ml-auto flex flex-wrap items-center gap-1.5 pl-1 border-l border-slate-200 dark:border-slate-800">
-            <span className="text-[11px] font-bold text-slate-400 hidden xl:inline">ชั้น:</span>
-            {(['All', 'ป.4', 'ป.5', 'ป.6'] as const).map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => handleSelectGradeFocus(g)}
-                className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                  gradeFocusFilter === g
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
+            {isTeacherModeActive ? (
+              <>
+                <span className="text-[11px] font-bold text-slate-400 hidden xl:inline whitespace-nowrap">
+                  ดูหลักสูตร:
+                </span>
+                {ALL_CURRICULUM_GRADES.map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => handleSelectGradeFocus(g)}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                      effectiveCurriculumGrade === g
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </>
+            ) : (
+              <span
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[11px] font-bold whitespace-nowrap shrink-0"
+                title={gradeCurriculumSummary.requirementLabel}
               >
-                {g === 'All' ? 'ทุกระดับชั้น' : g}
-              </button>
-            ))}
+                <Lock className="w-3 h-3 shrink-0" />
+                <span>หลักสูตร {effectiveCurriculumGrade}</span>
+              </span>
+            )}
 
             {isTeacherAuthorized && onChangeViewRoleMode && (
               <button
@@ -787,10 +988,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="lg:col-span-7 rounded-3xl bg-slate-900 text-white border border-slate-800 p-6 sm:p-7 flex flex-col justify-between relative overflow-hidden shadow-sm">
             <div className="space-y-5 relative z-10">
               <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold text-indigo-400">หลักสูตรวิทยาการคำนวณ สพฐ. / สสวท. ว 4.2</span>
                   <span aria-hidden="true">·</span>
-                  <span>ระดับชั้น {profile.grade || 'ป.4 – ป.6'}</span>
+                  <span className="inline-flex items-center gap-1 text-slate-200 font-semibold">
+                    {!isTeacherModeActive && <Lock className="w-3 h-3 text-indigo-400 shrink-0" />}
+                    <span>ระดับชั้น {effectiveCurriculumGrade} ({gradeCurriculumSummary.requirementLabel})</span>
+                  </span>
                 </div>
                 <AudioNarratorButton
                   textToRead="ยินดีต้อนรับสู่ห้องเรียนวิทยาการคำนวณ เริ่มต้นเรียนรู้ตามลำดับ 4 ก้าวหลัก ตั้งแต่วิธีดูแลความปลอดภัยดิจิทัล การคิดเชิงคำนวณ การเขียนโค้ด ไปจนถึงการสร้างโครงงานและสอบวัดผล O-NET"
@@ -804,18 +1008,23 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     สวัสดี, {profile.name || 'โปรแกรมเมอร์รุ่นเยาว์'}
                   </h1>
                   <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">
-                    เรียนตามลำดับ: <span className="text-white font-semibold">1. เนื้อหา 4 ก้าว</span> ➔{' '}
+                    เรียนตามลำดับ: <span className="text-white font-semibold">1. เนื้อหา 4 ก้าว ({effectiveCurriculumGrade})</span> ➔{' '}
                     <span className="text-white font-semibold">2. ฝึกแล็บ</span> ➔{' '}
                     <span className="text-white font-semibold">3. สอบ O-NET</span>
                   </p>
                 </div>
 
-                <div className="flex items-baseline gap-3 sm:text-right shrink-0">
-                  <span className="text-3xl sm:text-4xl font-black text-white font-mono tabular-nums leading-none">
-                    {progressPercent}%
-                  </span>
-                  <span className="text-xs text-slate-400 font-mono tabular-nums">
-                    ผ่านแล้ว {completedCount}/4 โมดูล
+                <div className="flex flex-col sm:items-end gap-0.5 shrink-0">
+                  <div className="flex items-baseline gap-2.5">
+                    <span className="text-3xl sm:text-4xl font-black text-white font-mono tabular-nums leading-none">
+                      {progressPercent}%
+                    </span>
+                    <span className="text-xs text-slate-300 font-mono tabular-nums">
+                      {gradeCurriculumSummary.totalCompletedMissions}/{gradeCurriculumSummary.totalRequiredMissions} ภารกิจ
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-slate-400 font-mono tabular-nums">
+                    ผ่านแล้ว {completedCount}/4 โมดูล · หลักสูตร {effectiveCurriculumGrade}
                   </span>
                 </div>
               </div>
@@ -828,7 +1037,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   aria-valuenow={progressPercent}
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  aria-label="ความคืบหน้ารวมหลักสูตร 4 โมดูล"
+                  aria-label={`ความคืบหน้ารวมหลักสูตรชั้น ${effectiveCurriculumGrade}`}
                 >
                   <div
                     className="h-full bg-gradient-to-r from-emerald-400 via-indigo-400 to-purple-400 rounded-full transition-all duration-500 ease-out"
@@ -844,7 +1053,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <span>{profile.unlockedRewardIds?.length || 0} รางวัล</span>
                   </div>
                   <span className="text-slate-400 font-sans">
-                    {completedCount === 4 ? 'ปลดล็อกเกียรติบัตรแล้ว' : `อีก ${4 - completedCount} โมดูลรับเกียรติบัตร`}
+                    {gradeCurriculumSummary.isAllCompleted
+                      ? `ปลดล็อกเกียรติบัตร ${effectiveCurriculumGrade} แล้ว`
+                      : `เหลืออีก ${remainingMissionsCount} ภารกิจเพื่อรับเกียรติบัตร ${effectiveCurriculumGrade}`}
                   </span>
                 </div>
               </div>
@@ -1114,66 +1325,67 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
               <div className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
-                ขั้นตอนที่ 1 ของการเรียนรู้ · ตัวชี้วัด ว 4.2 ป.4–ป.6 (สพฐ. &amp; สสวท.)
+                ขั้นตอนที่ 1 ของการเรียนรู้ · หลักสูตรชั้น {effectiveCurriculumGrade} ({gradeCurriculumSummary.requirementLabel})
               </div>
               <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5">
                 4 ก้าวหลักการเรียนรู้วิทยาการคำนวณ (01 ➔ 04)
               </h2>
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-              {gradeFocusFilter === 'All'
-                ? `ผ่านแล้ว ${completedCount}/4 โมดูล (${progressPercent}%) · เลือกระดับชั้น ป.4–ป.6 จากแถบด้านบนได้`
-                : `กำลังกรองเส้นทางแนะนำชั้น ${gradeFocusFilter}`}
+              ชั้น {effectiveCurriculumGrade} · ผ่านแล้ว {gradeCurriculumSummary.totalCompletedMissions}/{gradeCurriculumSummary.totalRequiredMissions} ภารกิจ ({progressPercent}%)
             </div>
           </div>
 
-          {/* แถบเส้นทางเรียนแนะนำเฉพาะระดับชั้น (แสดงเมื่อผู้ใช้เลือกระดับชั้น ป.4 / ป.5 / ป.6 จากแถบด้านบน) */}
+          {/* แถบเส้นทางเรียนเฉพาะระดับชั้น */}
           {gradeFocusFilter !== 'All' && (
             <div className="p-4 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex flex-wrap items-center gap-2 text-indigo-950 dark:text-indigo-100">
-                  <span className="font-extrabold text-indigo-700 dark:text-indigo-300">
-                    เส้นทางแนะนำชั้น {gradeFocusFilter}
+                  <span className="font-extrabold text-indigo-700 dark:text-indigo-300 inline-flex items-center gap-1">
+                    {!isTeacherModeActive && <Lock className="w-3.5 h-3.5 shrink-0" />}
+                    <span>เส้นทางเรียนหลักสูตรชั้น {gradeFocusFilter}</span>
                   </span>
                   <span aria-hidden="true" className="text-indigo-300 dark:text-indigo-700">·</span>
                   <span className="text-indigo-800 dark:text-indigo-200">
                     {gradeFocusFilter === 'ป.4' &&
-                      'เน้น ว 4.2 ป.4/1–ป.4/5: เหตุผลเชิงตรรกะ อัลกอริทึมเบื้องต้น Scratch พื้นฐาน ตารางข้อมูล 5 วัน และความปลอดภัยข้อมูล'}
+                      'เน้น ว 4.2 ป.4/1–ป.4/5: ความปลอดภัย PDPA/รหัสผ่าน, 4 เสาหลัก & เขาวงกต, Scratch พื้นฐาน และส่งผลงาน/Daily Journal (8 ภารกิจ)'}
                     {gradeFocusFilter === 'ป.5' &&
-                      'เน้น ว 4.2 ป.5/1–ป.5/5: อัลกอริทึมแบบมีเงื่อนไข-วนซ้ำ ผังงาน Flowchart ตรวจหาข้อผิดพลาด โพลสำรวจ และมารยาทดิจิทัล'}
+                      'รวมภารกิจ ป.4 + ป.5 (17 ภารกิจ): ต่อยอดมารยาทดิจิทัล, ผังงาน Flowchart, Micro:bit V2 & Music Lab, รีวิวเพื่อน และจัดการข้อมูล ป.5/4'}
                     {gradeFocusFilter === 'ป.6' &&
-                      'เน้น ว 4.2 ป.6/1–ป.6/4: แก้ปัญหาชีวิตจริง Nested Loop การสืบค้น Operators กฎหมาย PDPA และเตรียมสอบ O-NET ป.6'}
+                      'รวมภารกิจ ป.4 + ป.5 + ป.6 ครบทุกช่วงชั้น (23 ภารกิจ): สืบค้นขั้นสูง ป.6/3, ใบยินยอม PDPA, พลเมืองดิจิทัล 8 ภารกิจ, Debug Lab และสะท้อนคิด 3-2-1'}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleSelectGradeFocus('All')}
-                  className="text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:underline cursor-pointer whitespace-nowrap"
-                >
-                  แสดงทุกระดับชั้น
-                </button>
+                {isTeacherModeActive && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGradeFocus('All')}
+                    className="text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    ซ่อนแถบสรุประดับชั้น
+                  </button>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 {(gradeFocusFilter === 'ป.4'
                   ? [
-                      { step: '1', label: 'เกมเหตุผลเชิงตรรกะ OX', badge: 'ว 4.2 ป.4/1', tab: 'thinking', sub: 'logicLab' },
-                      { step: '2', label: 'เขียนโค้ด Scratch พื้นฐาน', badge: 'ว 4.2 ป.4/2', tab: 'codingLab', sub: 'scratch' },
-                      { step: '3', label: 'ความปลอดภัย & รหัสผ่าน', badge: 'ว 4.2 ป.4/5', tab: 'safety', sub: 'password' },
-                      { step: '4', label: 'ตารางข้อมูล & แผนภูมิ 5 วัน', badge: 'ว 4.2 ป.4/4', tab: 'showcase', sub: 'dataLab' },
+                      { step: '1', label: 'ความปลอดภัย PDPA & รหัสผ่าน', badge: 'ว 4.2 ป.4/5', tab: 'safety', sub: 'pdpaLab' },
+                      { step: '2', label: '4 เสาหลัก CT & เขาวงกต 5 ด่าน', badge: 'ว 4.2 ป.4/1', tab: 'thinking', sub: 'pillars' },
+                      { step: '3', label: 'เขียนโค้ด Scratch พื้นฐาน', badge: 'ว 4.2 ป.4/2', tab: 'codingLab', sub: 'scratch' },
+                      { step: '4', label: 'คลังแสดงผลงาน & Daily Journal', badge: 'ว 4.2 ป.4/4', tab: 'showcase', sub: 'gallery' },
                     ]
                   : gradeFocusFilter === 'ป.5'
                   ? [
-                      { step: '1', label: 'ผังงาน Flowchart & เงื่อนไข', badge: 'ว 4.2 ป.5/1', tab: 'thinking', sub: 'flowchart' },
-                      { step: '2', label: 'ฝึกแก้โค้ด Debug Lab', badge: 'ว 4.2 ป.5/2', tab: 'codingLab', sub: 'debugLab' },
-                      { step: '3', label: 'Mini Sudoku & อัลกอริทึม', badge: 'ว 4.2 ป.5/1', tab: 'thinking', sub: 'logicLab' },
-                      { step: '4', label: 'มารยาทดิจิทัล & Netiquette', badge: 'ว 4.2 ป.5/5', tab: 'safety', sub: 'netiquette' },
+                      { step: '1', label: 'มารยาทดิจิทัล & แบบทดสอบ ป.5', badge: 'ว 4.2 ป.5/5', tab: 'safety', sub: 'netiquette' },
+                      { step: '2', label: 'ผังงาน Flowchart & โครงสร้าง 3 แบบ', badge: 'ว 4.2 ป.5/1', tab: 'thinking', sub: 'flowchart' },
+                      { step: '3', label: 'Micro:bit V2 & คลังตัวอย่างโค้ด', badge: 'ว 4.2 ป.5/2', tab: 'codingLab', sub: 'microbit' },
+                      { step: '4', label: 'กำแพง 2 Stars & Data Lab ป.5/4', badge: 'ว 4.2 ป.5/4–5', tab: 'showcase', sub: 'dataLab' },
                     ]
                   : [
-                      { step: '1', label: 'สืบค้นขั้นสูง & กฎหมาย PDPA', badge: 'ว 4.2 ป.6/3–4', tab: 'safety', sub: 'searchLab' },
-                      { step: '2', label: 'Binary Search & โจทย์ O-NET', badge: 'ว 4.2 ป.6/1', tab: 'thinking', sub: 'logicLab' },
-                      { step: '3', label: 'Micro:bit & Python Playground', badge: 'ว 4.2 ป.6/2', tab: 'juniorPlayground', sub: undefined },
-                      { step: '4', label: 'ห้องปฏิบัติการ AI & Machine Learning Lab', badge: 'ท้าทาย ป.6', tab: 'kidsAILab', sub: undefined },
+                      { step: '1', label: 'สืบค้นขั้นสูง & พลเมืองดิจิทัล ป.6', badge: 'ว 4.2 ป.6/3–4', tab: 'safety', sub: 'searchLab' },
+                      { step: '2', label: 'Binary Search · OX/Sudoku · สตอรีบอร์ด', badge: 'ว 4.2 ป.6/1', tab: 'thinking', sub: 'logicLab' },
+                      { step: '3', label: 'ห้องจับผิด & แก้บั๊กโค้ด 5 โจทย์', badge: 'ว 4.2 ป.6/2', tab: 'codingLab', sub: 'debugLab' },
+                      { step: '4', label: 'สมุดสะท้อนคิด 3-2-1 ป.6', badge: 'ว 4.2 ป.6/3–4', tab: 'showcase', sub: 'reflection' },
                     ]
                 ).map((item) => (
                   <button
@@ -1302,12 +1514,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       </h3>
                     </div>
 
-                    {/* ความก้าวหน้ารายโมดูล + XP + จำนวนกิจกรรม */}
+                    {/* ความก้าวหน้ารายโมดูล + ภารกิจตามชั้น + XP */}
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs font-mono tabular-nums">
                         <span className={`font-black ${theme.accentText}`}>{stat.completionPercent}%</span>
                         <span className="text-slate-500 dark:text-slate-400">
-                          {stat.xpEarned.toLocaleString()} XP · {stat.activityCount} กิจกรรม
+                          {typeof stat.completedMissions === 'number' && typeof stat.requiredMissions === 'number'
+                            ? `${stat.completedMissions}/${stat.requiredMissions} ภารกิจ · ${stat.xpEarned.toLocaleString()} XP`
+                            : `${stat.xpEarned.toLocaleString()} XP · ${stat.activityCount} กิจกรรม`}
                         </span>
                       </div>
                       <div
@@ -1712,13 +1926,233 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </section>
       )}
 
-      {/* ----------------- ขั้นที่ 2: ฝึกทักษะปฏิบัติการ & สังเวียนประลองโค้ด (ครบ 20 ระบบ) ----------------- */}
+      {/* ----------------- ขั้นที่ 3: กิจกรรมโครงการ & ประเมินผล (Coder Kids 2570) ----------------- */}
+      {onOpenProject2570 && activeCategory === 'project2570' && (
+        <section className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+            <div>
+              <div className="text-xs font-bold text-violet-600 dark:text-violet-400">
+                ขั้นตอนที่ 3 ของการเรียนรู้ · โครงการประจำปีงบประมาณ 2570 (4 กิจกรรมหลัก · 4 ตัวชี้วัด)
+              </div>
+              <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5">
+                กิจกรรมโครงการ &amp; ประเมินผล (Coder Kids 2570)
+              </h2>
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              เลือกกิจกรรมหรือแบบประเมินที่ต้องการทำได้ทันที
+            </div>
+          </div>
+
+          {/* แถบปุ่มลัด 4 แท็บย่อยกิจกรรมโครงการ & ประเมินผล */}
+          <div className="flex flex-wrap items-center gap-2 p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 mr-1 whitespace-nowrap">
+              กิจกรรมโครงการ &amp; ประเมินผล:
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                soundEffects.play('click');
+                onOpenProject2570('behavior');
+              }}
+              className="py-2 px-3.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm cursor-pointer"
+            >
+              🛡️ ประเมินพฤติกรรมตนเอง
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                soundEffects.play('click');
+                onOpenProject2570('satisfaction');
+              }}
+              className="py-2 px-3.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 bg-rose-600 hover:bg-rose-700 text-white shadow-sm cursor-pointer"
+            >
+              ⭐ ประเมินความพึงพอใจ
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                soundEffects.play('click');
+                onOpenProject2570('contest');
+              }}
+              className="py-2 px-3.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 bg-amber-500 hover:bg-amber-600 text-white shadow-sm cursor-pointer"
+            >
+              🏆 ประกวดโครงงาน 2570
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                soundEffects.play('click');
+                onOpenProject2570('schedule');
+              }}
+              className="py-2 px-3.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white shadow-sm cursor-pointer"
+            >
+              📋 ศูนย์โครงการ Coder Kids 2570
+            </button>
+          </div>
+
+          {/* การ์ดรายละเอียดทั้ง 4 กิจกรรมย่อย */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            <button
+              type="button"
+              onClick={() => {
+                soundEffects.play('click');
+                onOpenProject2570('behavior');
+              }}
+              className="text-left p-5 rounded-3xl bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-900/60 hover:border-emerald-400 shadow-sm hover:shadow-md hover:-translate-y-1 transition-all cursor-pointer flex flex-col justify-between gap-4 group"
+            >
+              <div className="space-y-3">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center text-lg shadow-xs">
+                  🛡️
+                </div>
+                <div>
+                  <div className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                    แบบประเมิน ICT &amp; พลเมืองดิจิทัล
+                  </div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white mt-0.5 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                    ประเมินพฤติกรรมตนเอง
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
+                    ประเมินพฤติกรรมการใช้เทคโนโลยีอย่างปลอดภัย มีความรับผิดชอบ และสร้างสรรค์
+                  </p>
+                </div>
+              </div>
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 group-hover:translate-x-0.5 transition-transform">
+                <span>เริ่มประเมินพฤติกรรม</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEffects.play('click');
+                onOpenProject2570('satisfaction');
+              }}
+              className="text-left p-5 rounded-3xl bg-white dark:bg-slate-900 border border-rose-200/80 dark:border-rose-900/60 hover:border-rose-400 shadow-sm hover:shadow-md hover:-translate-y-1 transition-all cursor-pointer flex flex-col justify-between gap-4 group"
+            >
+              <div className="space-y-3">
+                <div className="w-11 h-11 rounded-2xl bg-rose-600 text-white flex items-center justify-center text-lg shadow-xs">
+                  ⭐
+                </div>
+                <div>
+                  <div className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                    แบบสอบถามหลังจบกิจกรรม
+                  </div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white mt-0.5 group-hover:text-rose-600 dark:group-hover:text-rose-400 transition-colors">
+                    ประเมินความพึงพอใจ
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
+                    ร่วมให้คะแนนความพึงพอใจและข้อเสนอแนะต่อกิจกรรมการเรียนรู้โครงการ Coder Kids
+                  </p>
+                </div>
+              </div>
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-600 dark:text-rose-400 group-hover:translate-x-0.5 transition-transform">
+                <span>ทำแบบประเมินความพึงพอใจ</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEffects.play('click');
+                onOpenProject2570('contest');
+              }}
+              className="text-left p-5 rounded-3xl bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-900/60 hover:border-amber-400 shadow-sm hover:shadow-md hover:-translate-y-1 transition-all cursor-pointer flex flex-col justify-between gap-4 group"
+            >
+              <div className="space-y-3">
+                <div className="w-11 h-11 rounded-2xl bg-amber-500 text-white flex items-center justify-center text-lg shadow-xs">
+                  🏆
+                </div>
+                <div>
+                  <div className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                    เวทีแข่งขัน &amp; ประกาศรางวัล
+                  </div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white mt-0.5 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
+                    ประกวดโครงงาน 2570
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
+                    ส่งผลงานโครงงาน Scratch / Micro:bit เข้าประกวด ตรวจสอบเกณฑ์ และติดตามผลรางวัล
+                  </p>
+                </div>
+              </div>
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-600 dark:text-amber-400 group-hover:translate-x-0.5 transition-transform">
+                <span>ไปหน้าประกวดโครงงาน</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEffects.play('click');
+                onOpenProject2570('schedule');
+              }}
+              className="text-left p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-600 shadow-sm hover:shadow-md hover:-translate-y-1 transition-all cursor-pointer flex flex-col justify-between gap-4 group"
+            >
+              <div className="space-y-3">
+                <div className="w-11 h-11 rounded-2xl bg-slate-900 dark:bg-slate-700 text-white flex items-center justify-center text-lg shadow-xs">
+                  📋
+                </div>
+                <div>
+                  <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    ตารางกิจกรรม &amp; แหล่งเรียนรู้
+                  </div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white mt-0.5 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                    ศูนย์โครงการ Coder Kids 2570
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
+                    เช็กชั่วโมงฝึกปฏิบัติของฉัน กำหนดการ 4 ขั้นตอน และทะเบียนแหล่งเรียนรู้ดิจิทัล
+                  </p>
+                </div>
+              </div>
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200 group-hover:translate-x-0.5 transition-transform">
+                <span>เปิดศูนย์โครงการ</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </div>
+            </button>
+          </div>
+
+          {/* ลิงก์เพิ่มเติมของโครงการ */}
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-slate-100/80 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70 text-xs">
+            <span className="text-slate-600 dark:text-slate-300 font-medium">
+              เครื่องมือเพิ่มเติมในศูนย์บริหารโครงการ Coder Kids 2570:
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEffects.play('click');
+                  onOpenProject2570('resources');
+                }}
+                className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-slate-700 dark:text-slate-200 font-semibold transition-colors cursor-pointer"
+              >
+                📚 ทะเบียนแหล่งเรียนรู้ดิจิทัล
+              </button>
+              {(viewRoleMode === 'teacher' || isAdmin) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEffects.play('click');
+                    onOpenProject2570('reports');
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 font-bold transition-colors cursor-pointer"
+                >
+                  📊 รายงานสรุปตัวชี้วัดโครงการ (ครู)
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ----------------- ขั้นที่ 4: ฝึกทักษะปฏิบัติการ & สังเวียนประลองโค้ด (ครบ 20 ระบบ) ----------------- */}
       {(activeCategory === 'labs' || (activeCategory === 'all' && showFullCatalogInAll)) && (
         <section className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
               <div className="text-xs font-bold text-amber-600 dark:text-amber-400">
-                ขั้นตอนที่ 3 ของการเรียนรู้ · ฝึกแก้โจทย์และลงมือปฏิบัติให้คล่องแคล่ว (ครบทั้ง 20 ระบบแล็บ &amp; มินิเกม)
+                ขั้นตอนที่ 4 ของการเรียนรู้ · ฝึกแก้โจทย์และลงมือปฏิบัติให้คล่องแคล่ว (ครบทั้ง 20 ระบบแล็บ &amp; มินิเกม)
               </div>
               <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5">
                 มินิแล็บฝึกทักษะ &amp; สังเวียนประลองการคิดเชิงคำนวณ
@@ -2568,7 +3002,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
               <div className="text-xs font-bold text-rose-600 dark:text-rose-400">
-                ขั้นตอนที่ 4 ของการเรียนรู้ · ทดสอบความรู้และวิเคราะห์จุดที่ควรทบทวน
+                ขั้นตอนที่ 5 ของการเรียนรู้ · ทดสอบความรู้และวิเคราะห์จุดที่ควรทบทวน
               </div>
               <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5">
                 คลังข้อสอบ O-NET &amp; สสวท. ป.6 (ครบ 25 ชุด · 250 ข้อ) &amp; รายงานวิเคราะห์รายบุคคล
@@ -2680,7 +3114,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
               <div className="text-xs font-bold text-teal-600 dark:text-teal-400">
-                ขั้นตอนที่ 5 ของการเรียนรู้ · บูรณาการความรู้สร้างนวัตกรรมแก้ปัญหาจริง (STEM Project Hub &amp; สะเต็มศึกษา 5E)
+                ขั้นตอนที่ 6 ของการเรียนรู้ · บูรณาการความรู้สร้างนวัตกรรมแก้ปัญหาจริง (STEM Project Hub &amp; สะเต็มศึกษา 5E)
               </div>
               <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5">
                 คลังโครงงาน STEM Project Hub ({STEM_PROJECTS.length} โครงงาน) &amp; ชุดกิจกรรมสะเต็มศึกษา 5E (S·T·E·M {STEM_PACKS.length} ชุด)
@@ -3228,7 +3662,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           {(activeCategory === 'progress' || showFullCatalogInAll) && (
             <>
               <VisualSyllabusOverview
-                moduleProgress={moduleProgress}
+                moduleProgress={effectiveModuleProgress}
                 points={points}
                 profile={profile}
                 onNavigate={onNavigate}
@@ -3238,19 +3672,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <PendingMissionsReport
                 claimedActivities={claimedActivities}
                 onNavigate={onNavigate}
+                gradeLevel={effectiveCurriculumGrade}
               />
 
               <PointsSummaryCard
                 points={points}
                 transactions={transactions}
-                moduleProgress={moduleProgress}
+                moduleProgress={effectiveModuleProgress}
                 profile={profile}
                 onNavigate={onNavigate}
               />
             </>
           )}
 
-          {onOpenProject2570 && (
+          {onOpenProject2570 && activeCategory === 'all' && (
             <div className="rounded-3xl bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-900/60 p-5 sm:p-6 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="flex items-start gap-3.5 min-w-0">
                 <div className="w-11 h-11 rounded-2xl bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
@@ -3272,31 +3707,31 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => onOpenProject2570('schedule')}
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  เปิดศูนย์โครงการ 2570
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenProject2570('resources')}
-                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  แหล่งเรียนรู้ดิจิทัล
-                </button>
-                <button
-                  type="button"
                   onClick={() => onOpenProject2570('behavior')}
-                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  ประเมินพฤติกรรม
+                  🛡️ ประเมินพฤติกรรมตนเอง
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenProject2570('satisfaction')}
+                  className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  ⭐ ประเมินความพึงพอใจ
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenProject2570('contest')}
-                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  ประกวดโครงงาน
+                  🏆 ประกวดโครงงาน 2570
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenProject2570('schedule')}
+                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  📋 ศูนย์โครงการ Coder Kids 2570
                 </button>
               </div>
             </div>

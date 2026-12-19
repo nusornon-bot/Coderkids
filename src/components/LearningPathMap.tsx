@@ -23,12 +23,23 @@ import {
   Check,
 } from 'lucide-react';
 import { UserProfile } from '../types/index.ts';
+import {
+  type CoreModuleKey,
+  type CurriculumGradeLevel,
+  computeGradeCurriculumProgress,
+  getGradeRequirementLabel,
+  getModuleSubMissionsForGrade,
+  hasCompletedSubMission,
+  normalizeCurriculumGrade,
+} from '../utils/missionNavigation.ts';
 
 export interface PathStep {
   id: string;
   moduleKey: 'safety' | 'thinking' | 'codingLab' | 'showcase';
   subSection?: string;
   stepNumber: number;
+  gradeLevel: CurriculumGradeLevel;
+  indicatorCode: string;
   title: string;
   shortDesc: string;
   duration: string;
@@ -52,6 +63,7 @@ export interface LearningZone {
   bgGradient: string;
   badgeEmoji: string;
   isCompleted: boolean;
+  percent: number;
   steps: PathStep[];
 }
 
@@ -67,6 +79,8 @@ export interface LearningPathMapProps {
   onNavigate: (moduleKey: string, subSection?: string) => void;
   onOpenCertificate?: () => void;
   onCelebrate?: () => void;
+  claimedActivities?: readonly string[];
+  gradeLevel?: CurriculumGradeLevel;
 }
 
 export const LearningPathMap: React.FC<LearningPathMapProps> = ({
@@ -76,211 +90,57 @@ export const LearningPathMap: React.FC<LearningPathMapProps> = ({
   onNavigate,
   onOpenCertificate,
   onCelebrate,
+  claimedActivities = [],
+  gradeLevel,
 }) => {
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'safety' | 'thinking' | 'codingLab' | 'showcase'>('all');
   const [activeStepDetail, setActiveStepDetail] = useState<PathStep | null>(null);
+  const effectiveGrade = gradeLevel || normalizeCurriculumGrade(profile.grade, 'ป.4');
+  const gradeSummary = useMemo(
+    () => computeGradeCurriculumProgress(claimedActivities, effectiveGrade),
+    [claimedActivities, effectiveGrade]
+  );
 
-  // Build the 4 Learning Zones with their step-by-step breakdown
+  // Build the 4 Learning Zones with their cumulative grade-locked steps
   const zones: LearningZone[] = useMemo(() => {
-    // 1. Zone 1: Cyber Safety & PDPA
-    const zone1Steps: PathStep[] = [
-      {
-        id: 'step_1_1',
-        moduleKey: 'safety',
-        subSection: 'pdpaLab',
-        stepNumber: 1,
-        title: 'ห้องทดลองคุ้มครองข้อมูล PDPA',
-        shortDesc: 'จำแนกข้อมูลส่วนบุคคลทั่วไป vs ข้อมูลอ่อนไหวในชีวิตประจำวัน',
-        duration: '10 นาที',
-        pointsReward: 15,
-        icon: <ShieldCheck className="w-5 h-5" />,
-        categoryName: 'PDPA Lab',
-        status: moduleProgress.safety ? 'completed' : 'current',
-        learningObjective: 'เข้าใจสิทธิในข้อมูลส่วนตัวและไม่เผลอเปิดเผยข้อมูลสำคัญลงโซเชียล',
-      },
-      {
-        id: 'step_1_2',
-        moduleKey: 'safety',
-        subSection: 'passwordLab',
-        stepNumber: 2,
-        title: 'ห้องปฏิบัติการสร้างรหัสผ่านปลอดภัย',
-        shortDesc: 'ทดสอบความแข็งแกร่งของรหัสผ่านและสร้าง Passphrase ป้องกันการแฮก',
-        duration: '10 นาที',
-        pointsReward: 15,
-        icon: <Lock className="w-5 h-5" />,
-        categoryName: 'Password Lab',
-        status: moduleProgress.safety ? 'completed' : 'locked',
-        learningObjective: 'สร้างรหัสผ่านที่ซับซ้อน รัดกุม และไม่ซ้ำกับบัญชีอื่นๆ',
-      },
-      {
-        id: 'step_1_3',
-        moduleKey: 'safety',
-        subSection: 'netiquette',
-        stepNumber: 3,
-        title: 'มารยาทชาวดิจิทัล (Netiquette)',
-        shortDesc: 'การสื่อสารเชิงสร้างสรรค์ ป้องกัน Cyberbullying และเคารพสิทธิ์ผู้อื่น',
-        duration: '10 นาที',
-        pointsReward: 20,
-        icon: <MessageSquare className="w-5 h-5" />,
-        categoryName: 'Cyber Ethics',
-        status: moduleProgress.safety ? 'completed' : 'locked',
-        learningObjective: 'ปฏิบัติตนตามมารยาทไซเบอร์ที่ดี มีน้ำใจ และรู้เท่าทันภัยออนไลน์',
-        milestone: true,
-        milestoneTitle: 'เกราะคุ้มกันดิจิทัล (Cyber Guardian)',
-      },
-    ];
+    const iconBySubTab: Record<string, React.ReactNode> = {
+      pdpaLab: <ShieldCheck className="w-5 h-5" />,
+      pdpa: <ShieldCheck className="w-5 h-5" />,
+      password: <Lock className="w-5 h-5" />,
+      netiquette: <MessageSquare className="w-5 h-5" />,
+      searchLab: <BookOpen className="w-5 h-5" />,
+      pdpaGenerator: <ShieldCheck className="w-5 h-5" />,
+      digitalCitizenship: <Compass className="w-5 h-5" />,
+      quiz: <CheckCircle2 className="w-5 h-5" />,
+      pillars: <Brain className="w-5 h-5" />,
+      flowchart: <Layers className="w-5 h-5" />,
+      controls: <Flame className="w-5 h-5" />,
+      puzzle: <Flame className="w-5 h-5" />,
+      logicLab: <Brain className="w-5 h-5" />,
+      scratch: <FileCode2 className="w-5 h-5" />,
+      microbit: <Cpu className="w-5 h-5" />,
+      musicLab: <Sparkles className="w-5 h-5" />,
+      examplesGallery: <Code2 className="w-5 h-5" />,
+      debugLab: <Code2 className="w-5 h-5" />,
+      gallery: <Sparkles className="w-5 h-5" />,
+      reviews: <Star className="w-5 h-5" />,
+      dataLab: <Layers className="w-5 h-5" />,
+      dailyJournal: <BookOpen className="w-5 h-5" />,
+      reflection: <Award className="w-5 h-5" />,
+    };
 
-    // 2. Zone 2: Algorithmic Thinking
-    const isZone2Current = moduleProgress.safety && !moduleProgress.thinking;
-    const isZone2Locked = !moduleProgress.safety;
-    const zone2Steps: PathStep[] = [
-      {
-        id: 'step_2_1',
-        moduleKey: 'thinking',
-        subSection: 'pillars',
-        stepNumber: 4,
-        title: '4 เสาหลักการคิดเชิงคำนวณ',
-        shortDesc: 'ฝึกแตกปัญหาย่อย (Decomposition) และค้นหารูปแบบ (Pattern)',
-        duration: '12 นาที',
-        pointsReward: 15,
-        icon: <Brain className="w-5 h-5" />,
-        categoryName: 'Computational Thinking',
-        status: moduleProgress.thinking ? 'completed' : isZone2Current ? 'current' : 'locked',
-        learningObjective: 'แยกแยะส่วนประกอบของปัญหาเพื่อวางแผนแก้ไขอย่างเป็นระบบ',
-      },
-      {
-        id: 'step_2_2',
-        moduleKey: 'thinking',
-        subSection: 'flowchart',
-        stepNumber: 5,
-        title: 'ออกแบบผังงาน (Flowchart Studio)',
-        shortDesc: 'สร้างลำดับคำสั่งแบบมีจุดเริ่มต้น กระบวนการ และการตัดสินใจ',
-        duration: '15 นาที',
-        pointsReward: 20,
-        icon: <Layers className="w-5 h-5" />,
-        categoryName: 'Flowcharting',
-        status: moduleProgress.thinking ? 'completed' : 'locked',
-        learningObjective: 'เขียนผังงานเพื่ออธิบายอัลกอริทึมให้มนุษย์และคอมพิวเตอร์เข้าใจ',
-      },
-      {
-        id: 'step_2_3',
-        moduleKey: 'thinking',
-        subSection: 'logicGame',
-        stepNumber: 6,
-        title: 'ตรรกะเงื่อนไข & การทำซ้ำ (Loops)',
-        shortDesc: 'ท้าทายเขาวงกตคำสั่ง If-Else และ Loop For/While ให้เดินถึงเป้าหมาย',
-        duration: '15 นาที',
-        pointsReward: 25,
-        icon: <Flame className="w-5 h-5" />,
-        categoryName: 'Logic & Loops',
-        status: moduleProgress.thinking ? 'completed' : 'locked',
-        learningObjective: 'ประยุกต์ใช้โครงสร้างควบคุมการตัดสินใจและการวนลูปเพื่อแก้ปัญหา',
-        milestone: true,
-        milestoneTitle: 'สถาปนิกอัลกอริทึม (Algorithm Architect)',
-      },
-    ];
-
-    // 3. Zone 3: Coding Lab Scratch & Micro:bit
-    const isZone3Current = moduleProgress.safety && moduleProgress.thinking && !moduleProgress.codingLab;
-    const isZone3Locked = !moduleProgress.thinking;
-    const zone3Steps: PathStep[] = [
-      {
-        id: 'step_3_1',
-        moduleKey: 'codingLab',
-        subSection: 'scratch',
-        stepNumber: 7,
-        title: 'สตูดิโอ Scratch แคนวาสจำลอง',
-        shortDesc: 'เขียนบล็อกคำสั่งควบคุม Sprite แอนิเมชัน และตัวแปรนับคะแนน',
-        duration: '20 นาที',
-        pointsReward: 25,
-        icon: <FileCode2 className="w-5 h-5" />,
-        categoryName: 'Scratch Coding',
-        status: moduleProgress.codingLab ? 'completed' : isZone3Current ? 'current' : 'locked',
-        learningObjective: 'สร้างสรรค์เกมหรือแอนิเมชันด้วยบล็อกโค้ดดิ้งที่เข้าใจง่าย',
-      },
-      {
-        id: 'step_3_2',
-        moduleKey: 'codingLab',
-        subSection: 'microbit',
-        stepNumber: 8,
-        title: 'บอร์ด Micro:bit เสมือน 5x5 Matrix',
-        shortDesc: 'จำลองการแสดงไอคอนตัวเลข เซ็นเซอร์วัดอุณหภูมิ และปุ่มกด A/B',
-        duration: '15 นาที',
-        pointsReward: 25,
-        icon: <Cpu className="w-5 h-5" />,
-        categoryName: 'Micro:bit Simulator',
-        status: moduleProgress.codingLab ? 'completed' : 'locked',
-        learningObjective: 'เชื่อมโยงตรรกะการเขียนโปรแกรมเข้ากับอุปกรณ์ฮาร์ดแวร์ IoT เสมือน',
-      },
-      {
-        id: 'step_3_3',
-        moduleKey: 'codingLab',
-        subSection: 'project',
-        stepNumber: 9,
-        title: 'โครงงานนวัตกรรมบูรณาการ (IoT Mini Project)',
-        shortDesc: 'ผสานโปรเจกต์ Scratch + เซ็นเซอร์วัดค่าส่งต่อการควบคุม',
-        duration: '20 นาที',
-        pointsReward: 30,
-        icon: <Code2 className="w-5 h-5" />,
-        categoryName: 'IoT Innovation',
-        status: moduleProgress.codingLab ? 'completed' : 'locked',
-        learningObjective: 'ประดิษฐ์ชิ้นงานเทคโนโลยีที่ตอบโจทย์ชีวิตจริงในโรงเรียน',
-        milestone: true,
-        milestoneTitle: 'ผู้สร้างสรรค์โค้ดดิ้ง (Coding Innovator)',
-      },
-    ];
-
-    // 4. Zone 4: Showcase & Reflection
-    const isZone4Current = moduleProgress.safety && moduleProgress.thinking && moduleProgress.codingLab && !moduleProgress.showcase;
-    const isZone4Locked = !moduleProgress.codingLab;
-    const zone4Steps: PathStep[] = [
-      {
-        id: 'step_4_1',
-        moduleKey: 'showcase',
-        subSection: 'submit',
-        stepNumber: 10,
-        title: 'ส่งและนำเสนอผลงาน (Project Showcase)',
-        shortDesc: 'อัปโหลดภาพตัวอย่าง แนบลิงก์ Scratch / Micro:bit สู่ชุมชน',
-        duration: '10 นาที',
-        pointsReward: 30,
-        icon: <Sparkles className="w-5 h-5" />,
-        categoryName: 'Project Showcase',
-        status: moduleProgress.showcase ? 'completed' : isZone4Current ? 'current' : 'locked',
-        learningObjective: 'ฝึกทักษะการสื่อสาร อธิบายที่มา และเผยแพร่ผลงานสู่สาธารณะ',
-      },
-      {
-        id: 'step_4_2',
-        moduleKey: 'showcase',
-        subSection: 'peerReview',
-        stepNumber: 11,
-        title: 'กำแพงเพื่อนวิจารณ์ (2 Stars & A Wish)',
-        shortDesc: 'แลกเปลี่ยนข้อคิดเห็น ให้ 2 คำชม และ 1 ข้อเสนอแนะเชิงสร้างสรรค์',
-        duration: '10 นาที',
-        pointsReward: 20,
-        icon: <Star className="w-5 h-5" />,
-        categoryName: 'Peer Review',
-        status: moduleProgress.showcase ? 'completed' : 'locked',
-        learningObjective: 'ยอมรับข้อคิดเห็นของเพื่อนและฝึกให้กำลังใจกันในชุมชนผู้เรียน',
-      },
-      {
-        id: 'step_4_3',
-        moduleKey: 'showcase',
-        subSection: 'dailyJournal',
-        stepNumber: 12,
-        title: 'บันทึกการเรียนรู้ประจำวัน & รับเกียรติบัตร',
-        shortDesc: 'สะท้อนคิดความสำเร็จ เช็คอินเป้าหมาย และขอรับใบประกาศนียบัตร',
-        duration: '10 นาที',
-        pointsReward: 35,
-        icon: <Award className="w-5 h-5" />,
-        categoryName: 'Daily Journal & Certificate',
-        status: moduleProgress.showcase ? 'completed' : 'locked',
-        learningObjective: 'สรุปองค์ความรู้ทั้งหมดและภาคภูมิใจในเกียรติบัตรมาตรฐาน สพฐ.',
-        milestone: true,
-        milestoneTitle: 'สุดยอดโปรแกรมเมอร์รุ่นจิ๋ว (Master Coder Graduate)',
-      },
-    ];
-
-    return [
+    const zoneConfigs: Array<{
+      moduleKey: CoreModuleKey;
+      title: string;
+      subTitle: string;
+      description: string;
+      zoneNumber: number;
+      colorName: 'emerald' | 'indigo' | 'sky' | 'purple';
+      accentColor: string;
+      bgGradient: string;
+      badgeEmoji: string;
+      milestoneTitle: string;
+    }> = [
       {
         moduleKey: 'safety',
         title: 'โมดูล 1: ความปลอดภัยดิจิทัล & PDPA',
@@ -291,8 +151,7 @@ export const LearningPathMap: React.FC<LearningPathMapProps> = ({
         accentColor: '#10b981',
         bgGradient: 'from-emerald-500 via-teal-600 to-emerald-700',
         badgeEmoji: '🛡️',
-        isCompleted: moduleProgress.safety,
-        steps: zone1Steps,
+        milestoneTitle: 'เกราะคุ้มกันดิจิทัล (Cyber Guardian)',
       },
       {
         moduleKey: 'thinking',
@@ -304,8 +163,7 @@ export const LearningPathMap: React.FC<LearningPathMapProps> = ({
         accentColor: '#6366f1',
         bgGradient: 'from-indigo-500 via-blue-600 to-indigo-700',
         badgeEmoji: '🧩',
-        isCompleted: moduleProgress.thinking,
-        steps: zone2Steps,
+        milestoneTitle: 'สถาปนิกอัลกอริทึม (Algorithm Architect)',
       },
       {
         moduleKey: 'codingLab',
@@ -317,8 +175,7 @@ export const LearningPathMap: React.FC<LearningPathMapProps> = ({
         accentColor: '#0ea5e9',
         bgGradient: 'from-sky-500 via-cyan-600 to-blue-700',
         badgeEmoji: '💻',
-        isCompleted: moduleProgress.codingLab,
-        steps: zone3Steps,
+        milestoneTitle: 'ผู้สร้างสรรค์โค้ดดิ้ง (Coding Innovator)',
       },
       {
         moduleKey: 'showcase',
@@ -330,16 +187,63 @@ export const LearningPathMap: React.FC<LearningPathMapProps> = ({
         accentColor: '#a855f7',
         bgGradient: 'from-purple-500 via-fuchsia-600 to-indigo-700',
         badgeEmoji: '🏆',
-        isCompleted: moduleProgress.showcase,
-        steps: zone4Steps,
+        milestoneTitle: `ผู้พิชิตหลักสูตรชั้น ${effectiveGrade}`,
       },
     ];
-  }, [moduleProgress]);
 
-  // All 12 steps flattened
+    let stepCounter = 1;
+    let foundFirstIncomplete = false;
+
+    return zoneConfigs.map((cfg) => {
+      const allowedMissions = getModuleSubMissionsForGrade(cfg.moduleKey, effectiveGrade);
+      const modProgressDetail = gradeSummary.modules[cfg.moduleKey];
+      const isZoneDone = modProgressDetail.isDone || (claimedActivities.length === 0 && moduleProgress[cfg.moduleKey]);
+
+      const steps: PathStep[] = allowedMissions.map((meta, idx) => {
+        const isDone =
+          hasCompletedSubMission(claimedActivities, meta) ||
+          (claimedActivities.length === 0 && moduleProgress[cfg.moduleKey]);
+        let status: PathStep['status'] = 'locked';
+        if (isDone) {
+          status = 'completed';
+        } else if (!foundFirstIncomplete) {
+          status = 'current';
+          foundFirstIncomplete = true;
+        }
+        const currentNumber = stepCounter++;
+        return {
+          id: `step_${cfg.moduleKey}_${meta.subTab}`,
+          moduleKey: cfg.moduleKey,
+          subSection: meta.subTab,
+          stepNumber: currentNumber,
+          gradeLevel: meta.gradeLevel,
+          indicatorCode: meta.indicatorCode,
+          title: meta.label,
+          shortDesc: `ภารกิจระดับ ${meta.gradeLevel} (${meta.indicatorCode})`,
+          duration: '10–15 นาที',
+          pointsReward: 20,
+          icon: iconBySubTab[meta.subTab] || <Compass className="w-5 h-5" />,
+          categoryName: `${meta.gradeLevel} · ${meta.indicatorCode}`,
+          status,
+          learningObjective: `ฝึกปฏิบัติและผ่านเกณฑ์ตัวชี้วัด ${meta.indicatorCode} สำหรับระดับชั้น ${effectiveGrade}`,
+          milestone: idx === allowedMissions.length - 1,
+          milestoneTitle: idx === allowedMissions.length - 1 ? cfg.milestoneTitle : undefined,
+        };
+      });
+
+      return {
+        ...cfg,
+        isCompleted: isZoneDone,
+        percent: modProgressDetail.percent,
+        steps,
+      };
+    });
+  }, [claimedActivities, effectiveGrade, gradeSummary.modules, moduleProgress]);
+
+  // All grade-locked steps flattened
   const allSteps = useMemo(() => zones.flatMap((z) => z.steps), [zones]);
   const completedStepsCount = useMemo(() => allSteps.filter((s) => s.status === 'completed').length, [allSteps]);
-  const progressPercent = Math.round((completedStepsCount / allSteps.length) * 100);
+  const progressPercent = allSteps.length > 0 ? Math.round((completedStepsCount / allSteps.length) * 100) : 0;
 
   // Current active step (where student is now)
   const currentStep = useMemo(() => {
@@ -382,7 +286,7 @@ export const LearningPathMap: React.FC<LearningPathMapProps> = ({
             </h2>
 
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              ก้าวทีละขั้นอย่างมั่นใจผ่าน 12 ภารกิจหลัก ทั้ง 4 โมดูล ติดตามความก้าวหน้า ปลดล็อกเหรียญตรา และมุ่งสู่เกียรติบัตร สพฐ. &amp; สสวท.
+              เส้นทางชั้น <strong>{effectiveGrade}</strong> ({getGradeRequirementLabel(effectiveGrade)}) · ผ่าน {allSteps.length} ภารกิจหลัก ทั้ง 4 โมดูล มุ่งสู่เกียรติบัตรชั้น {effectiveGrade}
             </p>
 
             {/* Quick Action Bar for Current Step */}
@@ -420,7 +324,7 @@ export const LearningPathMap: React.FC<LearningPathMapProps> = ({
                   {profile.avatarEmoji || '🐱'}
                 </div>
                 <div>
-                  <div className="text-xs text-indigo-200">นักสำรวจโค้ด</div>
+                  <div className="text-xs text-indigo-200">นักสำรวจโค้ด · ชั้น {effectiveGrade}</div>
                   <div className="text-sm font-bold text-white">{profile.nickname || profile.name}</div>
                 </div>
               </div>
@@ -435,8 +339,8 @@ export const LearningPathMap: React.FC<LearningPathMapProps> = ({
             {/* Progress Bar */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-300">ความก้าวหน้ารวม</span>
-                <span className="font-bold text-emerald-400">{completedStepsCount}/12 ก้าว ({progressPercent}%)</span>
+                <span className="text-slate-300">ความก้าวหน้ารวม ({effectiveGrade})</span>
+                <span className="font-bold text-emerald-400 tabular-nums">{completedStepsCount}/{allSteps.length} ภารกิจ ({progressPercent}%)</span>
               </div>
               <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden p-0.5 border border-white/10">
                 <div

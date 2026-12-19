@@ -108,4 +108,45 @@ describe('moduleProgressSummary', () => {
       statusText: 'รอเริ่มเรียน',
     });
   });
+
+  it('computes cumulative mission counts and percentages when gradeLevel & claimedActivities are provided', async () => {
+    const { computeModuleCardStats } = await import('../moduleProgressSummary.ts');
+    const p4SafetyClaimed = [
+      'mission_done_safety_pdpaLab',
+      'mission_done_safety_pdpa',
+      'mission_done_safety_password',
+    ];
+
+    // ป.4 needs only 3 safety missions -> 100% (3/3)
+    const p4Overall = computeOverallModuleProgressSummary(
+      { safety: false, thinking: false, codingLab: false, showcase: false },
+      { claimedActivities: p4SafetyClaimed, gradeLevel: 'ป.4' }
+    );
+    expect(p4Overall.totalCompletedMissions).toBe(3);
+    expect(p4Overall.totalRequiredMissions).toBe(8);
+    expect(p4Overall.progressPercent).toBe(38);
+    expect(p4Overall.modules[0]).toMatchObject({
+      key: 'safety',
+      done: true,
+      completedMissions: 3,
+      requiredMissions: 3,
+      missionPercent: 100,
+    });
+
+    // ป.5 needs 5 safety missions (3 from ป.4 + 2 from ป.5) -> 60% (3/5)
+    const p5Cards = computeModuleCardStats(
+      { safety: false, thinking: false, codingLab: false, showcase: false },
+      [],
+      { claimedActivities: p4SafetyClaimed, gradeLevel: 'ป.5' }
+    );
+    expect(p5Cards[0]).toMatchObject({
+      key: 'safety',
+      done: false,
+      completedMissions: 3,
+      requiredMissions: 5,
+      completionPercent: 60,
+      standardCode: 'ว 4.2 ป.4–ป.5/5',
+      statusText: 'กำลังดำเนินการ',
+    });
+  });
 });

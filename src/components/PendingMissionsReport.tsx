@@ -12,7 +12,9 @@ import {
 } from 'lucide-react';
 import {
   CoreModuleKey,
-  MODULE_SUBMISSIONS,
+  type CurriculumGradeLevel,
+  getGradeRequirementLabel,
+  getModuleSubMissionsForGrade,
   SubMissionMeta,
   SubMissionProgress,
   getSubMissionProgress,
@@ -85,13 +87,14 @@ const MODULE_META_INFO: Array<{
 ];
 
 export function buildAllModulesMissionReport(
-  claimedActivities: readonly string[]
+  claimedActivities: readonly string[],
+  gradeLevel?: CurriculumGradeLevel
 ): AllModulesMissionReport {
   let totalCompleted = 0;
   let totalSubMissions = 0;
 
   const groups: ModuleMissionReportGroup[] = MODULE_META_INFO.map((modInfo) => {
-    const submissions = MODULE_SUBMISSIONS[modInfo.moduleKey];
+    const submissions = getModuleSubMissionsForGrade(modInfo.moduleKey, gradeLevel);
     let completedCount = 0;
 
     const items: SubMissionReportItem[] = submissions.map((meta) => {
@@ -141,6 +144,7 @@ export function buildAllModulesMissionReport(
 
 interface PendingMissionsReportProps {
   claimedActivities?: readonly string[];
+  gradeLevel?: CurriculumGradeLevel;
   onNavigate: (moduleKey: string, subSection?: string) => void;
 }
 
@@ -156,6 +160,7 @@ const ModuleIcon: React.FC<{ moduleKey: CoreModuleKey; className?: string }> = (
 
 export const PendingMissionsReport: React.FC<PendingMissionsReportProps> = ({
   claimedActivities,
+  gradeLevel,
   onNavigate,
 }) => {
   const effectiveClaimed = useMemo(() => {
@@ -164,8 +169,8 @@ export const PendingMissionsReport: React.FC<PendingMissionsReportProps> = ({
   }, [claimedActivities]);
 
   const report = useMemo(
-    () => buildAllModulesMissionReport(effectiveClaimed),
-    [effectiveClaimed]
+    () => buildAllModulesMissionReport(effectiveClaimed, gradeLevel),
+    [effectiveClaimed, gradeLevel]
   );
 
   const [filterMode, setFilterMode] = useState<'pending' | 'all'>(
@@ -188,7 +193,9 @@ export const PendingMissionsReport: React.FC<PendingMissionsReportProps> = ({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-                รายงานภารกิจย่อยและกิจกรรมที่ยังไม่ผ่าน (ทั้ง 4 โมดูล)
+                {gradeLevel
+                  ? `รายงานภารกิจย่อยและกิจกรรมที่ยังไม่ผ่าน (หลักสูตรชั้น ${gradeLevel})`
+                  : 'รายงานภารกิจย่อยและกิจกรรมที่ยังไม่ผ่าน (ทั้ง 4 โมดูล)'}
               </h3>
               <span
                 className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
@@ -201,6 +208,7 @@ export const PendingMissionsReport: React.FC<PendingMissionsReportProps> = ({
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              {gradeLevel ? `${getGradeRequirementLabel(gradeLevel)} · ` : ''}
               {report.totalPending > 0
                 ? `เหลือภารกิจที่ยังไม่เริ่มหรือยังทำไม่ครบอีก ${report.totalPending} รายการ — กดปุ่ม "ไปทำต่อ" เพื่อเข้าสู่หน้านั้นได้ทันที`
                 : 'ยอดเยี่ยม! นักเรียนทำภารกิจย่อยและกิจกรรมครบทุกส่วนในทั้ง 4 โมดูลแล้ว'}
@@ -351,6 +359,11 @@ export const PendingMissionsReport: React.FC<PendingMissionsReportProps> = ({
                             <div className="min-w-0">
                               <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
                                 {meta.label}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                <span>ระดับ {meta.gradeLevel}</span>
+                                <span aria-hidden="true"> · </span>
+                                <span>{meta.indicatorCode}</span>
                               </div>
                               <div className="text-[11px] mt-0.5">
                                 {status === 'completed' ? (

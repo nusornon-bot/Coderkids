@@ -9,6 +9,12 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 import { UserProfile, AchievementBadge, DailyJournalEntry, TeacherRecord } from '../types/index.ts';
 import { formatStudentDisplayName, sanitizeStudentNickname } from '../utils/studentSearchUtils.ts';
+import {
+  isPhpBackendMode,
+  getPhpAuthHeaders,
+  onPhpAuthStateChanged,
+  logoutPhpUser,
+} from './phpBackendClient.ts';
 
 export const TARGET_SPREADSHEET_ID = '1tWcZ4OaGZKOcX1PEvVNadyf9mM_igaKcF3ZV_b3L7Ng';
 export const STUDENTS_SHEET_TITLE = 'Students';
@@ -73,6 +79,9 @@ export const getGasWebAppUrl = (): string => {
 };
 
 export const getFirebaseAuthHeaders = async (): Promise<Record<string, string>> => {
+  if (isPhpBackendMode()) {
+    return getPhpAuthHeaders();
+  }
   try {
     if (auth.currentUser) {
       const idToken = await auth.currentUser.getIdToken();
@@ -208,6 +217,25 @@ export const initAuth = (
   onAuthSuccess?: (user: User, token: string) => void,
   onAuthFailure?: () => void
 ) => {
+  if (isPhpBackendMode()) {
+    return onPhpAuthStateChanged((phpUser) => {
+      if (phpUser) {
+        if (onAuthSuccess) {
+          onAuthSuccess(
+            {
+              uid: phpUser.uid,
+              email: phpUser.email,
+              displayName: phpUser.displayName,
+              emailVerified: true,
+            } as unknown as User,
+            ''
+          );
+        }
+      } else if (onAuthFailure) {
+        onAuthFailure();
+      }
+    });
+  }
   return onAuthStateChanged(auth, async (user: User | null) => {
     if (user) {
       if (user.email) {
@@ -365,9 +393,13 @@ export const getAccessToken = async (): Promise<string | null> => {
 };
 
 export const googleLogout = async () => {
-  try {
-    await auth.signOut();
-  } catch {}
+  if (isPhpBackendMode()) {
+    await logoutPhpUser();
+  } else {
+    try {
+      await auth.signOut();
+    } catch {}
+  }
   clearSheetsWriteToken();
   try {
     localStorage.removeItem('coderkids_direct_google_user');

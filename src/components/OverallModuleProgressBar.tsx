@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { soundEffects } from '../utils/soundEffects.ts';
+import type { CurriculumGradeLevel } from '../utils/missionNavigation.ts';
 import {
   computeOverallModuleProgressSummary,
   type ModuleProgressKey,
@@ -20,6 +21,8 @@ interface OverallModuleProgressBarProps {
   moduleProgress: ModuleProgressState;
   onNavigate: (moduleKey: string, subSection?: string) => void;
   onOpenCertificate?: () => void;
+  claimedActivities?: readonly string[];
+  gradeLevel?: CurriculumGradeLevel;
 }
 
 const MODULE_STYLES: Record<
@@ -79,8 +82,13 @@ export const OverallModuleProgressBar: React.FC<OverallModuleProgressBarProps> =
   moduleProgress,
   onNavigate,
   onOpenCertificate,
+  claimedActivities,
+  gradeLevel,
 }) => {
-  const summary = computeOverallModuleProgressSummary(moduleProgress);
+  const summary = computeOverallModuleProgressSummary(moduleProgress, {
+    claimedActivities,
+    gradeLevel,
+  });
 
   return (
     <section
@@ -93,11 +101,24 @@ export const OverallModuleProgressBar: React.FC<OverallModuleProgressBarProps> =
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
             <span className="font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
               <Compass className="w-3.5 h-3.5 shrink-0" />
-              <span>ความคืบหน้ารวม 4 โมดูลหลัก</span>
+              <span>
+                {summary.gradeLevel
+                  ? `ความคืบหน้าหลักสูตรชั้น ${summary.gradeLevel}`
+                  : 'ความคืบหน้ารวม 4 โมดูลหลัก'}
+              </span>
             </span>
+            {summary.requirementLabel && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{summary.requirementLabel}</span>
+              </>
+            )}
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-200">
-              ผ่านแล้ว {summary.completedCount} / {summary.totalCount} โมดูล
+              {typeof summary.totalCompletedMissions === 'number' &&
+              typeof summary.totalRequiredMissions === 'number'
+                ? `${summary.totalCompletedMissions} / ${summary.totalRequiredMissions} ภารกิจ`
+                : `ผ่านแล้ว ${summary.completedCount} / ${summary.totalCount} โมดูล`}
             </span>
           </div>
           <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white leading-snug">
@@ -111,7 +132,7 @@ export const OverallModuleProgressBar: React.FC<OverallModuleProgressBarProps> =
               {summary.progressPercent}%
             </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-              ภาพรวมหลักสูตร
+              {summary.gradeLevel ? `เกณฑ์รับเกียรติบัตร ${summary.gradeLevel}` : 'ภาพรวมหลักสูตร'}
             </div>
           </div>
 
@@ -125,7 +146,7 @@ export const OverallModuleProgressBar: React.FC<OverallModuleProgressBarProps> =
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition-colors active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
             >
               <Award className="w-4 h-4 shrink-0" />
-              <span>รับเกียรติบัตร</span>
+              <span>รับเกียรติบัตร {summary.gradeLevel || ''}</span>
             </button>
           ) : summary.nextModuleKey ? (
             <button
@@ -143,7 +164,7 @@ export const OverallModuleProgressBar: React.FC<OverallModuleProgressBarProps> =
         </div>
       </div>
 
-      {/* แถบ Progress Bar รวมแบบแบ่ง 4 จังหวะชัดเจน */}
+      {/* แถบ Progress Bar รวม */}
       <div className="space-y-2">
         <div
           role="progressbar"
@@ -157,7 +178,6 @@ export const OverallModuleProgressBar: React.FC<OverallModuleProgressBarProps> =
             className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-sky-500 to-indigo-600 transition-all duration-500 ease-out"
             style={{ width: `${summary.progressPercent}%` }}
           />
-          {/* เส้นแบ่งสัดส่วน 25% / 50% / 75% ให้เด็กๆ เห็นชัดทั้ง 4 ช่วง */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 grid grid-cols-4"
@@ -174,6 +194,14 @@ export const OverallModuleProgressBar: React.FC<OverallModuleProgressBarProps> =
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
         {summary.modules.map((mod) => {
           const style = MODULE_STYLES[mod.key];
+          const fillWidth =
+            typeof mod.missionPercent === 'number'
+              ? `${mod.missionPercent}%`
+              : mod.done
+              ? '100%'
+              : mod.isNextUp
+              ? '15%'
+              : '0%';
           return (
             <button
               key={mod.key}
@@ -190,17 +218,10 @@ export const OverallModuleProgressBar: React.FC<OverallModuleProgressBarProps> =
                   : 'bg-slate-50/70 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600'
               }`}
             >
-              {/* แถบสีประจำโมดูลด้านบนการ์ด */}
               <div className="w-full h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-700 overflow-hidden">
                 <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    mod.done
-                      ? style.barDone
-                      : mod.isNextUp
-                      ? `${style.barDone} opacity-45 w-1/2`
-                      : 'w-0'
-                  }`}
-                  style={mod.done ? { width: '100%' } : undefined}
+                  className={`h-full rounded-full transition-all duration-500 ${style.barDone}`}
+                  style={{ width: fillWidth }}
                 />
               </div>
 
@@ -223,6 +244,10 @@ export const OverallModuleProgressBar: React.FC<OverallModuleProgressBarProps> =
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                     <span>ผ่านแล้ว</span>
                   </span>
+                ) : typeof mod.completedMissions === 'number' && typeof mod.requiredMissions === 'number' ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold font-mono tabular-nums text-indigo-600 dark:text-indigo-400 shrink-0">
+                    <span>{mod.completedMissions}/{mod.requiredMissions}</span>
+                  </span>
                 ) : mod.isNextUp ? (
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 dark:text-amber-400 shrink-0">
                     <ArrowRight className="w-3 h-3 shrink-0" />
@@ -241,7 +266,9 @@ export const OverallModuleProgressBar: React.FC<OverallModuleProgressBarProps> =
                   {mod.title}
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                  {mod.subtitle}
+                  {typeof mod.missionPercent === 'number'
+                    ? `${mod.missionPercent}% · ${mod.subtitle}`
+                    : mod.subtitle}
                 </div>
               </div>
             </button>

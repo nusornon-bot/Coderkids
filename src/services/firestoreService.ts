@@ -43,6 +43,93 @@ import {
 import { sanitizeStudentNickname } from '../utils/studentSearchUtils.ts';
 import { getDefaultShowcaseThumbnail } from '../utils/showcaseThumbnails.ts';
 import { buildShowcaseRubricEvaluation } from '../utils/showcaseProjectSync.ts';
+import {
+  isPhpBackendMode,
+  isPhpAuthenticated,
+  getCurrentPhpUser,
+  phpTestConnection,
+  phpSyncUserProfile,
+  phpSaveFlowchart,
+  phpListUserFlowcharts,
+  phpPublishShowcaseProject,
+  phpSubscribeShowcaseProjects,
+  phpUpdateShowcaseProject,
+  phpDeleteShowcaseProject,
+  phpLikeShowcaseProject,
+  phpGradeShowcaseProjectRubric,
+  phpSubmitHomework,
+  phpListHomework,
+  phpGradeHomework,
+  phpSaveStudioProject,
+  phpListStudioProjects,
+  phpDeleteStudioProject,
+  phpCreateOrUpdateVirtualClassroom,
+  phpGetVirtualClassroom,
+  phpListVirtualClassrooms,
+  phpSubscribeVirtualClassrooms,
+  phpJoinVirtualClassroomMember,
+  phpRemoveVirtualClassroomMember,
+  phpSubscribeVirtualClassroomMembers,
+  phpCreateVirtualClassroomAssignment,
+  phpSubscribeVirtualClassroomAssignments,
+  phpListVirtualClassroomAssignments,
+  phpSubmitVirtualClassroomHomework,
+  phpGradeVirtualClassroomSubmission,
+  phpSubscribeVirtualClassroomSubmissions,
+  phpCreateVirtualClassroomSchedule,
+  phpSubscribeVirtualClassroomSchedules,
+  phpCreateVirtualClassroomMaterial,
+  phpDeleteVirtualClassroomMaterial,
+  phpIncrementVirtualClassroomMaterialDownload,
+  phpSubscribeVirtualClassroomMaterials,
+  phpCreateVirtualClassroomPost,
+  phpLikeVirtualClassroomPost,
+  phpSubscribeVirtualClassroomPosts,
+  phpLoadUserState,
+  phpSaveUserProgress,
+  phpUpsertPublicLeaderboard,
+  phpListPublicLeaderboard,
+  phpSubscribePublicLeaderboard,
+  phpListAllStudentsTelemetry,
+  phpLoadBattlePoints,
+  phpSaveBattlePoints,
+  phpSaveExamAttempt,
+  phpListExamHistory,
+  phpCreateOrUpdateLiveRoom,
+  phpGetLiveRoom,
+  phpSubscribeLiveRoom,
+  phpJoinOrUpdateLiveParticipant,
+  phpListLiveParticipants,
+  phpSubscribeLiveParticipants,
+  phpClearLiveRoomParticipants,
+  phpCloseLiveRoom,
+  phpListBattleQuestions,
+  phpSaveBattleQuestion,
+  phpDeleteBattleQuestion,
+  phpCreateOrUpdateTeamBattleRoom,
+  phpGetTeamBattleRoom,
+  phpSubscribeTeamBattleRoom,
+  phpJoinTeamBattleParticipant,
+  phpSubscribeTeamBattleParticipants,
+  phpSendTeamBattleBuzz,
+  phpSubscribeTeamBattleBuzzes,
+  phpClearTeamBattleBuzzes,
+  phpRecordClassroomAttendance,
+  phpListClassroomAttendance,
+  phpSavePorPor5Records,
+  phpListPorPor5Records,
+  phpSaveProject2570Record,
+  phpListProject2570Records,
+  phpDeleteProject2570Record,
+  phpSaveProject2570Survey,
+  phpListProject2570Surveys,
+  phpDeleteProject2570Survey,
+  phpSaveProject2570BehaviorEval,
+  phpListProject2570BehaviorEvals,
+  phpDeleteProject2570BehaviorEval,
+  phpSaveProject2570ResourceLog,
+  phpListProject2570ResourceLogs,
+} from './phpBackendClient.ts';
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -103,6 +190,9 @@ export function handleFirestoreError(
 let connectionTested = false;
 
 export async function testConnection(): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpTestConnection();
+  }
   if (connectionTested) return true;
   connectionTested = true;
   try {
@@ -128,6 +218,9 @@ function isSafeUid(uid: string | undefined | null): uid is string {
 }
 
 export function isCloudFirestoreReadyForUser(): boolean {
+  if (isPhpBackendMode()) {
+    return isPhpAuthenticated();
+  }
   const user = firebaseAuth.currentUser;
   return Boolean(user && user.emailVerified && isSafeUid(user.uid));
 }
@@ -137,6 +230,9 @@ export async function syncUserProfileToFirestore(
   points: number,
   completedModulesCount: number
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpSyncUserProfile(profile, points, completedModulesCount);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return false;
@@ -228,6 +324,17 @@ export async function saveFlowchartToFirestore(params: {
   snapToGrid: boolean;
   nodes: EditorNode[];
 }): Promise<string | null> {
+  if (isPhpBackendMode()) {
+    return phpSaveFlowchart({
+      id: params.flowchartId,
+      title: params.title,
+      missionId: params.missionId,
+      templateId: params.templateId || undefined,
+      displayMode: params.displayMode,
+      snapToGrid: params.snapToGrid,
+      nodes: params.nodes,
+    });
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return null;
@@ -283,6 +390,9 @@ export async function listUserFlowchartsFromFirestore(): Promise<
     nodes: EditorNode[];
   }>
 > {
+  if (isPhpBackendMode()) {
+    return phpListUserFlowcharts();
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return [];
@@ -425,6 +535,22 @@ export async function publishShowcaseProjectToFirestore(params: {
   stage?: ProjectStage;
   projectUrl?: string;
 }): Promise<string | null> {
+  if (isPhpBackendMode()) {
+    return phpPublishShowcaseProject({
+      title: params.title,
+      description: params.description,
+      tool: params.tool || (params.category === 'Flowchart' ? 'Scratch' : params.category),
+      category: params.category,
+      grade: params.grade || 'ป.5',
+      authorName: params.authorName,
+      authorAvatar: params.authorAvatar,
+      codeHighlights: params.codeHighlights,
+      reflectionNote: params.reflectionNote,
+      tags: params.tags,
+      stage: params.stage,
+      projectUrl: params.projectUrl,
+    });
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return null;
@@ -476,6 +602,9 @@ export function subscribeShowcaseProjectsFromFirestore(
   onUpdate: (projects: ShowcaseProject[]) => void,
   onError?: (error: unknown) => void
 ): () => void {
+  if (isPhpBackendMode()) {
+    return phpSubscribeShowcaseProjects(onUpdate);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return () => {};
@@ -528,6 +657,9 @@ export async function updateShowcaseProjectInFirestore(
     projectUrl?: string;
   }
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpUpdateShowcaseProject(projectId, params);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid) || !isSafeUid(projectId)) {
     return false;
@@ -582,6 +714,9 @@ export async function updateShowcaseProjectInFirestore(
 }
 
 export async function deleteShowcaseProjectInFirestore(projectId: string): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpDeleteShowcaseProject(projectId);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid) || !isSafeUid(projectId)) {
     return false;
@@ -598,6 +733,9 @@ export async function deleteShowcaseProjectInFirestore(projectId: string): Promi
 }
 
 export async function incrementShowcaseProjectLikeInFirestore(projectId: string): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpLikeShowcaseProject(projectId);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid) || !isSafeUid(projectId)) {
     return false;
@@ -623,6 +761,10 @@ export async function gradeShowcaseProjectRubricInFirestore(
   projectId: string,
   evaluation: ShowcaseRubricEvaluation
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    const res = await phpGradeShowcaseProjectRubric(projectId, buildShowcaseRubricEvaluation(evaluation));
+    return Boolean(res);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid) || !isSafeUid(projectId)) {
     return false;
@@ -672,6 +814,9 @@ export async function submitHomeworkToFirestore(params: {
   projectUrl?: string;
   reflection: string;
 }): Promise<string | null> {
+  if (isPhpBackendMode()) {
+    return phpSubmitHomework(params);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return null;
@@ -711,6 +856,23 @@ export async function submitHomeworkToFirestore(params: {
 export async function listHomeworkFromFirestore(
   isTeacherRole: boolean
 ): Promise<CloudHomeworkRecord[]> {
+  if (isPhpBackendMode()) {
+    const rows = await phpListHomework();
+    return rows.map((r) => ({
+      id: String(r.id),
+      ownerId: String(r.ownerId || ''),
+      studentName: String(r.studentName || 'นักเรียน'),
+      studentClass: String(r.studentClass || 'ป.5/1'),
+      topic: String(r.topic || ''),
+      title: String(r.title || ''),
+      projectUrl: String(r.projectUrl || ''),
+      reflection: String(r.reflection || ''),
+      submittedAt: String(r.createdAt || ''),
+      status: r.status === 'graded' ? 'graded' : 'pending',
+      ...(typeof r.gradeScore === 'number' ? { gradeScore: r.gradeScore } : {}),
+      ...(typeof r.teacherFeedback === 'string' ? { teacherFeedback: r.teacherFeedback } : {}),
+    }));
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return [];
@@ -768,6 +930,13 @@ export async function gradeHomeworkInFirestore(params: {
   gradeScore: number;
   teacherFeedback: string;
 }): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpGradeHomework({
+      homeworkId: params.submissionId,
+      gradeScore: params.gradeScore,
+      teacherFeedback: params.teacherFeedback,
+    });
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return false;
@@ -830,6 +999,16 @@ export async function saveStudioProjectToFirestore(params: {
   codeContent: string;
   blocksJson?: string;
 }): Promise<string | null> {
+  if (isPhpBackendMode()) {
+    return phpSaveStudioProject({
+      id: params.projectId,
+      studioType: params.studioType,
+      title: params.title,
+      presetId: params.presetId,
+      codeContent: params.codeContent,
+      blocksJson: params.blocksJson,
+    });
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return null;
@@ -870,6 +1049,19 @@ export async function saveStudioProjectToFirestore(params: {
 export async function listStudioProjectsFromFirestore(
   studioType?: 'scratch' | 'microbit' | 'python'
 ): Promise<CloudStudioProjectRecord[]> {
+  if (isPhpBackendMode()) {
+    const rows = await phpListStudioProjects(studioType);
+    return rows.map((r) => ({
+      id: String(r.id),
+      studioType: r.studioType,
+      title: String(r.title || 'โปรเจกต์ของฉัน'),
+      ...(r.presetId ? { presetId: String(r.presetId) } : {}),
+      codeContent: String(r.codeContent || ''),
+      ...(r.blocksJson ? { blocksJson: String(r.blocksJson) } : {}),
+      updatedAtLabel: String(r.updatedAt || ''),
+      source: 'cloud' as const,
+    }));
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return [];
@@ -918,6 +1110,9 @@ export async function listStudioProjectsFromFirestore(
 }
 
 export async function deleteStudioProjectFromFirestore(projectId: string): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpDeleteStudioProject(projectId);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return false;
@@ -987,6 +1182,9 @@ export async function createOrUpdateLiveRoomInFirestore(params: {
   questionCount?: number;
   questionIds?: string[];
 }): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpCreateOrUpdateLiveRoom(params as unknown as Record<string, unknown>);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return false;
@@ -1076,6 +1274,12 @@ function isValidGuestParticipantId(id: string): boolean {
  * teacher-opened Cloud Live Rooms and sync live scores to the classroom leaderboard.
  */
 export function getLiveParticipantId(): string {
+  if (isPhpBackendMode()) {
+    const phpUser = getCurrentPhpUser();
+    if (phpUser?.uid && isSafeUid(phpUser.uid)) {
+      return phpUser.uid;
+    }
+  }
   const user = firebaseAuth.currentUser;
   if (user && user.emailVerified && isSafeUid(user.uid)) {
     return user.uid;
@@ -1193,6 +1397,24 @@ function parseLiveRoomData(
 export async function getLiveRoomFromFirestore(
   roomCode: string
 ): Promise<LiveQuizRoomRecord | null> {
+  if (isPhpBackendMode()) {
+    const r = await phpGetLiveRoom(roomCode);
+    if (!r) return null;
+    return parseLiveRoomData(roomCode.toUpperCase(), {
+      hostUid: r.host_uid,
+      hostName: r.host_name,
+      title: r.title,
+      stage: r.stage,
+      currentQuestionIndex: r.current_question_index,
+      status: r.status,
+      platformSet: r.platform_set,
+      difficulty: r.difficulty,
+      questionCount: r.question_count,
+      questionIds: r.questionIds,
+      totalParticipants: r.total_participants,
+      finalTopWinners: r.finalTopWinners,
+    });
+  }
   const cleanCode = clampStr(roomCode, 12, '').toUpperCase();
   if (!/^[a-zA-Z0-9_-]{4,12}$/.test(cleanCode)) {
     return null;
@@ -1223,6 +1445,30 @@ export function subscribeLiveRoomInFirestore(
   onUpdate: (room: LiveQuizRoomRecord | null) => void,
   onError?: (error: unknown) => void
 ): () => void {
+  if (isPhpBackendMode()) {
+    return phpSubscribeLiveRoom(roomCode, (r) => {
+      if (!r) {
+        onUpdate(null);
+        return;
+      }
+      onUpdate(
+        parseLiveRoomData(roomCode.toUpperCase(), {
+          hostUid: r.host_uid,
+          hostName: r.host_name,
+          title: r.title,
+          stage: r.stage,
+          currentQuestionIndex: r.current_question_index,
+          status: r.status,
+          platformSet: r.platform_set,
+          difficulty: r.difficulty,
+          questionCount: r.question_count,
+          questionIds: r.questionIds,
+          totalParticipants: r.total_participants,
+          finalTopWinners: r.finalTopWinners,
+        })
+      );
+    });
+  }
   const cleanCode = clampStr(roomCode, 12, '').toUpperCase();
   if (!/^[a-zA-Z0-9_-]{4,12}$/.test(cleanCode)) {
     onUpdate(null);
@@ -1257,6 +1503,10 @@ export function subscribeLiveRoomInFirestore(
 export async function clearLiveRoomParticipantsInFirestore(
   roomCode: string
 ): Promise<{ ok: boolean; removedCount: number }> {
+  if (isPhpBackendMode()) {
+    const ok = await phpClearLiveRoomParticipants(roomCode);
+    return { ok, removedCount: 0 };
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return { ok: false, removedCount: 0 };
@@ -1344,6 +1594,24 @@ export async function closeLiveRoomAndClearParticipantsInFirestore(
   finalParticipants: LiveQuizParticipantRecord[];
   finalTopWinners: LiveRoomFinalWinner[];
 }> {
+  if (isPhpBackendMode()) {
+    const fallback = options?.fallbackParticipants ? [...options.fallbackParticipants] : [];
+    const sorted = sortParticipantsByScoreDesc(fallback);
+    const winners: LiveRoomFinalWinner[] = sorted.slice(0, 3).map((p, idx) => ({
+      rank: (idx + 1) as 1 | 2 | 3,
+      userId: p.userId,
+      displayName: p.displayName,
+      avatar: p.avatar,
+      score: p.score,
+      streak: p.streak,
+      xpReward: idx === 0 ? 50 : idx === 1 ? 30 : 20,
+    }));
+    const closed = await phpCloseLiveRoom(roomCode, {
+      totalParticipants: sorted.length,
+      finalTopWinners: winners,
+    });
+    return { closed, removedCount: sorted.length, finalParticipants: sorted, finalTopWinners: winners };
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return { closed: false, removedCount: 0, finalParticipants: [], finalTopWinners: [] };
@@ -1512,6 +1780,9 @@ export async function joinOrUpdateLiveParticipantInFirestore(
     preventDuplicateCreate?: boolean;
   }
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpJoinOrUpdateLiveParticipant(params.roomCode, params as unknown as Record<string, unknown>);
+  }
   const cleanCode = clampStr(params.roomCode, 12, '').toUpperCase();
   if (!/^[a-zA-Z0-9_-]{4,12}$/.test(cleanCode)) {
     return false;
@@ -1570,6 +1841,20 @@ export async function joinOrUpdateLiveParticipantInFirestore(
 export async function listLiveParticipantsFromFirestore(
   roomCode: string
 ): Promise<LiveQuizParticipantRecord[]> {
+  if (isPhpBackendMode()) {
+    const rows = await phpListLiveParticipants(roomCode);
+    return sortParticipantsByScoreDesc(
+      rows.map((r) => ({
+        roomCode: roomCode.toUpperCase(),
+        userId: String(r.user_id || r.userId || ''),
+        displayName: String(r.display_name || r.displayName || 'ผู้เรียน'),
+        avatar: String(r.avatar || '🐱'),
+        score: Number(r.score || 0),
+        streak: Number(r.streak || 0),
+        lastAnswerIndex: Number(r.last_answer_index ?? r.lastAnswerIndex ?? -1),
+      }))
+    );
+  }
   const cleanCode = clampStr(roomCode, 12, '').toUpperCase();
   if (!/^[a-zA-Z0-9_-]{4,12}$/.test(cleanCode)) {
     return [];
@@ -1612,6 +1897,23 @@ export function subscribeLiveParticipantsInFirestore(
   onUpdate: (participants: LiveQuizParticipantRecord[]) => void,
   onError?: (error: unknown) => void
 ): () => void {
+  if (isPhpBackendMode()) {
+    return phpSubscribeLiveParticipants(roomCode, (rows) => {
+      onUpdate(
+        sortParticipantsByScoreDesc(
+          rows.map((r) => ({
+            roomCode: roomCode.toUpperCase(),
+            userId: String(r.user_id || r.userId || ''),
+            displayName: String(r.display_name || r.displayName || 'ผู้เรียน'),
+            avatar: String(r.avatar || '🐱'),
+            score: Number(r.score || 0),
+            streak: Number(r.streak || 0),
+            lastAnswerIndex: Number(r.last_answer_index ?? r.lastAnswerIndex ?? -1),
+          }))
+        )
+      );
+    });
+  }
   const cleanCode = clampStr(roomCode, 12, '').toUpperCase();
   if (!/^[a-zA-Z0-9_-]{4,12}$/.test(cleanCode)) {
     onUpdate([]);
@@ -1721,6 +2023,26 @@ export async function getBattleQuestionByIdFromFirestore(
 }
 
 export async function listBattleQuestionsFromFirestore(): Promise<CloudBattleQuestionRecord[]> {
+  if (isPhpBackendMode()) {
+    const rows = await phpListBattleQuestions();
+    return rows.map((r) => ({
+      id: String(r.id),
+      platform: r.platform === 'Micro:bit' ? 'Micro:bit' : 'Scratch',
+      difficulty: r.difficulty === 'easy' || r.difficulty === 'hard' ? r.difficulty : 'medium',
+      title: String(r.title || ''),
+      codeSnippet: String(r.codeSnippet || ''),
+      options: [
+        String(r.options?.[0] || ''),
+        String(r.options?.[1] || ''),
+        String(r.options?.[2] || ''),
+        String(r.options?.[3] || ''),
+      ] as [string, string, string, string],
+      correctIndex: (Math.max(0, Math.min(3, Number(r.correctIndex || 0))) as 0 | 1 | 2 | 3),
+      explanation: String(r.explanation || ''),
+      createdByName: String(r.createdByName || 'คุณครู'),
+      source: 'cloud' as const,
+    }));
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return [];
@@ -1790,6 +2112,19 @@ export async function saveBattleQuestionToFirestore(params: {
   explanation: string;
   createdByName: string;
 }): Promise<string | null> {
+  if (isPhpBackendMode()) {
+    return phpSaveBattleQuestion({
+      id: params.questionId,
+      platform: params.platform,
+      difficulty: params.difficulty,
+      title: params.title,
+      codeSnippet: params.codeSnippet,
+      options: params.options,
+      correctIndex: params.correctIndex,
+      explanation: params.explanation,
+      createdByName: params.createdByName,
+    });
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return null;
@@ -1838,6 +2173,9 @@ export async function saveBattleQuestionToFirestore(params: {
 }
 
 export async function deleteBattleQuestionFromFirestore(questionId: string): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpDeleteBattleQuestion(questionId);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return false;
@@ -1928,6 +2266,9 @@ export async function createOrUpdateVirtualClassroomInFirestore(params: {
   description?: string;
   studentsCount?: number;
 }): Promise<VirtualClassroomRoom | null> {
+  if (isPhpBackendMode()) {
+    return phpCreateOrUpdateVirtualClassroom(params);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return null;
@@ -1993,6 +2334,9 @@ export async function createOrUpdateVirtualClassroomInFirestore(params: {
 export async function getVirtualClassroomFromFirestore(
   roomCode: string
 ): Promise<VirtualClassroomRoom | null> {
+  if (isPhpBackendMode()) {
+    return phpGetVirtualClassroom(roomCode);
+  }
   const cleanCode = normalizeVirtualRoomCode(roomCode);
   if (!isValidVirtualRoomCode(cleanCode)) {
     return null;
@@ -2017,6 +2361,9 @@ export async function getVirtualClassroomFromFirestore(
 }
 
 export async function listVirtualClassroomsFromFirestore(): Promise<VirtualClassroomRoom[]> {
+  if (isPhpBackendMode()) {
+    return phpListVirtualClassrooms();
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return [];
@@ -2053,6 +2400,9 @@ export function subscribeVirtualClassroomsInFirestore(
   onUpdate: (rooms: VirtualClassroomRoom[]) => void,
   onError?: (error: unknown) => void
 ): () => void {
+  if (isPhpBackendMode()) {
+    return phpSubscribeVirtualClassrooms(onUpdate);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     onUpdate([]);
@@ -2098,6 +2448,20 @@ export function subscribeVirtualClassroomInFirestore(
   onUpdate: (room: VirtualClassroomRoom | null) => void,
   onError?: (error: unknown) => void
 ): () => void {
+  if (isPhpBackendMode()) {
+    let active = true;
+    const load = () => {
+      void phpGetVirtualClassroom(roomCode).then((r) => {
+        if (active) onUpdate(r);
+      });
+    };
+    load();
+    const timer = setInterval(load, 10000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }
   const cleanCode = normalizeVirtualRoomCode(roomCode);
   if (!isValidVirtualRoomCode(cleanCode)) {
     onUpdate(null);
@@ -2136,6 +2500,14 @@ export async function joinVirtualClassroomMemberInFirestore(params: {
   grade?: string;
   role: 'student' | 'teacher';
 }): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpJoinVirtualClassroomMember({
+      roomCode: params.roomCode,
+      displayName: params.displayName,
+      avatarEmoji: params.avatarEmoji,
+      grade: params.grade,
+    });
+  }
   const cleanCode = normalizeVirtualRoomCode(params.roomCode);
   if (!isValidVirtualRoomCode(cleanCode)) {
     return false;
@@ -2200,6 +2572,26 @@ export async function addStudentToVirtualClassroomInFirestore(params: {
   avatarEmoji?: string;
   grade?: string;
 }): Promise<VirtualClassroomMemberRecord | null> {
+  if (isPhpBackendMode()) {
+    const cleanCode = normalizeVirtualRoomCode(params.roomCode);
+    const memberId = params.memberId || `roster_${Date.now()}`;
+    const ok = await phpJoinVirtualClassroomMember({
+      roomCode: cleanCode,
+      memberId,
+      displayName: params.displayName,
+      avatarEmoji: params.avatarEmoji,
+      grade: params.grade,
+    });
+    if (!ok) return null;
+    return {
+      roomCode: cleanCode,
+      memberId,
+      displayName: params.displayName,
+      avatarEmoji: params.avatarEmoji || '🐱',
+      grade: params.grade,
+      role: 'student',
+    };
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return null;
@@ -2273,6 +2665,9 @@ export async function removeVirtualClassroomMemberInFirestore(
   roomCode: string,
   memberId: string
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpRemoveVirtualClassroomMember(roomCode, memberId);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return false;
@@ -2296,6 +2691,9 @@ export function subscribeVirtualClassroomMembersInFirestore(
   onUpdate: (members: VirtualClassroomMemberRecord[]) => void,
   onError?: (error: unknown) => void
 ): () => void {
+  if (isPhpBackendMode()) {
+    return phpSubscribeVirtualClassroomMembers(roomCode, onUpdate);
+  }
   const cleanCode = normalizeVirtualRoomCode(roomCode);
   if (!isValidVirtualRoomCode(cleanCode)) {
     onUpdate([]);
@@ -2338,6 +2736,10 @@ export async function createVirtualClassroomAssignmentInFirestore(
   roomCode: string,
   assignment: Omit<ClassroomAssignment, 'status'>
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    const id = await phpCreateVirtualClassroomAssignment(roomCode, assignment as unknown as Record<string, unknown>);
+    return Boolean(id);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return false;
@@ -2379,6 +2781,9 @@ export function subscribeVirtualClassroomAssignmentsInFirestore(
   onUpdate: (assignments: ClassroomAssignment[]) => void,
   onError?: (error: unknown) => void
 ): () => void {
+  if (isPhpBackendMode()) {
+    return phpSubscribeVirtualClassroomAssignments(roomCode, onUpdate);
+  }
   const cleanCode = normalizeVirtualRoomCode(roomCode);
   if (!isValidVirtualRoomCode(cleanCode)) {
     onUpdate([]);
@@ -2433,6 +2838,9 @@ export function subscribeVirtualClassroomAssignmentsInFirestore(
 export async function listVirtualClassroomAssignmentsFromFirestore(
   roomCode: string
 ): Promise<ClassroomAssignment[]> {
+  if (isPhpBackendMode()) {
+    return phpListVirtualClassroomAssignments(roomCode);
+  }
   const cleanCode = normalizeVirtualRoomCode(roomCode);
   if (!isValidVirtualRoomCode(cleanCode)) {
     return [];
@@ -2486,6 +2894,10 @@ export async function submitVirtualClassroomHomeworkInFirestore(
     submissionFileName?: string;
   }
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    const id = await phpSubmitVirtualClassroomHomework(roomCode, params as unknown as Record<string, unknown>);
+    return Boolean(id);
+  }
   const cleanCode = normalizeVirtualRoomCode(roomCode);
   if (!isValidVirtualRoomCode(cleanCode) || !isSafeUid(params.assignmentId)) {
     return false;
@@ -2548,6 +2960,9 @@ export async function gradeVirtualClassroomSubmissionInFirestore(
   submissionId: string,
   params: { score: number; teacherFeedback: string }
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpGradeVirtualClassroomSubmission(roomCode, submissionId, params.score, params.teacherFeedback);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return false;
@@ -2584,6 +2999,9 @@ export function subscribeVirtualClassroomSubmissionsInFirestore(
   onUpdate: (submissions: VirtualClassroomSubmissionRecord[]) => void,
   onError?: (error: unknown) => void
 ): () => void {
+  if (isPhpBackendMode()) {
+    return phpSubscribeVirtualClassroomSubmissions(roomCode, onUpdate);
+  }
   const cleanCode = normalizeVirtualRoomCode(roomCode);
   if (!isValidVirtualRoomCode(cleanCode)) {
     onUpdate([]);
@@ -2644,6 +3062,10 @@ export async function createVirtualClassroomScheduleInFirestore(
   roomCode: string,
   schedule: ClassScheduleItem
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    const id = await phpCreateVirtualClassroomSchedule(roomCode, schedule as unknown as Record<string, unknown>);
+    return Boolean(id);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return false;
@@ -2690,6 +3112,9 @@ export function subscribeVirtualClassroomSchedulesInFirestore(
   onUpdate: (schedules: ClassScheduleItem[]) => void,
   onError?: (error: unknown) => void
 ): () => void {
+  if (isPhpBackendMode()) {
+    return phpSubscribeVirtualClassroomSchedules(roomCode, onUpdate);
+  }
   const cleanCode = normalizeVirtualRoomCode(roomCode);
   if (!isValidVirtualRoomCode(cleanCode)) {
     onUpdate([]);
@@ -2748,6 +3173,10 @@ export async function createVirtualClassroomMaterialInFirestore(
   roomCode: string,
   material: DigitalLessonMaterial
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    const id = await phpCreateVirtualClassroomMaterial(roomCode, material as unknown as Record<string, unknown>);
+    return Boolean(id);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return false;
@@ -2799,6 +3228,9 @@ export async function deleteVirtualClassroomMaterialInFirestore(
   roomCode: string,
   materialId: string
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpDeleteVirtualClassroomMaterial(roomCode, materialId);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return false;
@@ -2820,6 +3252,9 @@ export async function incrementVirtualClassroomMaterialDownloadInFirestore(
   roomCode: string,
   materialId: string
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpIncrementVirtualClassroomMaterialDownload(roomCode, materialId);
+  }
   const cleanCode = normalizeVirtualRoomCode(roomCode);
   if (!isValidVirtualRoomCode(cleanCode) || !isSafeUid(materialId)) {
     return false;
@@ -2845,6 +3280,9 @@ export function subscribeVirtualClassroomMaterialsInFirestore(
   onUpdate: (materials: DigitalLessonMaterial[]) => void,
   onError?: (error: unknown) => void
 ): () => void {
+  if (isPhpBackendMode()) {
+    return phpSubscribeVirtualClassroomMaterials(roomCode, onUpdate);
+  }
   const cleanCode = normalizeVirtualRoomCode(roomCode);
   if (!isValidVirtualRoomCode(cleanCode)) {
     onUpdate([]);
@@ -2915,6 +3353,10 @@ export async function createVirtualClassroomPostInFirestore(
     badge?: string;
   }
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    const id = await phpCreateVirtualClassroomPost(roomCode, params as unknown as Record<string, unknown>);
+    return Boolean(id);
+  }
   const cleanCode = normalizeVirtualRoomCode(roomCode);
   if (!isValidVirtualRoomCode(cleanCode) || !isSafeUid(params.postId)) {
     return false;
@@ -2952,6 +3394,9 @@ export async function likeVirtualClassroomPostInFirestore(
   roomCode: string,
   postId: string
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpLikeVirtualClassroomPost(roomCode, postId);
+  }
   const cleanCode = normalizeVirtualRoomCode(roomCode);
   if (!isValidVirtualRoomCode(cleanCode) || !isSafeUid(postId)) {
     return false;
@@ -2977,6 +3422,9 @@ export function subscribeVirtualClassroomPostsInFirestore(
   onUpdate: (posts: ClassroomPost[]) => void,
   onError?: (error: unknown) => void
 ): () => void {
+  if (isPhpBackendMode()) {
+    return phpSubscribeVirtualClassroomPosts(roomCode, onUpdate);
+  }
   const cleanCode = normalizeVirtualRoomCode(roomCode);
   if (!isValidVirtualRoomCode(cleanCode)) {
     onUpdate([]);
@@ -3063,6 +3511,9 @@ function sanitizeTodayGoalForFirestore(goal: TodayLearningGoal | null | undefine
 }
 
 export async function loadUserStateFromFirestore(): Promise<CloudLoadedUserState | null> {
+  if (isPhpBackendMode()) {
+    return phpLoadUserState();
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return null;
@@ -3183,6 +3634,9 @@ export async function saveUserProgressToFirestore(params: {
   enrolledClassroomCode?: string;
   todayGoal?: TodayLearningGoal | null;
 }): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpSaveUserProgress(params);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return false;
@@ -3252,6 +3706,9 @@ export async function upsertPublicLeaderboardInFirestore(
     showcase: number;
   }
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpUpsertPublicLeaderboard(profile, points, completedModulesCount, skillScores);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return false;
@@ -3401,6 +3858,9 @@ function mapPublicLeaderboardDoc(
 }
 
 export async function listPublicLeaderboardFromFirestore(): Promise<LeaderboardEntry[]> {
+  if (isPhpBackendMode()) {
+    return phpListPublicLeaderboard();
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified) {
     return [];
@@ -3424,6 +3884,9 @@ export function subscribePublicLeaderboardInFirestore(
   onUpdate: (entries: LeaderboardEntry[]) => void,
   onError?: (error: unknown) => void
 ): () => void {
+  if (isPhpBackendMode()) {
+    return phpSubscribePublicLeaderboard(onUpdate);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified) {
     onUpdate([]);
@@ -3471,6 +3934,25 @@ export function subscribeStudentTelemetryLeaderboardInFirestore(
   onUpdate: (items: LiveStudentLeaderboardTelemetry[], meta: { fromCache: boolean; hasPendingWrites: boolean }) => void,
   onError?: (error: unknown) => void
 ): () => void {
+  if (isPhpBackendMode()) {
+    return phpSubscribePublicLeaderboard((entries) => {
+      onUpdate(
+        entries.map((e) => ({
+          uid: e.id,
+          displayName: e.studentName,
+          nickname: e.nickname || '',
+          avatarEmoji: e.avatarEmoji || '🐱',
+          grade: e.grade,
+          school: e.school,
+          points: e.points,
+          completedModulesCount: e.completedModules,
+          updatedAtMs: Date.now(),
+          updatedAtLabel: 'อัปเดตจาก MySQL',
+        })),
+        { fromCache: false, hasPendingWrites: false }
+      );
+    });
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return () => {};
@@ -3615,6 +4097,28 @@ export async function listAllStudentsTelemetryFromFirestore(
   maxStudents = 200,
   options?: { forceRefresh?: boolean }
 ): Promise<CloudStudentTelemetryRecord[]> {
+  if (isPhpBackendMode()) {
+    const rows = await phpListAllStudentsTelemetry();
+    return rows.slice(0, maxStudents).map((r) => ({
+      uid: String(r.uid),
+      studentId: String(r.studentId || ''),
+      displayName: String(r.name || 'ผู้เรียน'),
+      nickname: String(r.nickname || ''),
+      avatarEmoji: String(r.avatar || '🦊'),
+      grade: String(r.grade || 'ป.4/1'),
+      school: String(r.school || ''),
+      classroomCode: String(r.enrolledClassroomCode || ''),
+      email: '',
+      points: Number(r.points || 0),
+      completedModulesCount: Number(r.completedModulesCount || 0),
+      streakDays: Number(r.streakDays || 1),
+      moduleProgress: r.moduleProgress,
+      claimedActivitiesCount: Array.isArray(r.claimedActivities) ? r.claimedActivities.length : 0,
+      unlockedBadgesCount: Array.isArray(r.unlockedBadgeIds) ? r.unlockedBadgeIds.length : 0,
+      examAttempts: [],
+      updatedAtLabel: String(r.updatedAt || ''),
+    }));
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return [];
@@ -3916,6 +4420,9 @@ export interface CloudUserBattleStats {
 }
 
 export async function loadBattlePointsFromFirestore(): Promise<CloudUserBattleStats | null> {
+  if (isPhpBackendMode()) {
+    return phpLoadBattlePoints();
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return null;
 
@@ -3950,6 +4457,9 @@ export async function saveBattlePointsToFirestore(params: {
   claimedActivities: string[];
   recentLogs: string[];
 }): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpSaveBattlePoints(params as unknown as Record<string, unknown>);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
 
@@ -4019,6 +4529,9 @@ export async function saveExamAttemptToFirestore(params: {
   indicatorSummary?: string[];
   notes?: string;
 }): Promise<string | null> {
+  if (isPhpBackendMode()) {
+    return phpSaveExamAttempt(params as unknown as Record<string, unknown>);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return null;
 
@@ -4053,6 +4566,26 @@ export async function saveExamAttemptToFirestore(params: {
 }
 
 export async function listExamHistoryFromFirestore(targetUid?: string): Promise<CloudExamHistoryAttempt[]> {
+  if (isPhpBackendMode()) {
+    const rows = await phpListExamHistory(targetUid);
+    return rows.map((r) => ({
+      id: String(r.id),
+      uid: String(r.uid || ''),
+      examMode: r.examMode === 'exam_arena' ? 'exam_arena' : 'mock_onet',
+      title: String(r.title || 'แบบทดสอบ O-NET'),
+      score: Number(r.score || 0),
+      maxScore: Number(r.maxScore || 100),
+      percent: Number(r.percent || 0),
+      correctCount: Number(r.correctCount || 0),
+      totalQuestions: Number(r.totalQuestions || 0),
+      durationSeconds: Number(r.durationSeconds || 0),
+      tabSwitchCount: Number(r.tabSwitchCount || 0),
+      weakestIndicator: String(r.weakestIndicator || ''),
+      indicatorSummary: Array.isArray(r.indicatorSummary) ? r.indicatorSummary : [],
+      ...(r.notes ? { notes: String(r.notes) } : {}),
+      createdAtMs: r.createdAt ? new Date(r.createdAt).getTime() || Date.now() : Date.now(),
+    }));
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return [];
   const uid = targetUid && isSafeUid(targetUid) ? targetUid : user.uid;
@@ -4147,6 +4680,9 @@ export async function createOrUpdateTeamBattleRoomInFirestore(params: {
   activeBuzzStudentName?: string;
   status?: 'active' | 'closed';
 }): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpCreateOrUpdateTeamBattleRoom(params as unknown as Record<string, unknown>);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
   const cleanCode = normalizeTeamCode(params.roomCode);
@@ -4191,6 +4727,23 @@ export async function createOrUpdateTeamBattleRoomInFirestore(params: {
 }
 
 export async function getTeamBattleRoomFromFirestore(roomCode: string): Promise<TeamBattleRoomState | null> {
+  if (isPhpBackendMode()) {
+    const r = await phpGetTeamBattleRoom(roomCode);
+    if (!r) return null;
+    return {
+      roomCode: String(r.room_code || roomCode).toUpperCase(),
+      hostUid: String(r.host_uid || ''),
+      hostName: String(r.host_name || 'คุณครู'),
+      title: String(r.title || 'Team Battle Arena'),
+      stage: (r.stage as TeamBattleRoomState['stage']) || 'lobby',
+      currentQuestionIndex: Number(r.current_question_index || 0),
+      currentPhase: (r.current_phase as TeamBattleRoomState['currentPhase']) || 'answering',
+      teamScores: r.teamScores || { red: 0, blue: 0, green: 0, yellow: 0 },
+      activeBuzzTeamId: (r.active_buzz_team_id as TeamBattleColor | '') || '',
+      activeBuzzStudentName: String(r.active_buzz_student_name || ''),
+      status: r.status === 'closed' ? 'closed' : 'active',
+    };
+  }
   const cleanCode = normalizeTeamCode(roomCode);
   if (!/^[A-Z0-9_-]{4,12}$/.test(cleanCode)) return null;
   const path = `teamBattleRooms/${cleanCode}`;
@@ -4226,6 +4779,27 @@ export function subscribeTeamBattleRoomInFirestore(
   onUpdate: (room: TeamBattleRoomState | null) => void,
   onError?: (error: unknown) => void
 ): () => void {
+  if (isPhpBackendMode()) {
+    return phpSubscribeTeamBattleRoom(roomCode, (r) => {
+      if (!r) {
+        onUpdate(null);
+        return;
+      }
+      onUpdate({
+        roomCode: String(r.room_code || roomCode).toUpperCase(),
+        hostUid: String(r.host_uid || ''),
+        hostName: String(r.host_name || 'คุณครู'),
+        title: String(r.title || 'Team Battle Arena'),
+        stage: (r.stage as TeamBattleRoomState['stage']) || 'lobby',
+        currentQuestionIndex: Number(r.current_question_index || 0),
+        currentPhase: (r.current_phase as TeamBattleRoomState['currentPhase']) || 'answering',
+        teamScores: r.teamScores || { red: 0, blue: 0, green: 0, yellow: 0 },
+        activeBuzzTeamId: (r.active_buzz_team_id as TeamBattleColor | '') || '',
+        activeBuzzStudentName: String(r.active_buzz_student_name || ''),
+        status: r.status === 'closed' ? 'closed' : 'active',
+      });
+    });
+  }
   const cleanCode = normalizeTeamCode(roomCode);
   if (!/^[A-Z0-9_-]{4,12}$/.test(cleanCode)) {
     onUpdate(null);
@@ -4269,6 +4843,9 @@ export async function joinTeamBattleParticipantInFirestore(params: {
   displayName: string;
   teamId: TeamBattleColor;
 }): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpJoinTeamBattleParticipant(params.roomCode, params as unknown as Record<string, unknown>);
+  }
   const cleanCode = normalizeTeamCode(params.roomCode);
   if (!/^[A-Z0-9_-]{4,12}$/.test(cleanCode)) return false;
   const participantId = getLiveParticipantId();
@@ -4321,6 +4898,20 @@ export function subscribeTeamBattleParticipantsInFirestore(
   roomCode: string,
   onUpdate: (participants: TeamBattleParticipantRecord[]) => void
 ): () => void {
+  if (isPhpBackendMode()) {
+    return phpSubscribeTeamBattleParticipants(roomCode, (rows) => {
+      onUpdate(
+        rows.map((r) => ({
+          roomCode: roomCode.toUpperCase(),
+          userId: String(r.user_id || r.userId || ''),
+          displayName: String(r.display_name || r.displayName || 'ผู้เรียน'),
+          teamId: (r.team_id || r.teamId || 'red') as TeamBattleColor,
+          buzzCount: Number(r.buzz_count || 0),
+          hasAnsweredFirstQuestion: Boolean(r.has_answered_first_question),
+        }))
+      );
+    });
+  }
   const cleanCode = normalizeTeamCode(roomCode);
   if (!/^[A-Z0-9_-]{4,12}$/.test(cleanCode)) {
     onUpdate([]);
@@ -4353,6 +4944,9 @@ export async function sendTeamBattleBuzzInFirestore(params: {
   teamId: TeamBattleColor;
   questionIndex: number;
 }): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpSendTeamBattleBuzz(params.roomCode, params as unknown as Record<string, unknown>);
+  }
   const cleanCode = normalizeTeamCode(params.roomCode);
   if (!/^[A-Z0-9_-]{4,12}$/.test(cleanCode)) return false;
   const participantId = getLiveParticipantId();
@@ -4390,6 +4984,21 @@ export function subscribeTeamBattleBuzzesInFirestore(
   roomCode: string,
   onUpdate: (buzzes: TeamBattleBuzzRecord[]) => void
 ): () => void {
+  if (isPhpBackendMode()) {
+    return phpSubscribeTeamBattleBuzzes(roomCode, (rows) => {
+      onUpdate(
+        rows.map((r) => ({
+          id: String(r.id),
+          roomCode: roomCode.toUpperCase(),
+          participantId: String(r.participant_id || ''),
+          displayName: String(r.display_name || 'ผู้เรียน'),
+          teamId: (r.team_id || 'red') as TeamBattleColor,
+          questionIndex: Number(r.question_index || 0),
+          buzzOrderMs: Number(r.buzz_order_ms || 0),
+        }))
+      );
+    });
+  }
   const cleanCode = normalizeTeamCode(roomCode);
   if (!/^[A-Z0-9_-]{4,12}$/.test(cleanCode)) {
     onUpdate([]);
@@ -4419,6 +5028,10 @@ export function subscribeTeamBattleBuzzesInFirestore(
 }
 
 export async function clearTeamBattleBuzzesInFirestore(roomCode: string): Promise<void> {
+  if (isPhpBackendMode()) {
+    await phpClearTeamBattleBuzzes(roomCode);
+    return;
+  }
   const cleanCode = normalizeTeamCode(roomCode);
   if (!/^[A-Z0-9_-]{4,12}$/.test(cleanCode)) return;
   try {
@@ -4459,6 +5072,10 @@ export async function recordClassroomAttendanceInFirestore(params: {
   method?: 'qr_scan' | 'manual_teacher';
   bonusPoints?: number;
 }): Promise<string | null> {
+  if (isPhpBackendMode()) {
+    const ok = await phpRecordClassroomAttendance(params.roomCode, params as unknown as Record<string, unknown>);
+    return ok ? `att_${Date.now()}` : null;
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return null;
   const cleanRoom = normalizeVirtualRoomCode(params.roomCode);
@@ -4495,6 +5112,21 @@ export async function recordClassroomAttendanceInFirestore(params: {
 export async function listClassroomAttendanceFromFirestore(
   roomCode: string
 ): Promise<CloudClassroomAttendanceRecord[]> {
+  if (isPhpBackendMode()) {
+    const rows = await phpListClassroomAttendance(roomCode);
+    return rows.map((r) => ({
+      id: String(r.id),
+      roomCode: String(r.room_code || roomCode).toUpperCase(),
+      studentId: String(r.student_id || ''),
+      studentName: String(r.student_name || ''),
+      grade: String(r.grade || ''),
+      status: (r.status || 'present') as CloudClassroomAttendanceRecord['status'],
+      method: (r.method || 'qr_scan') as CloudClassroomAttendanceRecord['method'],
+      bonusPoints: Number(r.bonus_points || 10),
+      recordedByUid: String(r.recorded_by_uid || ''),
+      sessionDate: r.session_date || undefined,
+    }));
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified) return [];
   const cleanRoom = normalizeVirtualRoomCode(roomCode);
@@ -4552,6 +5184,10 @@ export interface CloudPorPor5RecordInput {
 export async function savePorPor5RecordsToFirestore(
   records: CloudPorPor5RecordInput[]
 ): Promise<number> {
+  if (isPhpBackendMode()) {
+    const ok = await phpSavePorPor5Records(records);
+    return ok ? records.length : 0;
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return 0;
   let saved = 0;
@@ -4597,6 +5233,9 @@ export async function savePorPor5RecordsToFirestore(
 }
 
 export async function listPorPor5RecordsFromFirestore(): Promise<CloudPorPor5RecordInput[]> {
+  if (isPhpBackendMode()) {
+    return phpListPorPor5Records();
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified) return [];
   try {
@@ -4648,6 +5287,9 @@ export interface CloudProject2570RecordInput {
 export async function saveProject2570RecordToFirestore(
   input: CloudProject2570RecordInput
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpSaveProject2570Record(input as unknown as Record<string, unknown>);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
   const safeId = clampStr(input.id, 100, `rec_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -4674,6 +5316,9 @@ export async function saveProject2570RecordToFirestore(
 }
 
 export async function listProject2570RecordsFromFirestore(): Promise<CloudProject2570RecordInput[]> {
+  if (isPhpBackendMode()) {
+    return phpListProject2570Records();
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified) return [];
   try {
@@ -4728,6 +5373,9 @@ export interface CloudProject2570SurveyInput {
 export async function saveProject2570SurveyToFirestore(
   input: CloudProject2570SurveyInput
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpSaveProject2570Survey(input as unknown as Record<string, unknown>);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
   const safeId = clampStr(input.id, 100, `sat_${user.uid}`).replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -4772,6 +5420,13 @@ export async function saveProject2570SurveyToFirestore(
 export async function listProject2570SurveysFromFirestore(
   isTeacherAdmin: boolean
 ): Promise<(CloudProject2570SurveyInput & { ownerId: string; createdAtIso: string })[]> {
+  if (isPhpBackendMode()) {
+    const rows = await phpListProject2570Surveys();
+    return rows.map((r) => ({
+      ...r,
+      createdAtIso: r.createdAt || new Date().toISOString(),
+    }));
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return [];
   try {
@@ -4817,6 +5472,9 @@ export async function listProject2570SurveysFromFirestore(
 }
 
 export async function deleteProject2570SurveyFromFirestore(surveyId: string): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpDeleteProject2570Survey(surveyId);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
   const safeId = clampStr(surveyId, 100, '').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -4830,6 +5488,9 @@ export async function deleteProject2570SurveyFromFirestore(surveyId: string): Pr
 }
 
 export async function deleteProject2570RecordFromFirestore(recordId: string): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpDeleteProject2570Record(recordId);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
   const safeId = clampStr(recordId, 100, '').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -4860,6 +5521,9 @@ export interface CloudProject2570BehaviorEvalInput {
 export async function saveProject2570BehaviorEvalToFirestore(
   input: CloudProject2570BehaviorEvalInput
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpSaveProject2570BehaviorEval(input as unknown as Record<string, unknown>);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
   const safeId = clampStr(input.id, 100, `self_${user.uid}_act${input.activityNo}`).replace(
@@ -4901,6 +5565,9 @@ export async function saveProject2570BehaviorEvalToFirestore(
 export async function listProject2570BehaviorEvalsFromFirestore(
   isTeacherAdmin: boolean
 ): Promise<(CloudProject2570BehaviorEvalInput & { ownerId: string; evaluatorRole: 'student' })[]> {
+  if (isPhpBackendMode()) {
+    return phpListProject2570BehaviorEvals();
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return [];
   try {
@@ -4938,6 +5605,9 @@ export async function listProject2570BehaviorEvalsFromFirestore(
 }
 
 export async function deleteProject2570BehaviorEvalFromFirestore(evalId: string): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpDeleteProject2570BehaviorEval(evalId);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
   const safeId = clampStr(evalId, 100, '').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -4972,6 +5642,9 @@ export interface CloudProject2570ResourceLog {
 export async function saveProject2570ResourceLogToFirestore(
   input: Omit<CloudProject2570ResourceLog, 'ownerId'>
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpSaveProject2570ResourceLog(input as unknown as Record<string, unknown>);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
   const path = `project2570ResourceLogs/${user.uid}`;
@@ -5048,6 +5721,9 @@ export async function saveProject2570ResourceLogToFirestore(
 export async function listProject2570ResourceLogsFromFirestore(
   isTeacherAdmin: boolean
 ): Promise<CloudProject2570ResourceLog[]> {
+  if (isPhpBackendMode()) {
+    return phpListProject2570ResourceLogs();
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return [];
   try {

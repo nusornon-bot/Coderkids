@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Award, CheckCircle2, Printer, X, Sparkles, Trophy } from 'lucide-react';
+import { Award, CheckCircle2, Lock, Printer, X, Sparkles, Trophy } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { printElementInIframe } from '../../utils/printDocument.ts';
+import {
+  type CurriculumGradeLevel,
+  computeAllGradesCertificateStatus,
+} from '../../utils/missionNavigation.ts';
 
 export type CertificateTrackId = 'core' | 'microbit' | 'master' | 'bebras' | 'coderKids2570';
 
@@ -23,6 +27,9 @@ interface CertificateModalProps {
   initialTrack?: CertificateTrackId;
   initialAwardTitle?: string;
   initialProjectTitle?: string;
+  studentGrade?: CurriculumGradeLevel;
+  claimedActivities?: readonly string[];
+  isTeacherAdmin?: boolean;
 }
 
 export const CertificateModal: React.FC<CertificateModalProps> = ({
@@ -31,13 +38,26 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
   studentName,
   schoolName,
   points,
-  initialTrack = 'core',
+  initialTrack,
   initialAwardTitle,
   initialProjectTitle,
+  studentGrade = 'ป.4',
+  claimedActivities = [],
+  isTeacherAdmin = false,
 }) => {
   const certRef = useRef<HTMLDivElement | null>(null);
 
-  const [selectedTrack, setSelectedTrack] = React.useState<CertificateTrackId>(initialTrack);
+  const defaultTrackForGrade: CertificateTrackId =
+    studentGrade === 'ป.6' ? 'master' : studentGrade === 'ป.5' ? 'microbit' : 'core';
+
+  const gradeCertStatus = useMemo(
+    () => computeAllGradesCertificateStatus(claimedActivities, studentGrade, Boolean(isTeacherAdmin)),
+    [claimedActivities, studentGrade, isTeacherAdmin]
+  );
+
+  const [selectedTrack, setSelectedTrack] = React.useState<CertificateTrackId>(
+    initialTrack || defaultTrackForGrade
+  );
   const [customStudentName, setCustomStudentName] = React.useState<string>(studentName);
   const [customSchoolName, setCustomSchoolName] = React.useState<string>(
     schoolName || 'โรงเรียนอนุบาลนราธิวาส'
@@ -54,7 +74,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    setSelectedTrack(initialTrack);
+    setSelectedTrack(initialTrack || defaultTrackForGrade);
     setCustomStudentName(studentName);
     setCustomSchoolName(
       initialTrack === 'coderKids2570'
@@ -63,7 +83,16 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
     );
     if (initialAwardTitle) setAwardTitle(initialAwardTitle);
     if (initialProjectTitle) setProjectTitle(initialProjectTitle);
-  }, [isOpen, initialTrack, studentName, schoolName, initialAwardTitle, initialProjectTitle]);
+    setEmailStatus(null);
+  }, [
+    isOpen,
+    initialTrack,
+    defaultTrackForGrade,
+    studentName,
+    schoolName,
+    initialAwardTitle,
+    initialProjectTitle,
+  ]);
 
   const certNumber = useMemo(() => {
     const prefix = selectedTrack === 'coderKids2570' ? 'CK2570-ANB' : 'CH-2026';
@@ -132,6 +161,15 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
   };
 
   const currentTrack = tracks[selectedTrack];
+  const trackGradeMap: Partial<Record<CertificateTrackId, CurriculumGradeLevel>> = {
+    core: 'ป.4',
+    microbit: 'ป.5',
+    master: 'ป.6',
+  };
+  const selectedTrackGrade = trackGradeMap[selectedTrack];
+  const selectedEligibility = selectedTrackGrade ? gradeCertStatus[selectedTrackGrade] : null;
+  const isTrackLocked = Boolean(selectedEligibility && !selectedEligibility.unlocked);
+
   const displayName =
     customStudentName.trim() || studentName.trim() || 'ผู้เรียนคนเก่ง วิทยาการคำนวณ';
   const displaySchool =
@@ -143,6 +181,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
   });
 
   const handlePrint = () => {
+    if (isTrackLocked) return;
     printElementInIframe(certRef.current, {
       title: `${currentTrack.titleTh} - ${displayName}`,
       orientation: 'landscape',
@@ -189,29 +228,96 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
         </div>
 
         {/* Track Selector */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-5 print:hidden">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-4 print:hidden">
           {(
             [
-              { id: 'coderKids2570', label: '🏆 โครงการ Coder Kids 2570' },
-              { id: 'core', label: '1. วิทยาการคำนวณ ป.4' },
-              { id: 'microbit', label: '2. Micro:bit & IoT ป.5' },
-              { id: 'master', label: '3. Coding Master ป.6' },
-              { id: 'bebras', label: '4. Bebras Challenge' },
+              { id: 'coderKids2570', label: '🏆 โครงการ Coder Kids 2570', grade: null },
+              { id: 'core', label: '1. วิทยาการคำนวณ ป.4', grade: 'ป.4' as CurriculumGradeLevel },
+              { id: 'microbit', label: '2. Micro:bit & IoT ป.5', grade: 'ป.5' as CurriculumGradeLevel },
+              { id: 'master', label: '3. Coding Master ป.6', grade: 'ป.6' as CurriculumGradeLevel },
+              { id: 'bebras', label: '4. Bebras Challenge', grade: null },
             ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setSelectedTrack(t.id)}
-              className={`p-2.5 rounded-xl text-xs font-bold transition-all truncate text-left border cursor-pointer ${
-                selectedTrack === t.id
-                  ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-500 text-indigo-900 dark:text-indigo-200 ring-2 ring-indigo-200 dark:ring-indigo-900 shadow-sm'
-                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+          ).map((t) => {
+            const elig = t.grade ? gradeCertStatus[t.grade] : null;
+            const statusLine = elig
+              ? isTeacherAdmin
+                ? `พรีวิวครู · ${elig.completedMissions}/${elig.requiredMissions}`
+                : elig.unlocked
+                ? `✓ ปลดล็อก · ${elig.completedMissions}/${elig.requiredMissions}`
+                : elig.isGradeLockedOut
+                ? `🔒 เฉพาะชั้น ${t.grade}+`
+                : `🔒 ${elig.percent}% (${elig.completedMissions}/${elig.requiredMissions})`
+              : 'พร้อมออกเกียรติบัตร';
+            return (
+              <button
+                key={t.id}
+                onClick={() => setSelectedTrack(t.id)}
+                className={`p-2.5 rounded-xl text-xs font-bold transition-all text-left border cursor-pointer flex flex-col gap-0.5 ${
+                  selectedTrack === t.id
+                    ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-500 text-indigo-900 dark:text-indigo-200 ring-2 ring-indigo-200 dark:ring-indigo-900 shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                }`}
+              >
+                <span className="truncate">{t.label}</span>
+                <span
+                  className={`text-[10px] font-mono tabular-nums truncate ${
+                    elig && !elig.unlocked
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : elig && elig.unlocked
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-slate-400 dark:text-slate-400'
+                  }`}
+                >
+                  {statusLine}
+                </span>
+              </button>
+            );
+          })}
         </div>
+
+        {/* Grade Certificate Eligibility Banner */}
+        {selectedEligibility && (
+          <div
+            className={`mb-5 p-3.5 rounded-2xl border text-xs print:hidden flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+              isTrackLocked
+                ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                : 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+            }`}
+          >
+            <div className="space-y-1">
+              <div className="font-extrabold flex items-center gap-1.5">
+                {isTrackLocked ? (
+                  <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                )}
+                <span>
+                  {isTrackLocked
+                    ? `เกียรติบัตรระดับชั้น ${selectedEligibility.gradeLevel} ยังไม่ปลดล็อก`
+                    : isTeacherAdmin
+                    ? `โหมดคุณครู · ดูตัวอย่างและพิมพ์เกียรติบัตรระดับชั้น ${selectedEligibility.gradeLevel}`
+                    : `ปลดล็อกเกียรติบัตรระดับชั้น ${selectedEligibility.gradeLevel} เรียบร้อยแล้ว!`}
+                </span>
+              </div>
+              <div className="text-[11px] opacity-90">
+                {selectedEligibility.missingSummaryText} · {selectedEligibility.tierBreakdownText}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="w-28 h-2 rounded-full bg-white/70 dark:bg-slate-900 overflow-hidden border border-black/10">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    isTrackLocked ? 'bg-amber-500' : 'bg-emerald-500'
+                  }`}
+                  style={{ width: `${selectedEligibility.percent}%` }}
+                />
+              </div>
+              <span className="font-mono font-black tabular-nums">
+                {selectedEligibility.percent}%
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Editable Fields */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5 p-3.5 bg-slate-50 dark:bg-slate-800/70 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs print:hidden">
@@ -296,8 +402,17 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
         {/* The Printable Certificate Design */}
         <div
           ref={certRef}
-          className="relative bg-gradient-to-br from-amber-50/60 via-white to-indigo-50/50 border-8 border-double border-amber-600/50 rounded-2xl p-8 sm:p-12 text-center shadow-inner text-slate-900"
+          className="relative bg-gradient-to-br from-amber-50/60 via-white to-indigo-50/50 border-8 border-double border-amber-600/50 rounded-2xl p-8 sm:p-12 text-center shadow-inner text-slate-900 overflow-hidden"
         >
+          {isTrackLocked && (
+            <div className="mb-4 mx-auto max-w-md py-1.5 px-4 rounded-xl bg-amber-100/90 border border-amber-300 text-amber-900 text-xs font-bold flex items-center justify-center gap-1.5 print:hidden">
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                ตัวอย่างก่อนปลดล็อก · ความก้าวหน้า {selectedEligibility?.percent}% ({selectedEligibility?.completedMissions}/{selectedEligibility?.requiredMissions} ภารกิจ)
+              </span>
+            </div>
+          )}
+
           {/* Certificate Header Emblem */}
           <div
             className={`mx-auto w-16 h-16 rounded-full bg-gradient-to-br ${currentTrack.badgeColor} text-white flex items-center justify-center shadow-md mb-4`}
@@ -344,6 +459,19 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
               <span>
                 ปีงบประมาณ: <strong className="text-indigo-800 tabular-nums">พ.ศ. 2570</strong>
               </span>
+            ) : selectedEligibility ? (
+              <>
+                <span>
+                  เกณฑ์ระดับชั้น:{' '}
+                  <strong className="text-indigo-800">
+                    {selectedEligibility.gradeLevel} ({selectedEligibility.tierBreakdownText})
+                  </strong>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  คะแนนสะสม: <strong className="text-indigo-700 tabular-nums">{points} แต้ม</strong>
+                </span>
+              </>
             ) : (
               <span>
                 คะแนนสะสม: <strong className="text-indigo-700 tabular-nums">{points} แต้ม</strong>
@@ -400,7 +528,9 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
               />
             </div>
             <button
+              disabled={isTrackLocked}
               onClick={() => {
+                if (isTrackLocked) return;
                 const emailInput =
                   (document.getElementById('cert-email-input') as HTMLInputElement)?.value ||
                   'nusorn.ont@thaimooc.ac.th';
@@ -445,9 +575,13 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                 }
                 confetti({ particleCount: 70, spread: 60, origin: { y: 0.6 } });
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl text-xs shadow-sm transition-all active:scale-95 cursor-pointer"
+              className={`inline-flex items-center gap-1.5 px-4 py-2 font-semibold rounded-xl text-xs shadow-sm transition-all ${
+                isTrackLocked
+                  ? 'bg-slate-300 dark:bg-slate-700 text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                  : 'bg-rose-600 hover:bg-rose-700 text-white active:scale-95 cursor-pointer'
+              }`}
             >
-              <span>ส่งเกียรติบัตรเข้า Gmail</span>
+              <span>{isTrackLocked ? '🔒 ยังไม่ปลดล็อก' : 'ส่งเกียรติบัตรเข้า Gmail'}</span>
             </button>
           </div>
 
@@ -471,21 +605,39 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              <span>
-                {isProject2570
-                  ? 'รูปแบบเกียรติบัตรเฉพาะโครงการ Coder Kids 2570 โรงเรียนอนุบาลนราธิวาส'
-                  : 'ผ่านเกณฑ์การเรียนรู้ครบถ้วนตามหลักสูตร สพฐ.'}
-              </span>
+              {isTrackLocked ? (
+                <>
+                  <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    {selectedEligibility?.missingSummaryText} เพื่อปลดล็อกการพิมพ์เกียรติบัตร
+                  </span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>
+                    {isProject2570
+                      ? 'รูปแบบเกียรติบัตรเฉพาะโครงการ Coder Kids 2570 โรงเรียนอนุบาลนราธิวาส'
+                      : selectedEligibility
+                      ? `ผ่านเกณฑ์หลักสูตรชั้น ${selectedEligibility.gradeLevel} (${selectedEligibility.completedMissions}/${selectedEligibility.requiredMissions} ภารกิจ) ตามมาตรฐาน สพฐ.`
+                      : 'ผ่านเกณฑ์การเรียนรู้ครบถ้วนตามหลักสูตร สพฐ.'}
+                  </span>
+                </>
+              )}
             </div>
 
             <div className="flex items-center gap-3">
               <button
+                disabled={isTrackLocked}
                 onClick={handlePrint}
-                className="inline-flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-sm transition-all active:scale-95 cursor-pointer"
+                className={`inline-flex items-center gap-2 px-5 py-2.5 font-semibold rounded-xl text-xs sm:text-sm shadow-sm transition-all ${
+                  isTrackLocked
+                    ? 'bg-slate-300 dark:bg-slate-700 text-slate-500 dark:text-slate-400 cursor-not-allowed'
+                    : 'bg-indigo-600 hover:bg-indigo-700 text-white active:scale-95 cursor-pointer'
+                }`}
               >
-                <Printer className="w-4 h-4" />
-                <span>พิมพ์หรือบันทึกเป็น PDF</span>
+                {isTrackLocked ? <Lock className="w-4 h-4" /> : <Printer className="w-4 h-4" />}
+                <span>{isTrackLocked ? 'ยังไม่ปลดล็อกการพิมพ์ PDF' : 'พิมพ์หรือบันทึกเป็น PDF'}</span>
               </button>
               <button
                 onClick={onClose}

@@ -198,7 +198,7 @@ import {
   initAuth,
   googleLogout,
 } from './services/googleSheetsService.ts';
-import { ArrowLeft, Share2, Check, CheckCircle2, ArrowRight } from 'lucide-react';
+import { ArrowLeft, Share2, Check, CheckCircle2, ArrowRight, Lock } from 'lucide-react';
 import {
   parseRouteFromUrl,
   syncRouteToUrl,
@@ -207,16 +207,23 @@ import {
   clearDeepLinkParamsFromUrl,
 } from './utils/urlRouter.ts';
 import {
+  ALL_CURRICULUM_GRADES,
   type CoreModuleKey,
+  type CurriculumGradeLevel,
   MODULE_SUBMISSIONS,
+  computeGradeCurriculumProgress,
   findSubMissionByActivityId,
   findSubMissionMeta,
+  getGradeRequirementLabel,
   getModuleMissionStats,
+  getModuleSubMissionsForGrade,
   getNextMissionStep,
   getSubMissionProgress,
   hasCompletedSubMission,
+  isModuleCompletedForGrade,
   makeSubMissionDoneKey,
   makeSubPartDoneKey,
+  normalizeCurriculumGrade,
 } from './utils/missionNavigation.ts';
 import confetti from 'canvas-confetti';
 
@@ -1224,16 +1231,20 @@ export default function App() {
       return;
     }
     if (moduleKey === 'safety' && subSection) {
-      setSafetySubTab(subSection as any);
+      const allowed = findSubMissionMeta('safety', subSection, activeCurriculumGrade);
+      setSafetySubTab((allowed?.subTab || getModuleSubMissionsForGrade('safety', activeCurriculumGrade)[0]?.subTab || 'pdpaLab') as any);
     }
     if (moduleKey === 'thinking' && subSection) {
-      setThinkingSubTab(subSection as any);
+      const allowed = findSubMissionMeta('thinking', subSection, activeCurriculumGrade);
+      setThinkingSubTab((allowed?.subTab || getModuleSubMissionsForGrade('thinking', activeCurriculumGrade)[0]?.subTab || 'pillars') as any);
     }
     if (moduleKey === 'codingLab' && subSection) {
-      setCodingSubTab(subSection as any);
+      const allowed = findSubMissionMeta('codingLab', subSection, activeCurriculumGrade);
+      setCodingSubTab((allowed?.subTab || getModuleSubMissionsForGrade('codingLab', activeCurriculumGrade)[0]?.subTab || 'scratch') as any);
     }
     if (moduleKey === 'showcase' && subSection) {
-      setShowcaseSubTab(subSection as any);
+      const allowed = findSubMissionMeta('showcase', subSection, activeCurriculumGrade);
+      setShowcaseSubTab((allowed?.subTab || getModuleSubMissionsForGrade('showcase', activeCurriculumGrade)[0]?.subTab || 'gallery') as any);
     }
     if (moduleKey === 'digitalLibrary') {
       setDigitalLibraryInitialMode(subSection === '3d' ? '3d' : 'books');
@@ -1657,8 +1668,14 @@ export default function App() {
   };
 
   const markModuleComplete = (moduleKey: 'safety' | 'thinking' | 'codingLab' | 'showcase') => {
+    const liveClaimed = claimedActivitiesRef.current;
+    if (!isModuleCompletedForGrade(liveClaimed, moduleKey, activeCurriculumGrade)) {
+      return;
+    }
+
+    const gradeSummaryNow = computeGradeCurriculumProgress(liveClaimed, activeCurriculumGrade);
     const isAlreadyDone = Boolean(moduleProgress[moduleKey]);
-    const updated = { ...moduleProgress, [moduleKey]: true };
+    const updated = { ...gradeSummaryNow.moduleProgressFlags, [moduleKey]: true };
     const allDone = Object.values(updated).every(Boolean);
     const newCompletedCount = Object.values(updated).filter(Boolean).length;
 
@@ -1925,6 +1942,7 @@ export default function App() {
     addPoints(30, `ส่งและนำเสนอโครงงาน: ${newProject.title}`, 'showcase', {
       dailyActivityId: 'mod4_showcase_submit',
     });
+    markSubMissionDone('showcase', 'gallery');
     markModuleComplete('showcase');
     confetti({ particleCount: 70, spread: 60, origin: { y: 0.6 } });
     publishShowcaseProjectToFirestore({
@@ -2072,6 +2090,7 @@ export default function App() {
     addPoints(15, 'ให้คำชม 2 Stars and a Wish แก่เพื่อน', 'showcase', {
       dailyActivityId: 'mod4_peer_review',
     });
+    markSubMissionDone('showcase', 'reviews');
     markModuleComplete('showcase');
   };
 
@@ -2245,7 +2264,6 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  const completedCount = Object.values(moduleProgress).filter(Boolean).length;
   // ผู้ใช้ต้องยืนยันตัวตนผ่านระบบ Firebase Auth (emailVerified === true) และมีอีเมลในแท็บ Teachers เท่านั้น
   const verifiedUserEmail =
     isLoggedIn && (auth.currentUser?.emailVerified && auth.currentUser?.email ? auth.currentUser.email : firebaseUserEmail)
@@ -2278,6 +2296,38 @@ export default function App() {
     }
     setViewRoleMode(mode);
   };
+
+  // ระบบล็อกหลักสูตรและคำนวณความก้าวหน้าสะสมตามระดับชั้น (ป.4 -> ป.5 -> ป.6)
+  const lockedStudentGrade = normalizeCurriculumGrade(profile.grade, 'ป.4');
+  const [teacherPreviewGrade, setTeacherPreviewGrade] = useState<CurriculumGradeLevel>('ป.6');
+  const isTeacherModeActive = Boolean(isAdmin && viewRoleMode === 'teacher');
+  const activeCurriculumGrade: CurriculumGradeLevel = isTeacherModeActive
+    ? teacherPreviewGrade
+    : lockedStudentGrade;
+
+  const gradeCurriculumSummary = computeGradeCurriculumProgress(claimedActivities, activeCurriculumGrade);
+  const effectiveModuleProgress = gradeCurriculumSummary.moduleProgressFlags;
+  const completedCount = gradeCurriculumSummary.completedModulesCount;
+
+  // ล็อก sub-tab ให้อยู่ภายในภารกิจที่ระดับชั้นปัจจุบันเข้าถึงได้เสมอ
+  useEffect(() => {
+    const allowedSafety = getModuleSubMissionsForGrade('safety', activeCurriculumGrade);
+    if (allowedSafety.length > 0 && !allowedSafety.some((m) => m.subTab === safetySubTab)) {
+      setSafetySubTab(allowedSafety[0].subTab as any);
+    }
+    const allowedThinking = getModuleSubMissionsForGrade('thinking', activeCurriculumGrade);
+    if (allowedThinking.length > 0 && !allowedThinking.some((m) => m.subTab === thinkingSubTab)) {
+      setThinkingSubTab(allowedThinking[0].subTab as any);
+    }
+    const allowedCoding = getModuleSubMissionsForGrade('codingLab', activeCurriculumGrade);
+    if (allowedCoding.length > 0 && !allowedCoding.some((m) => m.subTab === codingSubTab)) {
+      setCodingSubTab(allowedCoding[0].subTab as any);
+    }
+    const allowedShowcase = getModuleSubMissionsForGrade('showcase', activeCurriculumGrade);
+    if (allowedShowcase.length > 0 && !allowedShowcase.some((m) => m.subTab === showcaseSubTab)) {
+      setShowcaseSubTab(allowedShowcase[0].subTab as any);
+    }
+  }, [activeCurriculumGrade, safetySubTab, thinkingSubTab, codingSubTab, showcaseSubTab]);
 
   const hydratingUidRef = useRef<string | null>(null);
   const hydratedUidRef = useRef<string | null>(null);
@@ -2647,13 +2697,17 @@ export default function App() {
   };
 
   const selectCoreModuleSubTab = (moduleKey: CoreModuleKey, subTab: string) => {
-    if (moduleKey === 'safety') setSafetySubTab(subTab as any);
-    else if (moduleKey === 'thinking') setThinkingSubTab(subTab as any);
-    else if (moduleKey === 'codingLab') setCodingSubTab(subTab as any);
-    else if (moduleKey === 'showcase') setShowcaseSubTab(subTab as any);
+    const allowedMeta = findSubMissionMeta(moduleKey, subTab, activeCurriculumGrade);
+    const safeSubTab =
+      allowedMeta?.subTab || getModuleSubMissionsForGrade(moduleKey, activeCurriculumGrade)[0]?.subTab || subTab;
+
+    if (moduleKey === 'safety') setSafetySubTab(safeSubTab as any);
+    else if (moduleKey === 'thinking') setThinkingSubTab(safeSubTab as any);
+    else if (moduleKey === 'codingLab') setCodingSubTab(safeSubTab as any);
+    else if (moduleKey === 'showcase') setShowcaseSubTab(safeSubTab as any);
 
     if (isLoggedIn && profile && profile.id !== 'guest_learner') {
-      const mappedResource = mapAppTabToDigitalResourceId(moduleKey, subTab);
+      const mappedResource = mapAppTabToDigitalResourceId(moduleKey, safeSubTab);
       if (mappedResource) {
         recordDigitalResourceAccess({
           resourceId: mappedResource.resourceId,
@@ -2673,8 +2727,9 @@ export default function App() {
   ) => {
     if (options?.markCurrentDone) {
       markSubMissionDone(moduleKey, currentSubTab);
+      markModuleComplete(moduleKey);
     }
-    const nextStep = getNextMissionStep(moduleKey, currentSubTab);
+    const nextStep = getNextMissionStep(moduleKey, currentSubTab, activeCurriculumGrade);
     soundEffects.play('click');
     if (nextStep.type === 'subTab' && nextStep.subTab) {
       selectCoreModuleSubTab(moduleKey, nextStep.subTab);
@@ -2689,27 +2744,67 @@ export default function App() {
     activeSubTab: string,
     onSelectSubTab: (subTab: string) => void
   ) => {
-    const stats = getModuleMissionStats(claimedActivities, moduleKey);
+    const visibleSubMissions = getModuleSubMissionsForGrade(moduleKey, activeCurriculumGrade);
+    const stats = getModuleMissionStats(claimedActivities, moduleKey, activeCurriculumGrade);
     const activeAccentByModule: Record<CoreModuleKey, string> = {
       safety: 'text-emerald-700 dark:text-emerald-400',
       thinking: 'text-sky-700 dark:text-sky-400',
       codingLab: 'text-indigo-700 dark:text-indigo-400',
       showcase: 'text-purple-700 dark:text-purple-400',
     };
+    const totalAllMissionsInModule = MODULE_SUBMISSIONS[moduleKey].length;
+    const lockedOutCount = Math.max(0, totalAllMissionsInModule - visibleSubMissions.length);
 
     return (
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
-            <span>ความก้าวหน้าภารกิจในโมดูลนี้:</span>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <span className="inline-flex items-center gap-1 font-bold text-indigo-700 dark:text-indigo-300">
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span>หลักสูตรชั้น {activeCurriculumGrade}</span>
+            </span>
+            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+            <span className="text-slate-500 dark:text-slate-400">
+              {getGradeRequirementLabel(activeCurriculumGrade)}
+            </span>
+            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
             <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-              <CheckCircle2 className="w-3.5 h-3.5" />
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               <span>
                 สำเร็จแล้ว {stats.completedCount} / {stats.totalCount} ภารกิจ ({stats.percent}%)
               </span>
             </span>
+            {lockedOutCount > 0 && (
+              <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                · ซ่อนภารกิจระดับสูงกว่า ({lockedOutCount})
+              </span>
+            )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {isTeacherModeActive && (
+              <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-slate-200/80 dark:bg-slate-800 border border-slate-300/60 dark:border-slate-700">
+                <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 px-1.5">
+                  มุมมองครู:
+                </span>
+                {ALL_CURRICULUM_GRADES.map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => {
+                      soundEffects.play('click');
+                      setTeacherPreviewGrade(g);
+                    }}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                      activeCurriculumGrade === g
+                        ? 'bg-indigo-600 text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="w-28 h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
               <div
                 style={{ width: `${stats.percent}%` }}
@@ -2723,14 +2818,14 @@ export default function App() {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-200/70 dark:bg-slate-800 rounded-2xl">
-          {MODULE_SUBMISSIONS[moduleKey].map((item) => {
+          {visibleSubMissions.map((item) => {
             const isActive = activeSubTab === item.subTab;
             const isDone = Boolean(stats.completedMap[item.subTab]);
             const displayLabel =
               moduleKey === 'showcase' && item.subTab === 'gallery'
-                ? `🎨 1. คลังแสดงผลงาน (${projects.length})`
+                ? `🎨 คลังแสดงผลงาน (${projects.length})`
                 : moduleKey === 'showcase' && item.subTab === 'dailyJournal'
-                ? `🔥 4. บันทึกประจำวัน (Streak ${profile.streakDays || 4} วัน)`
+                ? `🔥 บันทึกประจำวัน (Streak ${profile.streakDays || 4} วัน)`
                 : item.label;
 
             const badgeToneClass =
@@ -2768,6 +2863,9 @@ export default function App() {
                   />
                 )}
                 <span>{displayLabel}</span>
+                {activeCurriculumGrade !== 'ป.4' && (
+                  <span className="text-[10px] font-mono opacity-70">{item.gradeLevel}</span>
+                )}
                 {item.badgeText && (
                   <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${badgeToneClass}`}>
                     {item.badgeText}
@@ -2782,7 +2880,7 @@ export default function App() {
   };
 
   const renderMissionIncompleteNotice = (moduleKey: CoreModuleKey, activeSubTab: string) => {
-    const stats = getModuleMissionStats(claimedActivities, moduleKey);
+    const stats = getModuleMissionStats(claimedActivities, moduleKey, activeCurriculumGrade);
     const isDone = Boolean(stats.completedMap[activeSubTab]);
     const isSelfPacedStudy =
       moduleKey === 'thinking' && (activeSubTab === 'pillars' || activeSubTab === 'controls');
@@ -2791,7 +2889,7 @@ export default function App() {
       return null;
     }
 
-    const currentMeta = findSubMissionMeta(moduleKey, activeSubTab);
+    const currentMeta = findSubMissionMeta(moduleKey, activeSubTab, activeCurriculumGrade);
     const progress = currentMeta ? getSubMissionProgress(claimedActivities, currentMeta) : null;
 
     return (
@@ -2824,11 +2922,11 @@ export default function App() {
   };
 
   const renderNextMissionFooter = (moduleKey: CoreModuleKey, activeSubTab: string) => {
-    const stats = getModuleMissionStats(claimedActivities, moduleKey);
+    const stats = getModuleMissionStats(claimedActivities, moduleKey, activeCurriculumGrade);
     const isDone = Boolean(stats.completedMap[activeSubTab]);
     const isSelfPacedStudy =
       moduleKey === 'thinking' && (activeSubTab === 'pillars' || activeSubTab === 'controls');
-    const nextStep = getNextMissionStep(moduleKey, activeSubTab);
+    const nextStep = getNextMissionStep(moduleKey, activeSubTab, activeCurriculumGrade);
 
     if (isDone) {
       return (
@@ -2842,18 +2940,32 @@ export default function App() {
                 ทำภารกิจนี้สำเร็จแล้ว!
               </div>
               <div className="text-xs text-emerald-700 dark:text-emerald-300">
-                แถบเมนูเปลี่ยนเป็นสีเขียวเรียบร้อย สามารถกดลิงก์เพื่อไปทำภารกิจถัดไปได้เลย
+                แถบเมนูเปลี่ยนเป็นสีเขียวเรียบร้อย สามารถกดลิงก์เพื่อไปทำภารกิจถัดไปของชั้น {activeCurriculumGrade} ได้เลย
               </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => goToNextMission(moduleKey, activeSubTab)}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer shrink-0"
-          >
-            <span>{nextStep.fullLabel}</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {moduleKey === 'showcase' && nextStep.moduleKey === 'learningMap' && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEffects.play('click');
+                  setIsCertificateModalOpen(true);
+                }}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer"
+              >
+                <span>เปิดดูเกียรติบัตร {activeCurriculumGrade}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => goToNextMission(moduleKey, activeSubTab)}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer shrink-0"
+            >
+              <span>{nextStep.fullLabel}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       );
     }
@@ -3015,7 +3127,7 @@ export default function App() {
             onOpenProfile={() => setIsProfileModalOpen(true)}
             profile={profile}
             profiles={profiles}
-            moduleProgress={moduleProgress}
+            moduleProgress={effectiveModuleProgress}
             points={points}
             transactions={transactions}
             isLoggedIn={isLoggedIn}
@@ -3064,18 +3176,22 @@ export default function App() {
             onOpenFullMockOnet={() => setIsFullMockOnetOpen(true)}
             showcaseProjects={projects}
             claimedActivities={claimedActivities}
+            curriculumGrade={activeCurriculumGrade}
+            onChangeTeacherPreviewGrade={setTeacherPreviewGrade}
           />
         )}
 
         {/* ----------------- VIEW: LEARNING PATH MAP (STEP-BY-STEP ROADMAP) ----------------- */}
         {activeTab === 'learningMap' && (
           <LearningPathMap
-            moduleProgress={moduleProgress}
+            moduleProgress={effectiveModuleProgress}
             points={points}
             profile={profile}
             onNavigate={handleNavigate}
             onOpenCertificate={() => setIsCertificateModalOpen(true)}
             onCelebrate={handleTriggerManualCelebration}
+            claimedActivities={claimedActivities}
+            gradeLevel={activeCurriculumGrade}
           />
         )}
 
@@ -3227,7 +3343,7 @@ export default function App() {
                   markModuleComplete('safety');
                 }}
                 onNextMission={() => goToNextMission('safety', 'pdpaLab')}
-                nextMissionLabel={getNextMissionStep('safety', 'pdpaLab').fullLabel}
+                nextMissionLabel={getNextMissionStep('safety', 'pdpaLab', activeCurriculumGrade).fullLabel}
               />
             )}
             {safetySubTab === 'pdpa' && (
@@ -3242,7 +3358,7 @@ export default function App() {
                   })
                 }
                 onNextMission={() => goToNextMission('safety', 'pdpa')}
-                nextMissionLabel={getNextMissionStep('safety', 'pdpa').fullLabel}
+                nextMissionLabel={getNextMissionStep('safety', 'pdpa', activeCurriculumGrade).fullLabel}
               />
             )}
             {safetySubTab === 'password' && (
@@ -3257,7 +3373,7 @@ export default function App() {
                   })
                 }
                 onNextMission={() => goToNextMission('safety', 'password')}
-                nextMissionLabel={getNextMissionStep('safety', 'password').fullLabel}
+                nextMissionLabel={getNextMissionStep('safety', 'password', activeCurriculumGrade).fullLabel}
               />
             )}
             {safetySubTab === 'netiquette' && (
@@ -3272,7 +3388,7 @@ export default function App() {
                   })
                 }
                 onNextMission={() => goToNextMission('safety', 'netiquette')}
-                nextMissionLabel={getNextMissionStep('safety', 'netiquette').fullLabel}
+                nextMissionLabel={getNextMissionStep('safety', 'netiquette', activeCurriculumGrade).fullLabel}
               />
             )}
             {safetySubTab === 'searchLab' && (
@@ -3306,7 +3422,7 @@ export default function App() {
                   )
                 }
                 onNextMission={() => goToNextMission('safety', 'quiz')}
-                nextMissionLabel={getNextMissionStep('safety', 'quiz').fullLabel}
+                nextMissionLabel={getNextMissionStep('safety', 'quiz', activeCurriculumGrade).fullLabel}
               />
             )}
             {safetySubTab === 'pdpaGenerator' && (
@@ -3338,7 +3454,7 @@ export default function App() {
                   markModuleComplete('safety');
                 }}
                 onNextMission={() => goToNextMission('safety', 'digitalCitizenship')}
-                nextMissionLabel={getNextMissionStep('safety', 'digitalCitizenship').fullLabel}
+                nextMissionLabel={getNextMissionStep('safety', 'digitalCitizenship', activeCurriculumGrade).fullLabel}
               />
             )}
 
@@ -3426,7 +3542,7 @@ export default function App() {
                   })
                 }
                 onNextMission={() => goToNextMission('thinking', 'puzzle')}
-                nextMissionLabel={getNextMissionStep('thinking', 'puzzle').fullLabel}
+                nextMissionLabel={getNextMissionStep('thinking', 'puzzle', activeCurriculumGrade).fullLabel}
               />
             )}
             {thinkingSubTab === 'logicLab' && (
@@ -3594,10 +3710,17 @@ export default function App() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setProject2570Hub({ open: true, tab: 'schedule' })}
-                  className="py-1.5 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white shadow-sm cursor-pointer"
+                  onClick={() => setProject2570Hub({ open: true, tab: 'behavior' })}
+                  className="py-1.5 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm cursor-pointer"
                 >
-                  📋 ศูนย์โครงการ Coder Kids 2570
+                  🛡️ ประเมินพฤติกรรมตนเอง
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProject2570Hub({ open: true, tab: 'satisfaction' })}
+                  className="py-1.5 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 bg-rose-600 hover:bg-rose-700 text-white shadow-sm cursor-pointer"
+                >
+                  ⭐ ประเมินความพึงพอใจ
                 </button>
                 <button
                   type="button"
@@ -3608,17 +3731,10 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setProject2570Hub({ open: true, tab: 'behavior' })}
-                  className="py-1.5 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm cursor-pointer"
+                  onClick={() => setProject2570Hub({ open: true, tab: 'schedule' })}
+                  className="py-1.5 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white shadow-sm cursor-pointer"
                 >
-                  🛡️ ประเมินพฤติกรรมตนเอง
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setProject2570Hub({ open: true, tab: 'satisfaction' })}
-                  className="py-1.5 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm cursor-pointer"
-                >
-                  ⭐ ประเมินความพึงพอใจ
+                  📋 ศูนย์โครงการ Coder Kids 2570
                 </button>
               </div>
             </div>
@@ -3714,7 +3830,7 @@ export default function App() {
                 }
                 onOpenCertificate={() => setIsCertificateModalOpen(true)}
                 onNextMission={() => goToNextMission('showcase', 'reflection')}
-                nextMissionLabel={getNextMissionStep('showcase', 'reflection').fullLabel}
+                nextMissionLabel={getNextMissionStep('showcase', 'reflection', activeCurriculumGrade).fullLabel}
               />
             )}
 
@@ -3722,12 +3838,15 @@ export default function App() {
               <DailyJournal
                 profile={profile}
                 onUpdateProfile={handleUpdateProfile}
-                addPoints={(pts, reason, _cat, opts) =>
-                  addPoints(pts, reason || 'บันทึก Daily Journal ประจำวัน', 'showcase', {
+                addPoints={(pts, reason, _cat, opts) => {
+                  const res = addPoints(pts, reason || 'บันทึก Daily Journal ประจำวัน', 'showcase', {
                     dailyActivityId: 'mod4_daily_journal',
                     ...opts,
-                  })
-                }
+                  });
+                  markSubMissionDone('showcase', 'dailyJournal');
+                  markModuleComplete('showcase');
+                  return res;
+                }}
                 onNavigateModule={handleNavigate}
                 todayGoal={todayGoal}
                 onSetTodayGoal={handleSetTodayGoal}
@@ -3937,9 +4056,19 @@ export default function App() {
             schoolName={profile.school}
             points={points}
             completedCount={completedCount}
-            initialTrack={certificatePrefill?.track || 'core'}
+            initialTrack={
+              certificatePrefill?.track ||
+              (activeCurriculumGrade === 'ป.6'
+                ? 'master'
+                : activeCurriculumGrade === 'ป.5'
+                ? 'microbit'
+                : 'core')
+            }
             initialAwardTitle={certificatePrefill?.awardTitle}
             initialProjectTitle={certificatePrefill?.projectTitle}
+            studentGrade={activeCurriculumGrade}
+            claimedActivities={claimedActivities}
+            isTeacherAdmin={isTeacherModeActive}
           />
         )}
 
@@ -3950,7 +4079,7 @@ export default function App() {
             currentProfile={profile}
             profiles={profiles}
             currentPoints={points}
-            moduleProgress={moduleProgress}
+            moduleProgress={effectiveModuleProgress}
             onOpenTeacherMastery={() => setIsTeacherMasteryOpen(true)}
           />
         )}
@@ -4046,7 +4175,7 @@ export default function App() {
             onClose={() => setIsDigitalPassportOpen(false)}
             profile={profile}
             points={points}
-            moduleProgress={moduleProgress}
+            moduleProgress={effectiveModuleProgress}
           />
         )}
 
