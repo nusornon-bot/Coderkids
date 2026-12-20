@@ -3702,43 +3702,7 @@ export default function App() {
         {/* ----------------- VIEW 4: SHOWCASE, DATA PROCESSING & REFLECTION ----------------- */}
         {activeTab === 'showcase' && (
           <div className="space-y-6">
-            <div className="space-y-2.5">
-              {renderModuleSubTabs('showcase', showcaseSubTab, (sub) => selectCoreModuleSubTab('showcase', sub))}
-
-              <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-2xl bg-slate-100/80 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70">
-                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mr-1 whitespace-nowrap">
-                  กิจกรรมโครงการ &amp; ประเมินผล:
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setProject2570Hub({ open: true, tab: 'behavior' })}
-                  className="py-1.5 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm cursor-pointer"
-                >
-                  🛡️ ประเมินพฤติกรรมตนเอง
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setProject2570Hub({ open: true, tab: 'satisfaction' })}
-                  className="py-1.5 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 bg-rose-600 hover:bg-rose-700 text-white shadow-sm cursor-pointer"
-                >
-                  ⭐ ประเมินความพึงพอใจ
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setProject2570Hub({ open: true, tab: 'contest' })}
-                  className="py-1.5 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 bg-amber-500 hover:bg-amber-600 text-white shadow-sm cursor-pointer"
-                >
-                  🏆 ประกวดโครงงาน 2570
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setProject2570Hub({ open: true, tab: 'schedule' })}
-                  className="py-1.5 px-3 text-xs font-bold rounded-xl transition-all whitespace-nowrap shrink-0 bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white shadow-sm cursor-pointer"
-                >
-                  📋 ศูนย์โครงการ Coder Kids 2570
-                </button>
-              </div>
-            </div>
+            {renderModuleSubTabs('showcase', showcaseSubTab, (sub) => selectCoreModuleSubTab('showcase', sub))}
 
             {/* Daily repeatable activity policy & status bar (Module 4) */}
             {(() => {
