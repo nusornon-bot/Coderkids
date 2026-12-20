@@ -20,6 +20,12 @@ import {
   type ResourceSkillEvalRecord,
   type SatisfactionSurveyRecord,
 } from './coderKidsProject2570Store.ts';
+import {
+  computeGradeCurriculumProgress,
+  getGradeRequirementLabel,
+  normalizeCurriculumGrade,
+  type CurriculumGradeLevel,
+} from './missionNavigation.ts';
 
 export type Project2570GradeReportFilter = 'all' | 'ป.4' | 'ป.5' | 'ป.6';
 
@@ -33,6 +39,11 @@ export interface IndividualKpiRow {
 
 export interface IndividualStudentReportData {
   student: PorPor5StudentRecord;
+  gradeLevel: CurriculumGradeLevel;
+  gradeRequirementLabel: string;
+  gradeMissionCompleted: number;
+  gradeMissionRequired: number;
+  gradeMissionPercent: number;
   completedActivitiesCount: number;
   sessions: PracticeSessionRecord[];
   hoursSummary: ReturnType<typeof computePracticeHoursSummary>;
@@ -118,6 +129,10 @@ export function extractSortedRoomsForGrade(
 }
 
 function countCompletedModulesOnStudent(stu: PorPor5StudentRecord): number {
+  if (Array.isArray(stu.claimedActivities) && stu.claimedActivities.length > 0) {
+    const stuGrade = normalizeCurriculumGrade(stu.gradeLevelTag || stu.fullGradeText, 'ป.4');
+    return computeGradeCurriculumProgress(stu.claimedActivities, stuGrade).completedModulesCount;
+  }
   const cm = stu.completedModules;
   if (cm) {
     return [cm.safety, cm.thinking, cm.codingLab, cm.showcase].filter(Boolean).length;
@@ -142,6 +157,7 @@ export function buildIndividualStudentReportData(params: {
   effectiveResourceSkillEvals: readonly ResourceSkillEvalRecord[];
   projects: ShowcaseProject[];
   examHistory: LocalExamAttemptRecord[];
+  claimedActivities?: readonly string[];
 }): IndividualStudentReportData {
   const {
     student,
@@ -155,7 +171,16 @@ export function buildIndividualStudentReportData(params: {
     effectiveResourceSkillEvals,
     projects,
     examHistory,
+    claimedActivities,
   } = params;
+
+  const studentGrade = normalizeCurriculumGrade(student.gradeLevelTag || student.fullGradeText, 'ป.4');
+  const effectiveClaimed = claimedActivities ?? student.claimedActivities;
+  const gradeSummary = computeGradeCurriculumProgress(effectiveClaimed || [], studentGrade);
+  const effectiveModuleFlags =
+    effectiveClaimed && effectiveClaimed.length > 0
+      ? gradeSummary.moduleProgressFlags
+      : student.completedModules;
 
   const identity = { uid: student.id, name: student.name };
 
@@ -215,7 +240,9 @@ export function buildIndividualStudentReportData(params: {
     studentUid: student.id,
     studentName: student.name,
     roster,
-    moduleProgress: student.completedModules,
+    gradeLevel: studentGrade,
+    moduleProgress: effectiveModuleFlags,
+    claimedActivities: effectiveClaimed,
     projects,
     behaviorRecords,
     surveys: survey ? [survey] : [],
@@ -228,20 +255,20 @@ export function buildIndividualStudentReportData(params: {
   const completedActivitiesFromCalc = ([1, 2, 3, 4] as const).filter(
     (actNo) => practiceCalc.byActivity[actNo].completedStudents >= 1
   ).length;
-  const completedActivitiesCount = Math.max(
-    countCompletedModulesOnStudent(student),
-    completedActivitiesFromCalc
-  );
+  const completedActivitiesCount =
+    effectiveClaimed && effectiveClaimed.length > 0
+      ? completedActivitiesFromCalc
+      : Math.max(countCompletedModulesOnStudent(student), completedActivitiesFromCalc);
 
   const kpi1Passed = Boolean(
-    student.completedModules?.codingLab ||
+    effectiveModuleFlags?.codingLab ||
       student.codingScore >= 15 ||
       student.indicator2 >= 3 ||
       codingArtifacts.some((a) => evaluateCodingArtifact(a).passed)
   );
 
   const kpi2Passed = Boolean(
-    student.completedModules?.showcase ||
+    effectiveModuleFlags?.showcase ||
       student.showcaseScore >= 10 ||
       student.indicator3 >= 3 ||
       contestEntries.some((c) => c.isJudged && c.rubricTotal16 >= 12) ||
@@ -252,7 +279,7 @@ export function buildIndividualStudentReportData(params: {
     behaviorSummary.uniqueStudentsCount > 0
       ? behaviorSummary.uniqueStudentsPassedCount > 0
       : Boolean(
-          student.completedModules?.safety ||
+          effectiveModuleFlags?.safety ||
             student.pdpaScore >= 12 ||
             student.indicator4 >= 3
         );
@@ -308,6 +335,11 @@ export function buildIndividualStudentReportData(params: {
 
   return {
     student,
+    gradeLevel: studentGrade,
+    gradeRequirementLabel: getGradeRequirementLabel(studentGrade),
+    gradeMissionCompleted: gradeSummary.totalCompletedMissions,
+    gradeMissionRequired: gradeSummary.totalRequiredMissions,
+    gradeMissionPercent: gradeSummary.overallPercent,
     completedActivitiesCount,
     sessions,
     hoursSummary,

@@ -2556,9 +2556,10 @@ export default function App() {
       syncUserProfileToFirestore(profile, points, completedCount).catch((err) => {
         console.warn('Firestore profile sync skipped:', err);
       });
+      const syncModuleProgress = !isTeacherModeActive ? effectiveModuleProgress : moduleProgress;
       saveUserProgressToFirestore({
         points,
-        moduleProgress,
+        moduleProgress: syncModuleProgress,
         unlockedRewardIds: profile.unlockedRewardIds || [],
         claimedActivities,
         unlockedBadgeIds,
@@ -2569,7 +2570,7 @@ export default function App() {
       });
       if (!isAdmin && profile.role !== 'admin') {
         const liveSkills = computeAuthenticCompetenciesFromTelemetry({
-          moduleProgress,
+          moduleProgress: syncModuleProgress,
           points,
           examHistory: loadExamHistory(),
           showcaseProjects: projects,
@@ -3261,7 +3262,7 @@ export default function App() {
           <Leaderboard
             currentUserPoints={points}
             completedModulesCount={completedCount}
-            moduleProgress={moduleProgress}
+            moduleProgress={effectiveModuleProgress}
             showcaseProjects={projects}
             onOpenCertificate={() => setIsCertificateModalOpen(true)}
             isAdmin={isAdmin}
@@ -4514,7 +4515,7 @@ export default function App() {
             onClose={() => setIsParentSummaryOpen(false)}
             profile={profile}
             points={points}
-            moduleProgress={moduleProgress}
+            moduleProgress={effectiveModuleProgress}
             transactions={transactions}
           />
         )}
@@ -4527,8 +4528,9 @@ export default function App() {
             currentProfile={profile}
             profiles={profiles}
             currentPoints={points}
-            moduleProgress={moduleProgress}
+            moduleProgress={effectiveModuleProgress}
             claimedActivities={claimedActivities}
+            gradeLevel={activeCurriculumGrade}
             projects={projects}
             isAdmin={isAdmin && viewRoleMode === 'teacher'}
             onIssueContestCertificate={(payload) => {

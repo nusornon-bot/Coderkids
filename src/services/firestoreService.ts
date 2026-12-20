@@ -4050,6 +4050,7 @@ export interface CloudStudentTelemetryRecord {
     showcase: number;
   };
   claimedActivitiesCount: number;
+  claimedActivities?: string[];
   unlockedBadgesCount: number;
   examAttempts: Array<{
     id: string;
@@ -4113,6 +4114,9 @@ export async function listAllStudentsTelemetryFromFirestore(
       completedModulesCount: Number(r.completedModulesCount || 0),
       streakDays: Number(r.streakDays || 1),
       moduleProgress: r.moduleProgress,
+      claimedActivities: Array.isArray(r.claimedActivities)
+        ? r.claimedActivities.filter((x: unknown): x is string => typeof x === 'string').slice(-500)
+        : undefined,
       claimedActivitiesCount: Array.isArray(r.claimedActivities) ? r.claimedActivities.length : 0,
       unlockedBadgesCount: Array.isArray(r.unlockedBadgeIds) ? r.unlockedBadgeIds.length : 0,
       examAttempts: [],
@@ -4137,6 +4141,7 @@ export async function listAllStudentsTelemetryFromFirestore(
       ...entry,
       moduleProgress: entry.moduleProgress ? { ...entry.moduleProgress } : undefined,
       skillScores: entry.skillScores ? { ...entry.skillScores } : undefined,
+      claimedActivities: entry.claimedActivities ? [...entry.claimedActivities] : undefined,
       examAttempts: [...entry.examAttempts],
       gradedHomework: entry.gradedHomework ? [...entry.gradedHomework] : undefined,
     }));
@@ -4325,7 +4330,11 @@ export async function listAllStudentsTelemetryFromFirestore(
             entry.completedModulesCount = Object.values(mp).filter(Boolean).length;
           }
           if (Array.isArray(prog.claimedActivities)) {
-            entry.claimedActivitiesCount = prog.claimedActivities.length;
+            const validClaimed = prog.claimedActivities
+              .filter((x): x is string => typeof x === 'string')
+              .slice(-500);
+            entry.claimedActivities = validClaimed;
+            entry.claimedActivitiesCount = validClaimed.length;
           }
           if (Array.isArray(prog.unlockedBadgeIds)) {
             entry.unlockedBadgesCount = prog.unlockedBadgeIds.length;

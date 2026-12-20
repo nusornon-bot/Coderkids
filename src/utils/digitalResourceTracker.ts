@@ -5,6 +5,8 @@ import {
   type CloudProject2570ResourceLog,
 } from '../services/firestoreService.ts';
 
+import type { CurriculumGradeLevel } from './missionNavigation.ts';
+
 export interface DigitalResourceCatalogItem {
   id: string;
   title: string;
@@ -12,6 +14,8 @@ export interface DigitalResourceCatalogItem {
   activityNo: 1 | 2 | 3 | 4;
   targetTab: string;
   targetSubSection?: string;
+  minGrade?: CurriculumGradeLevel;
+  gradeBadge?: string;
   description: string;
 }
 
@@ -48,6 +52,8 @@ export const DIGITAL_LEARNING_RESOURCES_CATALOG: DigitalResourceCatalogItem[] = 
     activityNo: 1,
     targetTab: 'safety',
     targetSubSection: 'searchLab',
+    minGrade: 'ป.6',
+    gradeBadge: 'ป.6',
     description: 'ฝึกคำค้นอัจฉริยะ ตรวจสอบข่าวปลอม และการอ้างอิงแหล่งที่มาอย่างมีจริยธรรม',
   },
   {
@@ -97,6 +103,8 @@ export const DIGITAL_LEARNING_RESOURCES_CATALOG: DigitalResourceCatalogItem[] = 
     activityNo: 4,
     targetTab: 'showcase',
     targetSubSection: 'dataLab',
+    minGrade: 'ป.5',
+    gradeBadge: 'ป.5+',
     description: 'ฝึกวิเคราะห์ข้อมูลตาราง สร้างแผนภูมิ และสรุปผลเพื่อการนำเสนอ',
   },
   {
@@ -130,6 +138,19 @@ const LOCAL_LOG_STORAGE_KEY = 'coderkids_project_2570_resource_logs_v1';
 const CLOUD_SYNC_THROTTLE_MS = 15000;
 
 let lastCloudSyncAtMs = 0;
+
+export function getDigitalResourcesForGrade(
+  gradeLevel?: CurriculumGradeLevel,
+  includeHigherGrades = false
+): DigitalResourceCatalogItem[] {
+  if (!gradeLevel || includeHigherGrades) {
+    return DIGITAL_LEARNING_RESOURCES_CATALOG;
+  }
+  const order: Record<CurriculumGradeLevel, number> = { 'ป.4': 4, 'ป.5': 5, 'ป.6': 6 };
+  return DIGITAL_LEARNING_RESOURCES_CATALOG.filter(
+    (item) => !item.minGrade || order[item.minGrade] <= order[gradeLevel]
+  );
+}
 
 export function getDigitalResourceTitle(resourceId: string): string {
   const found = DIGITAL_LEARNING_RESOURCES_CATALOG.find((item) => item.id === resourceId);
@@ -258,7 +279,7 @@ export function recordDigitalResourceAccess(params: {
   const uid = firebaseAuth.currentUser?.uid || params.ownerId || `local_${cleanName}`;
   const cleanResourceId = (params.resourceId || 'digital_library_ebook').trim().slice(0, 60);
   const title = (params.resourceTitle || getDigitalResourceTitle(cleanResourceId)).trim().slice(0, 140);
-  const gradeRoom = (params.gradeRoom || 'ป.5/1').trim().slice(0, 40);
+  const gradeRoom = (params.gradeRoom || 'ป.4/1').trim().slice(0, 40);
   const dateText = formatThaiShortDate();
 
   const existingLogs = loadLocalDigitalResourceLogs();

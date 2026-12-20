@@ -3,7 +3,13 @@ import type { PorPor5StudentRecord } from './porPor5SyncStore.ts';
 import type { LocalExamAttemptRecord } from './examHistoryStore.ts';
 import type { CloudProject2570ResourceLog } from '../services/firestoreService.ts';
 import { getDigitalResourceTitle } from './digitalResourceTracker.ts';
-import { getModuleMissionStats } from './missionNavigation.ts';
+import {
+  CURRICULUM_GRADE_ORDER,
+  getGradeRequirementLabel,
+  getModuleMissionStats,
+  normalizeCurriculumGrade,
+  type CurriculumGradeLevel,
+} from './missionNavigation.ts';
 
 const SAMPLE_SHOWCASE_PROJECT_IDS = new Set([
   'proj_1',
@@ -30,9 +36,12 @@ export interface ProjectActivityMeta {
   linkedAppModules: string[];
   quickLaunchTabs: Array<{
     label: string;
+    labelByGrade?: Partial<Record<CurriculumGradeLevel, string>>;
     tab: string;
     subSection?: string;
+    subSectionByGrade?: Partial<Record<CurriculumGradeLevel, string>>;
     resourceId: string;
+    minGrade?: CurriculumGradeLevel;
   }>;
 }
 
@@ -100,9 +109,20 @@ export const CODER_KIDS_PROJECT_2570_META = {
         'ศูนย์ทักษะพลเมืองดิจิทัล 8 ภารกิจ',
       ],
       quickLaunchTabs: [
-        { label: 'เข้าห้องเรียน ICT ปลอดภัย', tab: 'safety', resourceId: 'module_1_safety' },
+        {
+          label: 'เข้าห้องเรียน ICT ปลอดภัย',
+          tab: 'safety',
+          subSectionByGrade: { 'ป.4': 'pdpaLab' },
+          resourceId: 'module_1_safety',
+        },
         { label: 'คลังสื่อ e-Book ดิจิทัล', tab: 'digitalLibrary', resourceId: 'digital_library_ebook' },
-        { label: 'แล็บสืบค้นข้อมูลปลอดภัย', tab: 'safety', subSection: 'searchLab', resourceId: 'internet_search_lab' },
+        {
+          label: 'แล็บสืบค้นข้อมูลปลอดภัย',
+          tab: 'safety',
+          subSection: 'searchLab',
+          resourceId: 'internet_search_lab',
+          minGrade: 'ป.6',
+        },
       ],
     },
     {
@@ -122,11 +142,17 @@ export const CODER_KIDS_PROJECT_2570_META = {
         'จัดเวิร์กช็อปฝึกการแก้ปัญหาอย่างเป็นระบบตามหลักการคิดเชิงคำนวณ (Computational Thinking) และการเขียนผังงานเบื้องต้นผ่านแหล่งเรียนรู้ดิจิทัลของโรงเรียน',
       linkedAppModules: [
         'โมดูล 2 การคิดเชิงคำนวณ 4 เสาหลัก',
-        'ห้องปฏิบัติการผังงาน Flowchart',
+        'ห้องปฏิบัติการผังงาน Flowchart (ป.5+)',
         'ใบงาน Unplugged & แนวข้อสอบ Bebras',
       ],
       quickLaunchTabs: [
-        { label: 'ฝึกการคิดเชิงคำนวณ & ผังงาน', tab: 'thinking', resourceId: 'module_2_thinking' },
+        {
+          label: 'ฝึกการคิดเชิงคำนวณ & ผังงาน',
+          labelByGrade: { 'ป.4': 'ฝึก 4 เสาหลัก & เขาวงกต (ป.4)' },
+          tab: 'thinking',
+          subSectionByGrade: { 'ป.4': 'pillars', 'ป.5': 'flowchart', 'ป.6': 'flowchart' },
+          resourceId: 'module_2_thinking',
+        },
         { label: 'คลังสื่อ e-Book ดิจิทัล', tab: 'digitalLibrary', resourceId: 'digital_library_ebook' },
       ],
     },
@@ -148,12 +174,18 @@ export const CODER_KIDS_PROJECT_2570_META = {
       objectiveSummary:
         'จัดตารางฝึกปฏิบัติ Block-based Coding ให้ผู้เรียนเข้าใช้งานแหล่งเรียนรู้ดิจิทัลของโรงเรียนและลงมือสร้างชิ้นงานโปรแกรมแก้ปัญหาในชีวิตประจำวัน',
       linkedAppModules: [
-        'โมดูล 3 Scratch Studio & Micro:bit Simulator',
+        'โมดูล 3 Scratch Studio (ป.4+) & Micro:bit (ป.5+) & Debug Lab (ป.6)',
         'ทะเบียนบันทึกการใช้แหล่งเรียนรู้ดิจิทัล',
         'แบบประเมินชิ้นงานเขียนโปรแกรมเบื้องต้น',
       ],
       quickLaunchTabs: [
-        { label: 'เข้า Scratch & Micro:bit Lab', tab: 'codingLab', resourceId: 'module_3_coding' },
+        {
+          label: 'เข้า Scratch & Micro:bit Lab',
+          labelByGrade: { 'ป.4': 'เข้า Scratch Studio (ป.4)' },
+          tab: 'codingLab',
+          subSectionByGrade: { 'ป.4': 'scratch', 'ป.5': 'microbit' },
+          resourceId: 'module_3_coding',
+        },
         { label: 'ห้องแล็บฮาร์ดแวร์ 3 มิติ', tab: 'digitalLibrary', subSection: '3d', resourceId: 'digital_library_3d' },
       ],
     },
@@ -173,13 +205,19 @@ export const CODER_KIDS_PROJECT_2570_META = {
       objectiveSummary:
         'จัดประกวดและนำเสนอโครงงานดิจิทัลโดยใช้เทคโนโลยีสืบค้นและนำเสนอข้อมูล ประเมินผลงานตามเกณฑ์ Rubric และมอบเกียรติบัตรยกย่องเชิดชูเกียรติ',
       linkedAppModules: [
-        'โมดูล 4 Showcase Gallery & วิเคราะห์ข้อมูล',
+        'โมดูล 4 Showcase Gallery & บันทึกประจำวัน (ป.4+) / วิเคราะห์ข้อมูล (ป.5+)',
         'เวทีประกวดสุดยอดนักสร้างสรรค์ดิจิทัล',
         'ระบบออกเกียรติบัตรยกย่องเชิดชูเกียรติ',
       ],
       quickLaunchTabs: [
-        { label: 'เปิด Showcase Gallery', tab: 'showcase', resourceId: 'module_4_showcase' },
-        { label: 'แล็บวิเคราะห์และนำเสนอข้อมูล', tab: 'showcase', subSection: 'dataLab', resourceId: 'data_processing_lab' },
+        { label: 'เปิด Showcase Gallery', tab: 'showcase', subSection: 'gallery', resourceId: 'module_4_showcase' },
+        {
+          label: 'แล็บวิเคราะห์และนำเสนอข้อมูล',
+          tab: 'showcase',
+          subSection: 'dataLab',
+          resourceId: 'data_processing_lab',
+          minGrade: 'ป.5',
+        },
       ],
     },
   ] as ProjectActivityMeta[],
@@ -224,13 +262,61 @@ export const CODER_KIDS_PROJECT_2570_META = {
 // ---------------------------------------------------------------------------
 // 1. Practice Schedule & 40-Hour Attendance Tracker
 // ---------------------------------------------------------------------------
+export function getActivityQuickLaunchTabsForGrade(
+  activity: ProjectActivityMeta,
+  gradeLevel?: CurriculumGradeLevel,
+  includeAllForTeacher = false
+): Array<{
+  label: string;
+  tab: string;
+  subSection?: string;
+  resourceId: string;
+  minGrade?: CurriculumGradeLevel;
+}> {
+  const effectiveGrade = gradeLevel;
+  const filtered =
+    !effectiveGrade || includeAllForTeacher
+      ? activity.quickLaunchTabs
+      : activity.quickLaunchTabs.filter(
+          (ql) =>
+            !ql.minGrade ||
+            CURRICULUM_GRADE_ORDER[ql.minGrade] <= CURRICULUM_GRADE_ORDER[effectiveGrade]
+        );
+
+  const mapped = filtered.map((ql) => ({
+    label: (effectiveGrade && ql.labelByGrade?.[effectiveGrade]) || ql.label,
+    tab: ql.tab,
+    subSection:
+      (effectiveGrade && ql.subSectionByGrade?.[effectiveGrade]) || ql.subSection,
+    resourceId: ql.resourceId,
+    minGrade: ql.minGrade,
+  }));
+
+  if (
+    activity.activityNo === 4 &&
+    effectiveGrade === 'ป.4' &&
+    !includeAllForTeacher &&
+    !mapped.some((m) => m.subSection === 'dailyJournal')
+  ) {
+    mapped.push({
+      label: 'บันทึกประจำวัน (ป.4)',
+      tab: 'showcase',
+      subSection: 'dailyJournal',
+      resourceId: 'module_4_showcase',
+      minGrade: 'ป.4',
+    });
+  }
+
+  return mapped;
+}
+
 export interface PracticeSessionRecord {
   id: string;
   activityNo: ProjectActivityNo;
   weekLabel: string;
   dateText: string;
   title: string;
-  gradeTarget: 'ป.4' | 'ป.5' | 'ป.6' | 'ป.4–ป.6';
+  gradeTarget: 'ป.4' | 'ป.5' | 'ป.6' | 'ป.5–ป.6' | 'ป.4–ป.6';
   hours: number;
   participantCount: number;
   targetParticipants: number;
@@ -247,7 +333,7 @@ export const INITIAL_PRACTICE_SESSIONS_2570: PracticeSessionRecord[] = [
     activityNo: 1,
     weekLabel: 'ครั้งที่ 1',
     dateText: 'พ.ย. 2569',
-    title: 'ปฐมนิเทศห้องเรียน ICT ปลอดภัย, แนะนำการใช้แหล่งเรียนรู้ดิจิทัลของโรงเรียน และ PDPA',
+    title: 'ปฐมนิเทศห้องเรียน ICT ปลอดภัย, แนะนำการใช้แหล่งเรียนรู้ดิจิทัล, PDPA Lab และรหัสผ่าน',
     gradeTarget: 'ป.4–ป.6',
     hours: 4,
     participantCount: 118,
@@ -255,29 +341,29 @@ export const INITIAL_PRACTICE_SESSIONS_2570: PracticeSessionRecord[] = [
     status: 'completed',
     instructor: 'นายนุสรณ์ อ่อนทอง',
     deliverableRef: 'ผลผลิตข้อ 4',
-    notes: 'แนะนำการเข้าใช้งานแหล่งเรียนรู้ดิจิทัลของโรงเรียนอย่างปลอดภัย ผ่าน Password Lab และ PDPA Lab',
+    notes: 'แนะนำการเข้าใช้งานแหล่งเรียนรู้ดิจิทัลอย่างปลอดภัย ผ่าน PDPA Lab, เกมจำแนกข้อมูล และ Password Lab (พื้นฐาน ป.4+)',
   },
   {
     id: 'ps_02',
     activityNo: 1,
     weekLabel: 'ครั้งที่ 2',
     dateText: 'ธ.ค. 2569',
-    title: 'เวิร์กช็อปพลเมืองดิจิทัล 8 ภารกิจ, รู้เท่าทันข่าวปลอม, ลิขสิทธิ์ และอภิปรายกลุ่ม',
-    gradeTarget: 'ป.4–ป.6',
+    title: 'มารยาทดิจิทัล (ป.5+), สืบค้นข้อมูลขั้นสูง, PDPA Consent และพลเมืองดิจิทัล 8 ภารกิจ (ป.6)',
+    gradeTarget: 'ป.5–ป.6',
     hours: 4,
     participantCount: 116,
     targetParticipants: 120,
     status: 'completed',
     instructor: 'นายนุสรณ์ อ่อนทอง และคณะ',
     deliverableRef: 'ผลผลิตข้อ 4–5',
-    notes: 'ประเมินพฤติกรรมการใช้งานเทคโนโลยีและการอภิปรายในชั้นเรียน พร้อมทดสอบ O-NET ชุด 21–25',
+    notes: 'ต่อยอดมารยาทไซเบอร์สำหรับ ป.5+ และพลเมืองดิจิทัล/รู้เท่าทันสื่อสำหรับ ป.6 พร้อมประเมินพฤติกรรม',
   },
   {
     id: 'ps_03',
     activityNo: 2,
     weekLabel: 'ครั้งที่ 3',
     dateText: 'ม.ค. 2570',
-    title: 'เวิร์กช็อปคิดอย่างนักโค้ดดิ้ง: 4 เสาหลัก CT และกิจกรรม Unplugged Coding',
+    title: 'เวิร์กช็อปคิดอย่างนักโค้ดดิ้ง: 4 เสาหลัก CT และเกมอัลกอริทึมเขาวงกต 5 ด่าน',
     gradeTarget: 'ป.4–ป.6',
     hours: 5,
     participantCount: 115,
@@ -285,29 +371,29 @@ export const INITIAL_PRACTICE_SESSIONS_2570: PracticeSessionRecord[] = [
     status: 'completed',
     instructor: 'นายนุสรณ์ อ่อนทอง และคณะ',
     deliverableRef: 'ผลผลิตข้อ 6',
-    notes: 'ฝึกแยกย่อยปัญหา หารูปแบบ คิดเชิงนามธรรม และแก้โจทย์ Bebras ผ่านแหล่งเรียนรู้ดิจิทัล',
+    notes: 'ฝึกแยกย่อยปัญหา หารูปแบบ คิดเชิงนามธรรม และแก้โจทย์ Unplugged / Bebras (พื้นฐาน ป.4+)',
   },
   {
     id: 'ps_04',
     activityNo: 2,
     weekLabel: 'ครั้งที่ 4',
     dateText: 'ก.พ. 2570',
-    title: 'ปฏิบัติการออกแบบอัลกอริทึม โครงสร้างควบคุม และเขียนผังงาน Flowchart เบื้องต้น',
-    gradeTarget: 'ป.4–ป.6',
+    title: 'ออกแบบอัลกอริทึม โครงสร้างควบคุม, Flowchart (ป.5+) และตรรกะ OX/Sudoku/สตอรีบอร์ด (ป.6)',
+    gradeTarget: 'ป.5–ป.6',
     hours: 5,
     participantCount: 117,
     targetParticipants: 120,
     status: 'completed',
     instructor: 'นายนุสรณ์ อ่อนทอง และคณะ',
     deliverableRef: 'ผลผลิตข้อ 6–7',
-    notes: 'นักเรียนสร้างผังงานแบบลำดับ ทางเลือก และทำซ้ำ ผ่านแหล่งเรียนรู้ดิจิทัล Flowchart Studio',
+    notes: 'นักเรียนสร้างผังงานแบบลำดับ ทางเลือก ทำซ้ำ (ป.5+) และฝึกตรรกะเชิงลึก/สตอรีบอร์ดโต้ตอบ (ป.6)',
   },
   {
     id: 'ps_05',
     activityNo: 3,
     weekLabel: 'ครั้งที่ 5',
     dateText: 'พ.ค. 2570',
-    title: 'ชั่วโมงโปรแกรมเมอร์รุ่นจิ๋ว (1): Block-based Coding ด้วย Scratch Studio (ลำดับ & ลูป)',
+    title: 'ชั่วโมงโปรแกรมเมอร์รุ่นจิ๋ว (1): Block-based Coding ด้วย Scratch Visual Studio',
     gradeTarget: 'ป.4–ป.6',
     hours: 4,
     participantCount: 116,
@@ -315,30 +401,30 @@ export const INITIAL_PRACTICE_SESSIONS_2570: PracticeSessionRecord[] = [
     status: 'completed',
     instructor: 'นายนุสรณ์ อ่อนทอง และคณะ',
     deliverableRef: 'ผลผลิตข้อ 8–9',
-    notes: 'บันทึกการเข้าใช้แหล่งเรียนรู้ดิจิทัลและฝึกเขียนบล็อกคำสั่งควบคุมการเคลื่อนไหว Repeat / Forever',
+    notes: 'บันทึกการเข้าใช้แหล่งเรียนรู้ดิจิทัลและฝึกเขียนบล็อกคำสั่งควบคุมการเคลื่อนไหวใน Scratch (พื้นฐาน ป.4+)',
   },
   {
     id: 'ps_06',
     activityNo: 3,
     weekLabel: 'ครั้งที่ 6',
     dateText: 'มิ.ย. 2570',
-    title: 'ชั่วโมงโปรแกรมเมอร์รุ่นจิ๋ว (2): ตัวแปร เงื่อนไข If-Else และ Debug Lab หาจุดผิดพลาด',
-    gradeTarget: 'ป.4–ป.6',
+    title: 'ชั่วโมงโปรแกรมเมอร์รุ่นจิ๋ว (2): คลังโจทย์ตัวอย่างโค้ด (ป.5+) และ Debug Lab แก้บั๊กโค้ด (ป.6)',
+    gradeTarget: 'ป.5–ป.6',
     hours: 6,
     participantCount: 119,
     targetParticipants: 120,
     status: 'completed',
     instructor: 'นายนุสรณ์ อ่อนทอง และคณะ',
     deliverableRef: 'ผลผลิตข้อ 8–10',
-    notes: 'นักเรียนแก้บั๊กโปรแกรมและสร้างชิ้นงานเขียนโปรแกรมเบื้องต้นแก้ปัญหาในชีวิตประจำวัน',
+    notes: 'ต่อยอดโจทย์ตัวแปร/เงื่อนไข (ป.5+) และการตรวจสอบแก้จุดผิดพลาด Debug Lab (ป.6) เพื่อสร้างชิ้นงานแก้ปัญหา',
   },
   {
     id: 'ps_07',
     activityNo: 3,
     weekLabel: 'ครั้งที่ 7',
     dateText: 'ก.ค. 2570',
-    title: 'ชั่วโมงโปรแกรมเมอร์รุ่นจิ๋ว (3): บอร์ดสมองกล Micro:bit เซ็นเซอร์ และชิ้นงานแก้ปัญหาชีวิตจริง',
-    gradeTarget: 'ป.4–ป.6',
+    title: 'ชั่วโมงโปรแกรมเมอร์รุ่นจิ๋ว (3): บอร์ดสมองกล Micro:bit V2 และ Music Lab (ป.5+)',
+    gradeTarget: 'ป.5–ป.6',
     hours: 6,
     participantCount: 114,
     targetParticipants: 120,
@@ -352,7 +438,7 @@ export const INITIAL_PRACTICE_SESSIONS_2570: PracticeSessionRecord[] = [
     activityNo: 4,
     weekLabel: 'ครั้งที่ 8',
     dateText: 'ส.ค. 2570',
-    title: 'สุดยอดนักสร้างสรรค์ดิจิทัล: สืบค้น นำเสนอ ประกวดโครงงานดิจิทัล และมอบเกียรติบัตร',
+    title: 'สุดยอดนักสร้างสรรค์ดิจิทัล: Showcase & บันทึกประจำวัน (ป.4+), แล็บข้อมูล (ป.5+) และสะท้อนคิด 3-2-1 (ป.6)',
     gradeTarget: 'ป.4–ป.6',
     hours: 8,
     participantCount: 118,
@@ -360,7 +446,7 @@ export const INITIAL_PRACTICE_SESSIONS_2570: PracticeSessionRecord[] = [
     status: 'completed',
     instructor: 'นายนุสรณ์ อ่อนทอง และคณะ',
     deliverableRef: 'ผลผลิตข้อ 12–13',
-    notes: 'ตัดสินคะแนนตามเกณฑ์ Rubric + Popular Vote พร้อมมอบเกียรติบัตรยกย่องเชิดชูเกียรติ',
+    notes: 'ตัดสินคะแนนโครงงานตามเกณฑ์ Rubric + Popular Vote พร้อมมอบเกียรติบัตรแยกตามระดับชั้น ป.4 / ป.5 / ป.6 และรางวัลโครงการ 2570',
   },
 ];
 
@@ -816,6 +902,7 @@ export function autoComputeStudentPracticeSessions(params: {
   sessions: PracticeSessionRecord[];
   studentUid?: string;
   studentName: string;
+  gradeLevel?: CurriculumGradeLevel;
   roster: PorPor5StudentRecord[];
   moduleProgress?: {
     safety?: boolean;
@@ -834,6 +921,7 @@ export function autoComputeStudentPracticeSessions(params: {
     sessions,
     studentUid,
     studentName,
+    gradeLevel,
     roster,
     moduleProgress,
     claimedActivities,
@@ -851,6 +939,12 @@ export function autoComputeStudentPracticeSessions(params: {
     ) ||
     (!studentUid && !studentName.trim() ? roster.find((r) => r.isCurrentActiveUser) : undefined) ||
     null;
+
+  const resolvedGradeLevel: CurriculumGradeLevel | undefined =
+    gradeLevel ??
+    (myRosterRecord
+      ? normalizeCurriculumGrade(myRosterRecord.gradeLevelTag || myRosterRecord.fullGradeText, 'ป.4')
+      : undefined);
 
   const myProjects = projects.filter((p) =>
     matchesStudentIdentity({ studentName: p.studentName }, targetIdentity)
@@ -881,10 +975,10 @@ export function autoComputeStudentPracticeSessions(params: {
   const hasSubMissionTracking = Array.isArray(claimedActivities);
   const modStatsByAct = hasSubMissionTracking
     ? {
-        1: getModuleMissionStats(claimedActivities, 'safety'),
-        2: getModuleMissionStats(claimedActivities, 'thinking'),
-        3: getModuleMissionStats(claimedActivities, 'codingLab'),
-        4: getModuleMissionStats(claimedActivities, 'showcase'),
+        1: getModuleMissionStats(claimedActivities, 'safety', resolvedGradeLevel),
+        2: getModuleMissionStats(claimedActivities, 'thinking', resolvedGradeLevel),
+        3: getModuleMissionStats(claimedActivities, 'codingLab', resolvedGradeLevel),
+        4: getModuleMissionStats(claimedActivities, 'showcase', resolvedGradeLevel),
       }
     : null;
 
@@ -976,17 +1070,20 @@ export function autoComputeStudentPracticeSessions(params: {
     mySurveys.length > 0 ||
     hasBehaviorAct(4);
 
+  const gradeTagSuffix = resolvedGradeLevel ? ` [${resolvedGradeLevel}: ${getGradeRequirementLabel(resolvedGradeLevel)}]` : '';
   const formatSubProgressNote = (
     moduleLabel: string,
     stats: ReturnType<typeof getModuleMissionStats> | null
   ) => {
     if (!stats || stats.totalCount <= 0) return '';
     const remaining = Math.max(0, stats.totalCount - stats.completedCount);
+    const gradePrefix = resolvedGradeLevel ? `หลักสูตร${resolvedGradeLevel} ` : '';
     if (remaining === 0) {
-      return ` (${stats.completedCount}/${stats.totalCount} ภารกิจ · 100%)`;
+      return ` (${gradePrefix}${stats.completedCount}/${stats.totalCount} ภารกิจ · 100%)`;
     }
-    return `ทำภารกิจ${moduleLabel}แล้ว ${stats.completedCount}/${stats.totalCount} ภารกิจ (${stats.percent}%) — เหลืออีก ${remaining} ภารกิจ`;
+    return `ทำภารกิจ${moduleLabel} (${gradePrefix}) แล้ว ${stats.completedCount}/${stats.totalCount} ภารกิจ (${stats.percent}%) — เหลืออีก ${remaining} ภารกิจ`;
   };
+  void gradeTagSuffix;
 
   const personalActState: Record<
     ProjectActivityNo,
@@ -2509,7 +2606,7 @@ export function buildEffectiveDigitalResourceLogs(
       byKey.set(k, {
         ownerId: r.id || `roster_${k}`,
         studentName: r.name,
-        gradeRoom: r.fullGradeText || r.gradeLevelTag || 'ป.5/1',
+        gradeRoom: r.fullGradeText || r.gradeLevelTag || 'ป.4/1',
         totalVisits: Math.max(derivedResources.length, (r.examAttempts?.length || 0) + derivedResources.length),
         uniqueResourcesCount: derivedResources.length,
         visitedResources: derivedResources,
@@ -2625,7 +2722,7 @@ export function autoComputeResourceSkillFromLog(
     id: `auto_res_skill_${stableKey}`,
     ownerId: log.ownerId,
     studentName: log.studentName,
-    gradeRoom: log.gradeRoom || 'ป.5/1',
+    gradeRoom: log.gradeRoom || 'ป.4/1',
     evaluatorRole: 'system',
     evaluatorName: 'ระบบประเมินอัตโนมัติ (จากทะเบียนข้อ 9)',
     dateText: log.lastAccessDateText || 'ซิงก์อัตโนมัติ',

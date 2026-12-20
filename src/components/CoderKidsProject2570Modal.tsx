@@ -60,6 +60,7 @@ import {
   evaluateBehaviorRecord,
   evaluateCodingArtifact,
   evaluateResourceSkillRecord,
+  getActivityQuickLaunchTabsForGrade,
   getBehaviorCriteriaForActivity,
   loadProject2570LocalState,
   matchesStudentIdentity,
@@ -98,12 +99,19 @@ import {
   DIGITAL_LEARNING_RESOURCES_CATALOG,
   DIGITAL_RESOURCE_LOG_EVENT,
   formatThaiShortDate,
+  getDigitalResourcesForGrade,
   getDigitalResourceTitle,
   loadLocalDigitalResourceLogs,
   mergeDigitalResourceLogs,
   recordDigitalResourceAccess,
   saveLocalDigitalResourceLogs,
 } from '../utils/digitalResourceTracker.ts';
+import {
+  computeGradeCurriculumProgress,
+  getGradeRequirementLabel,
+  normalizeCurriculumGrade,
+  type CurriculumGradeLevel,
+} from '../utils/missionNavigation.ts';
 import { printElementInIframe } from '../utils/printDocument.ts';
 import { StudentRosterCombobox } from './StudentRosterCombobox.tsx';
 import {
@@ -142,6 +150,7 @@ interface CoderKidsProject2570ModalProps {
     showcase?: boolean;
   };
   claimedActivities?: readonly string[];
+  gradeLevel?: CurriculumGradeLevel;
   projects: ShowcaseProject[];
   isAdmin?: boolean;
   onIssueContestCertificate?: (payload: ContestCertificatePayload) => void;
@@ -169,12 +178,21 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
   currentPoints,
   moduleProgress,
   claimedActivities,
+  gradeLevel,
   projects,
   isAdmin = false,
   onIssueContestCertificate,
   onRewardPoints,
   onNavigateModule,
 }) => {
+  const effectiveCurriculumGrade = useMemo(
+    () => gradeLevel ?? normalizeCurriculumGrade(currentProfile.grade, 'ป.4'),
+    [gradeLevel, currentProfile.grade]
+  );
+  const gradeCurriculumSummary = useMemo(
+    () => computeGradeCurriculumProgress(claimedActivities || [], effectiveCurriculumGrade),
+    [claimedActivities, effectiveCurriculumGrade]
+  );
   const [activeTab, setActiveTab] = useState<Project2570TabId>(initialTab);
   const mainScrollRef = useRef<HTMLDivElement>(null);
   const resourceSkillFormRef = useRef<HTMLFormElement>(null);
@@ -250,7 +268,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     notes: string;
   }>({
     studentName: '',
-    gradeRoom: isAdmin ? '' : currentProfile.grade || 'ป.5/1',
+    gradeRoom: isAdmin ? '' : currentProfile.grade || 'ป.4/1',
     activityNo: 1,
     safeUsage: 4,
     ethicsCopyright: 4,
@@ -274,7 +292,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     notes: string;
   }>({
     studentName: '',
-    gradeRoom: isAdmin ? '' : currentProfile.grade || 'ป.5/1',
+    gradeRoom: isAdmin ? '' : currentProfile.grade || 'ป.4/1',
     tool: 'Scratch',
     artifactTitle: '',
     problemSolving: 4,
@@ -295,7 +313,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     notes: string;
   }>({
     studentName: '',
-    gradeRoom: isAdmin ? '' : currentProfile.grade || 'ป.5/1',
+    gradeRoom: isAdmin ? '' : currentProfile.grade || 'ป.4/1',
     accessSafe: 4,
     searchInfo: 4,
     applyLearning: 4,
@@ -319,7 +337,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     suggestion: string;
   }>({
     respondentName: currentProfile.name || '',
-    gradeRoom: currentProfile.grade || 'ป.5/1',
+    gradeRoom: currentProfile.grade || 'ป.4/1',
     q1Content: 5,
     q2CodingFun: 5,
     q3SafetyAware: 5,
@@ -345,7 +363,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
       setSurveyForm((prev) => ({
         ...prev,
         respondentName: prev.respondentName || currentProfile.name || '',
-        gradeRoom: prev.gradeRoom || currentProfile.grade || 'ป.5/1',
+        gradeRoom: prev.gradeRoom || currentProfile.grade || 'ป.4/1',
       }));
       if (isAdmin) {
         const cleanTeacherGrade = (val: string) =>
@@ -357,12 +375,12 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
         setNewBehavior((prev) => ({
           ...prev,
           studentName: currentProfile.name || prev.studentName || '',
-          gradeRoom: currentProfile.grade || prev.gradeRoom || 'ป.5/1',
+          gradeRoom: currentProfile.grade || prev.gradeRoom || 'ป.4/1',
         }));
         setNewResourceSkill((prev) => ({
           ...prev,
           studentName: currentProfile.name || prev.studentName || '',
-          gradeRoom: currentProfile.grade || prev.gradeRoom || 'ป.5/1',
+          gradeRoom: currentProfile.grade || prev.gradeRoom || 'ป.4/1',
         }));
       }
     }
@@ -542,6 +560,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
       profiles,
       currentPoints,
       moduleProgress,
+      claimedActivities,
       examHistory: loadExamHistory(),
     })
   );
@@ -556,6 +575,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
         profiles,
         currentPoints,
         moduleProgress,
+        claimedActivities,
         examHistory: latestExams,
       })
     );
@@ -565,6 +585,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
       profiles,
       currentPoints,
       moduleProgress,
+      claimedActivities,
       examHistory: latestExams,
     })
       .then((res) => {
@@ -592,6 +613,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
             profiles,
             currentPoints,
             moduleProgress,
+            claimedActivities,
             examHistory: loadExamHistory(),
           })
         );
@@ -603,7 +625,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
       cancelled = true;
       window.removeEventListener(PORPOR5_SYNC_EVENT, handleSyncEvent);
     };
-  }, [isOpen, currentProfile, profiles, currentPoints, moduleProgress]);
+  }, [isOpen, currentProfile, profiles, currentPoints, moduleProgress, claimedActivities]);
 
   // Students always see their own personal auto-calculated 40-hour progress;
   // teachers can toggle between class-wide auto-calc and manual editing.
@@ -616,6 +638,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
         studentUid: currentLearnerUid,
         studentName: currentProfile.name || '',
         roster,
+        gradeLevel: effectiveCurriculumGrade,
         moduleProgress,
         claimedActivities,
         projects,
@@ -640,6 +663,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     currentLearnerUid,
     currentProfile.name,
     roster,
+    effectiveCurriculumGrade,
     moduleProgress,
     claimedActivities,
     projects,
@@ -1439,7 +1463,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     const created: CodingArtifactEvalRecord = {
       id: `code_art_${Date.now()}`,
       studentName: newCodingArtifact.studentName.trim(),
-      gradeRoom: newCodingArtifact.gradeRoom.trim() || 'ป.5/1',
+      gradeRoom: newCodingArtifact.gradeRoom.trim() || 'ป.4/1',
       tool: newCodingArtifact.tool,
       artifactTitle: newCodingArtifact.artifactTitle.trim(),
       dateText: formatThaiShortDate(),
@@ -1548,7 +1572,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
 
     setNewResourceSkill({
       studentName: params.studentName,
-      gradeRoom: params.gradeRoom || matchedLog?.gradeRoom || existingTeacher?.gradeRoom || 'ป.5/1',
+      gradeRoom: params.gradeRoom || matchedLog?.gradeRoom || existingTeacher?.gradeRoom || 'ป.4/1',
       accessSafe: suggested?.accessSafe ?? 4,
       searchInfo: suggested?.searchInfo ?? 4,
       applyLearning: suggested?.applyLearning ?? 4,
@@ -1621,7 +1645,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
       : (currentProfile.name || '').trim() || newResourceSkill.studentName.trim() || 'นักเรียนผู้ร่วมโครงการ';
     if (!studentNameClean) return;
 
-    const gradeRoomClean = newResourceSkill.gradeRoom.trim() || (isTeacherEval ? 'ป.5/1' : currentProfile.grade || 'ป.5/1');
+    const gradeRoomClean = newResourceSkill.gradeRoom.trim() || (isTeacherEval ? 'ป.4/1' : currentProfile.grade || 'ป.4/1');
     const dateText = formatThaiShortDate();
     const existingTeacherForStudent = isTeacherEval
       ? state.resourceSkillEvals.find(
@@ -1785,7 +1809,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     if (!isAdmin) return;
     setNewBehavior({
       studentName: rec.studentName,
-      gradeRoom: rec.gradeRoom || 'ป.5/1',
+      gradeRoom: rec.gradeRoom || 'ป.4/1',
       activityNo: rec.activityNo,
       safeUsage: rec.safeUsage,
       ethicsCopyright: rec.ethicsCopyright,
@@ -1886,7 +1910,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     const record: BehaviorDiscussionRecord = {
       id: evalId,
       studentName: studentNameClean,
-      gradeRoom: newBehavior.gradeRoom.trim() || currentProfile.grade || 'ป.5/1',
+      gradeRoom: newBehavior.gradeRoom.trim() || currentProfile.grade || 'ป.4/1',
       activityNo: newBehavior.activityNo,
       dateText: todayText,
       evaluatorRole: isTeacherEval ? 'teacher' : 'student',
@@ -1996,7 +2020,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
       id: surveyId,
       ownerId: uid,
       respondentName: surveyForm.respondentName.trim() || currentProfile.name || 'นักเรียนผู้ร่วมโครงการ',
-      gradeRoom: surveyForm.gradeRoom.trim() || currentProfile.grade || 'ป.5/1',
+      gradeRoom: surveyForm.gradeRoom.trim() || currentProfile.grade || 'ป.4/1',
       q1Content: surveyForm.q1Content,
       q2CodingFun: surveyForm.q2CodingFun,
       q3SafetyAware: surveyForm.q3SafetyAware,
@@ -2200,6 +2224,9 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
       effectiveResourceSkillEvals,
       projects,
       examHistory,
+      claimedActivities: activeReportStudent.isCurrentActiveUser
+        ? claimedActivities
+        : activeReportStudent.claimedActivities,
     });
   }, [
     isAdmin,
@@ -2216,6 +2243,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
     effectiveResourceSkillEvals,
     projects,
     examHistory,
+    claimedActivities,
   ]);
 
   const availableRoomsForGradeReport = useMemo(
@@ -2467,8 +2495,8 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                   </div>
                   <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                     {isAdmin
-                      ? `ทั้งหมด ${hoursSummary.totalSessions} ครั้ง · เสร็จสิ้น ${hoursSummary.completedSessions} ครั้ง`
-                      : `ทั้งหมด ${hoursSummary.totalSessions} รอบ · ผ่านแล้ว ${hoursSummary.completedSessions} รอบ`}
+                      ? `เป้าหมาย ≥ 40 ชม. · ทั้งหมด ${hoursSummary.totalSessions} ครั้ง · เสร็จสิ้น ${hoursSummary.completedSessions} ครั้ง`
+                      : `เป้าหมาย ≥ 40 ชม. · ทั้งหมด ${hoursSummary.totalSessions} รอบ · ผ่านแล้ว ${hoursSummary.completedSessions} รอบ`}
                   </div>
                 </div>
 
@@ -2513,13 +2541,13 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                 ) : (
                   <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
                     <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                      กิจกรรมหลักที่ฉันผ่านแล้ว
+                      กิจกรรมหลักที่ฉันผ่านแล้ว ({effectiveCurriculumGrade})
                     </div>
                     <div className="mt-1 text-2xl font-extrabold text-indigo-700 dark:text-indigo-300 tabular-nums">
                       {studentCompletedActivitiesCount} / 4 กิจกรรม
                     </div>
-                    <div className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                      คำนวณอัตโนมัติจากผลการเรียนและผลงานของฉัน
+                    <div className="mt-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      หลักสูตรสะสม {effectiveCurriculumGrade}: {gradeCurriculumSummary.totalCompletedMissions}/{gradeCurriculumSummary.totalRequiredMissions} ภารกิจ ({gradeCurriculumSummary.overallPercent}%)
                     </div>
                   </div>
                 )}
@@ -2536,7 +2564,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
                           {!isAdmin
-                            ? `ตารางฝึกปฏิบัติของฉัน (${currentProfile.name || 'นักเรียน'}) — คำนวณอัตโนมัติ`
+                            ? `ตารางฝึกปฏิบัติของฉัน (${currentProfile.name || 'นักเรียน'}) — หลักสูตรสะสม ${effectiveCurriculumGrade}`
                             : isAutoSyncHours
                             ? `โหมดคำนวณอัตโนมัติจากข้อมูลผู้เรียนจริง (${roster.length} คน)`
                             : 'โหมดกำหนดชั่วโมงและผู้เข้าร่วมเองโดยคุณครู'}
@@ -2562,7 +2590,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                           </>
                         ) : (
                           <>
-                            ระบบคำนวณชั่วโมงและสถานะของ <strong>{currentProfile.name || 'นักเรียน'}</strong> อัตโนมัติจากความก้าวหน้าทั้ง 4 โมดูล, ผลสอบ, โครงงานที่ส่ง และแบบประเมินของตนเองโดยเฉพาะ
+                            คำนวณชั่วโมงและสถานะของ <strong>{currentProfile.name || 'นักเรียน'}</strong> ตามเกณฑ์ <strong>{getGradeRequirementLabel(effectiveCurriculumGrade)}</strong> จากความก้าวหน้าทั้ง 4 โมดูล, ผลสอบ, โครงงาน และแบบประเมินของตนเองโดยเฉพาะ
                           </>
                         )}
                       </p>
@@ -2728,23 +2756,31 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                       </button>
 
                       {/* Quick-Launch Buttons to Linked School Digital Learning Resources */}
-                      {onNavigateModule && act.quickLaunchTabs.length > 0 && (
-                        <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap gap-1.5">
-                          {act.quickLaunchTabs.map((ql) => (
-                            <button
-                              key={`${act.activityNo}_${ql.resourceId}`}
-                              type="button"
-                              onClick={() =>
-                                handleQuickLaunchResource(ql.tab, ql.subSection, ql.resourceId)
-                              }
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-800 dark:bg-slate-800 dark:hover:bg-indigo-950/80 dark:text-slate-300 dark:hover:text-indigo-200 transition-colors cursor-pointer"
-                            >
-                              <ExternalLink className="w-3 h-3 shrink-0" />
-                              <span className="truncate max-w-[150px]">{ql.label}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
+                      {(() => {
+                        const visibleQuickLaunchTabs = getActivityQuickLaunchTabsForGrade(
+                          act,
+                          effectiveCurriculumGrade,
+                          isAdmin
+                        );
+                        if (!onNavigateModule || visibleQuickLaunchTabs.length === 0) return null;
+                        return (
+                          <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap gap-1.5">
+                            {visibleQuickLaunchTabs.map((ql) => (
+                              <button
+                                key={`${act.activityNo}_${ql.resourceId}`}
+                                type="button"
+                                onClick={() =>
+                                  handleQuickLaunchResource(ql.tab, ql.subSection, ql.resourceId)
+                                }
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-800 dark:bg-slate-800 dark:hover:bg-indigo-950/80 dark:text-slate-300 dark:hover:text-indigo-200 transition-colors cursor-pointer"
+                              >
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                                <span className="truncate max-w-[150px]">{ql.label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </div>
                   );
                 })}
@@ -3235,7 +3271,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                             setNewCodingArtifact((p) => ({
                               ...p,
                               studentName: stu.name,
-                              gradeRoom: stu.fullGradeText || p.gradeRoom || 'ป.5/1',
+                              gradeRoom: stu.fullGradeText || p.gradeRoom || 'ป.4/1',
                             }))
                           }
                         />
@@ -3250,7 +3286,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                           onChange={(e) =>
                             setNewCodingArtifact((p) => ({ ...p, gradeRoom: e.target.value }))
                           }
-                          placeholder="เช่น ป.5/1 (เติมอัตโนมัติเมื่อเลือกนักเรียน)"
+                          placeholder="เช่น ป.4/1 (เติมอัตโนมัติเมื่อเลือกนักเรียน)"
                           className="w-full p-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
                         />
                       </div>
@@ -3552,43 +3588,57 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
               </div>
 
               {/* Quick-Launch School Digital Learning Resources Grid */}
-              <div className="p-4 rounded-xl border border-indigo-200/80 dark:border-indigo-900/70 bg-indigo-50/40 dark:bg-indigo-950/25 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                      ทางลัดเข้าใช้งานแหล่งเรียนรู้ดิจิทัลของโรงเรียนอนุบาลนราธิวาส ({DIGITAL_LEARNING_RESOURCES_CATALOG.length} แหล่ง)
-                    </h3>
-                    <p className="text-xs text-slate-600 dark:text-slate-300">
-                      คลิกเปิดแหล่งเรียนรู้ที่ต้องการ — ระบบจะบันทึกสถิติการเข้าใช้งานลงในทะเบียน (ผลผลิตข้อ 9) ให้อัตโนมัติ
-                    </p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {DIGITAL_LEARNING_RESOURCES_CATALOG.slice(0, 9).map((res) => (
-                    <button
-                      key={res.id}
-                      type="button"
-                      onClick={() =>
-                        handleQuickLaunchResource(res.targetTab, res.targetSubSection, res.id)
-                      }
-                      className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 text-left transition-all flex items-start justify-between gap-2 cursor-pointer group"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-[11px] font-bold text-indigo-700 dark:text-indigo-400">
-                          กิจกรรมที่ {res.activityNo}
-                        </div>
-                        <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-indigo-700 dark:group-hover:text-indigo-300 truncate">
-                          {res.title}
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5">
-                          {res.description}
-                        </div>
+              {(() => {
+                const visibleResources = getDigitalResourcesForGrade(effectiveCurriculumGrade, isAdmin);
+                return (
+                  <div className="p-4 rounded-xl border border-indigo-200/80 dark:border-indigo-900/70 bg-indigo-50/40 dark:bg-indigo-950/25 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                          ทางลัดเข้าใช้งานแหล่งเรียนรู้ดิจิทัลของโรงเรียนอนุบาลนราธิวาส ({visibleResources.length} แหล่ง
+                          {!isAdmin && visibleResources.length < DIGITAL_LEARNING_RESOURCES_CATALOG.length
+                            ? ` สำหรับชั้น ${effectiveCurriculumGrade}`
+                            : ''}
+                          )
+                        </h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-300">
+                          คลิกเปิดแหล่งเรียนรู้ที่ต้องการ — ระบบจะบันทึกสถิติการเข้าใช้งานลงในทะเบียน (ผลผลิตข้อ 9) ให้อัตโนมัติ
+                        </p>
                       </div>
-                      <ExternalLink className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-600 shrink-0 mt-1" />
-                    </button>
-                  ))}
-                </div>
-              </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      {visibleResources.map((res) => (
+                        <button
+                          key={res.id}
+                          type="button"
+                          onClick={() =>
+                            handleQuickLaunchResource(res.targetTab, res.targetSubSection, res.id)
+                          }
+                          className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 text-left transition-all flex items-start justify-between gap-2 cursor-pointer group"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-400">
+                              <span>กิจกรรมที่ {res.activityNo}</span>
+                              {res.gradeBadge && (
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/70 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
+                                  {res.gradeBadge}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-indigo-700 dark:group-hover:text-indigo-300 truncate">
+                              {res.title}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5">
+                              {res.description}
+                            </div>
+                          </div>
+                          <ExternalLink className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-600 shrink-0 mt-1" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Teacher Mode Control Banner: Auto-Evaluate from Registry vs Teacher Manual Assessment */}
               {isAdmin && (
@@ -3765,7 +3815,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                         setNewResourceSkill((p) => ({
                           ...p,
                           studentName: stu.name,
-                          gradeRoom: stu.fullGradeText || matchedLog?.gradeRoom || p.gradeRoom || 'ป.5/1',
+                          gradeRoom: stu.fullGradeText || matchedLog?.gradeRoom || p.gradeRoom || 'ป.4/1',
                           ...(suggested
                             ? {
                                 accessSafe: suggested.accessSafe,
@@ -3791,7 +3841,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                         setNewResourceSkill((p) => ({ ...p, gradeRoom: e.target.value }))
                       }
                       placeholder={
-                        isAdmin ? 'เช่น ป.5/1 (เติมอัตโนมัติเมื่อเลือกนักเรียน)' : 'ป.5/1'
+                        isAdmin ? 'เช่น ป.4/1 (เติมอัตโนมัติเมื่อเลือกนักเรียน)' : 'ป.4/1'
                       }
                       className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
                     />
@@ -4472,7 +4522,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                         setNewBehavior((p) => ({
                           ...p,
                           studentName: stu.name,
-                          gradeRoom: stu.fullGradeText || p.gradeRoom || 'ป.5/1',
+                          gradeRoom: stu.fullGradeText || p.gradeRoom || 'ป.4/1',
                           safeUsage: prefill?.safeUsage ?? p.safeUsage,
                           ethicsCopyright: prefill?.ethicsCopyright ?? p.ethicsCopyright,
                           mediaLiteracy: prefill?.mediaLiteracy ?? p.mediaLiteracy,
@@ -4494,7 +4544,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                       value={newBehavior.gradeRoom}
                       onChange={(e) => setNewBehavior((p) => ({ ...p, gradeRoom: e.target.value }))}
                       placeholder={
-                        isAdmin ? 'เช่น ป.5/1 (เติมอัตโนมัติเมื่อเลือกนักเรียน)' : 'ป.5/1'
+                        isAdmin ? 'เช่น ป.4/1 (เติมอัตโนมัติเมื่อเลือกนักเรียน)' : 'ป.4/1'
                       }
                       className="w-full p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
                     />
@@ -6057,6 +6107,24 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                           {teacherIndividualReportData?.completedActivitiesCount ?? 0}/4 กิจกรรม
                         </span>
                       </div>
+                      {teacherIndividualReportData && (
+                        <div className="sm:col-span-2">
+                          <span className="font-bold">
+                            เกณฑ์หลักสูตรสะสม ({teacherIndividualReportData.gradeLevel}):
+                          </span>{' '}
+                          {teacherIndividualReportData.gradeRequirementLabel}
+                          {(teacherIndividualReportData.gradeMissionCompleted > 0 ||
+                            activeReportStudent.isCurrentActiveUser ||
+                            (activeReportStudent.claimedActivities?.length ?? 0) > 0) && (
+                            <span className="tabular-nums">
+                              {' '}
+                              · ผ่านแล้ว {teacherIndividualReportData.gradeMissionCompleted}/
+                              {teacherIndividualReportData.gradeMissionRequired} ภารกิจ (
+                              {teacherIndividualReportData.gradeMissionPercent}%)
+                            </span>
+                          )}
+                        </div>
+                      )}
                       <div className="sm:col-span-2">
                         <span className="font-bold">ครูผู้รับผิดชอบโครงการ:</span>{' '}
                         {CODER_KIDS_PROJECT_2570_META.responsiblePerson}
@@ -7264,6 +7332,15 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                     <span className="font-bold">คะแนนสะสม XP / กิจกรรมที่ผ่าน:</span>{' '}
                     <span className="tabular-nums">
                       {(currentPoints ?? 0).toLocaleString('th-TH')} แต้ม · ผ่าน {studentCompletedActivitiesCount}/4 กิจกรรม
+                    </span>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <span className="font-bold">เกณฑ์หลักสูตรสะสม ({effectiveCurriculumGrade}):</span>{' '}
+                    <span className="tabular-nums">
+                      {getGradeRequirementLabel(effectiveCurriculumGrade)} · ผ่านแล้ว{' '}
+                      {gradeCurriculumSummary.totalCompletedMissions}/
+                      {gradeCurriculumSummary.totalRequiredMissions} ภารกิจ (
+                      {gradeCurriculumSummary.overallPercent}%)
                     </span>
                   </div>
                   <div className="sm:col-span-2">

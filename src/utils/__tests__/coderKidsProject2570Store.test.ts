@@ -21,6 +21,7 @@ import {
   evaluateBehaviorRecord,
   evaluateCodingArtifact,
   evaluateResourceSkillRecord,
+  getActivityQuickLaunchTabsForGrade,
   getBehaviorCriteriaForActivity,
   getDefaultProject2570State,
   matchesStudentIdentity,
@@ -30,6 +31,7 @@ import {
 } from '../coderKidsProject2570Store.ts';
 import {
   DIGITAL_LEARNING_RESOURCES_CATALOG,
+  getDigitalResourcesForGrade,
   mapAppTabToDigitalResourceId,
   mergeDigitalResourceLogs,
 } from '../digitalResourceTracker.ts';
@@ -1704,5 +1706,91 @@ describe('Coder Kids Project 2570 Store & Analytics Engine', () => {
     expect(examItem?.targetTab).toBe('examArena');
     expect(mapAppTabToDigitalResourceId('worksheets')?.resourceId).toBe('unplugged_worksheets');
     expect(mapAppTabToDigitalResourceId('examArena')?.resourceId).toBe('exam_arena');
+  });
+
+  it('synchronizes cumulative ป.4 / ป.5 / ป.6 curriculum completion, quick-launch tabs, and digital resources', () => {
+    const defaultSessions = getDefaultProject2570State().sessions;
+    const p4FullClaimed = [
+      'mission_done_safety_pdpaLab',
+      'mission_done_safety_pdpa',
+      'mission_done_safety_password',
+      'mission_done_thinking_pillars',
+      'sub_done_mod2_algo_maze_lv1',
+      'sub_done_mod2_algo_maze_lv2',
+      'sub_done_mod2_algo_maze_lv3',
+      'sub_done_mod2_algo_maze_lv4',
+      'sub_done_mod2_algo_maze_lv5',
+      'mission_done_codingLab_scratch',
+      'mission_done_showcase_gallery',
+      'mission_done_showcase_dailyJournal',
+    ];
+
+    // A ป.4 student finishing all 8 ป.4 missions achieves 100% completion across all 4 activities & 42/42h
+    const p4Completed = autoComputeStudentPracticeSessions({
+      sessions: defaultSessions,
+      studentUid: 'uid_p4',
+      studentName: 'ด.ญ. ปอสี่ เก่งมาก',
+      roster: [],
+      gradeLevel: 'ป.4',
+      claimedActivities: p4FullClaimed,
+      projects: [],
+      behaviorRecords: [],
+      surveys: [],
+      examHistory: [],
+    });
+    expect(p4Completed.byActivity[1].subMissionCompleted).toBe(3);
+    expect(p4Completed.byActivity[1].subMissionTotal).toBe(3);
+    expect(p4Completed.byActivity[2].subMissionCompleted).toBe(2);
+    expect(p4Completed.byActivity[2].subMissionTotal).toBe(2);
+    expect(p4Completed.byActivity[3].subMissionCompleted).toBe(1);
+    expect(p4Completed.byActivity[3].subMissionTotal).toBe(1);
+    expect(p4Completed.byActivity[4].subMissionCompleted).toBe(2);
+    expect(p4Completed.byActivity[4].subMissionTotal).toBe(2);
+    expect([1, 2, 3, 4].every((n) => p4Completed.byActivity[n as 1 | 2 | 3 | 4].completedStudents === 1)).toBe(true);
+    expect(computePracticeHoursSummary(p4Completed.sessions).totalCompletedHours).toBe(42);
+
+    // A ป.5 student with only those same 8 ป.4 missions sees proportional partial progress (3/5, 2/4, 1/4, 2/4)
+    const p5Partial = autoComputeStudentPracticeSessions({
+      sessions: defaultSessions,
+      studentUid: 'uid_p5',
+      studentName: 'ด.ช. ปอห้า กำลังสะสม',
+      roster: [],
+      gradeLevel: 'ป.5',
+      claimedActivities: p4FullClaimed,
+      projects: [],
+      behaviorRecords: [],
+      surveys: [],
+      examHistory: [],
+    });
+    expect(p5Partial.byActivity[1].subMissionCompleted).toBe(3);
+    expect(p5Partial.byActivity[1].subMissionTotal).toBe(5);
+    expect(p5Partial.byActivity[2].subMissionCompleted).toBe(2);
+    expect(p5Partial.byActivity[2].subMissionTotal).toBe(4);
+    expect(p5Partial.byActivity[3].subMissionCompleted).toBe(1);
+    expect(p5Partial.byActivity[3].subMissionTotal).toBe(4);
+    expect(p5Partial.byActivity[4].subMissionCompleted).toBe(2);
+    expect(p5Partial.byActivity[4].subMissionTotal).toBe(4);
+    expect([1, 2, 3, 4].every((n) => p5Partial.byActivity[n as 1 | 2 | 3 | 4].completedStudents === 0)).toBe(true);
+
+    // Quick-launch tabs hide ป.5/ป.6-only tabs for ป.4 and reveal them cumulatively for ป.5, ป.6 & teacher
+    const act1 = CODER_KIDS_PROJECT_2570_META.activities[0];
+    const act4 = CODER_KIDS_PROJECT_2570_META.activities[3];
+    expect(getActivityQuickLaunchTabsForGrade(act1, 'ป.4').some((q) => q.subSection === 'searchLab')).toBe(false);
+    expect(getActivityQuickLaunchTabsForGrade(act1, 'ป.6').some((q) => q.subSection === 'searchLab')).toBe(true);
+    expect(getActivityQuickLaunchTabsForGrade(act4, 'ป.4').some((q) => q.subSection === 'dataLab')).toBe(false);
+    expect(getActivityQuickLaunchTabsForGrade(act4, 'ป.4').some((q) => q.subSection === 'dailyJournal')).toBe(true);
+    expect(getActivityQuickLaunchTabsForGrade(act4, 'ป.5').some((q) => q.subSection === 'dataLab')).toBe(true);
+    expect(getActivityQuickLaunchTabsForGrade(act1, 'ป.4', true).some((q) => q.subSection === 'searchLab')).toBe(true);
+
+    // Digital resource catalog respects cumulative grade locks and exposes all 13 for ป.6/teacher
+    const p4Resources = getDigitalResourcesForGrade('ป.4');
+    const p5Resources = getDigitalResourcesForGrade('ป.5');
+    const p6Resources = getDigitalResourcesForGrade('ป.6');
+    const teacherResources = getDigitalResourcesForGrade('ป.4', true);
+    expect(p4Resources.some((r) => r.id === 'internet_search_lab' || r.id === 'data_processing_lab')).toBe(false);
+    expect(p5Resources.some((r) => r.id === 'data_processing_lab')).toBe(true);
+    expect(p5Resources.some((r) => r.id === 'internet_search_lab')).toBe(false);
+    expect(p6Resources).toHaveLength(DIGITAL_LEARNING_RESOURCES_CATALOG.length);
+    expect(teacherResources).toHaveLength(DIGITAL_LEARNING_RESOURCES_CATALOG.length);
   });
 });

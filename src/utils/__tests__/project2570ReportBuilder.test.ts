@@ -347,4 +347,80 @@ describe('project2570ReportBuilder', () => {
 
     expect(reportThreeAct.completedActivitiesCount).toBe(3);
   });
+
+  it('evaluates individual student A4 report against cumulative grade requirements (ป.4 vs ป.5)', () => {
+    const p4ClaimedAll8 = [
+      'mission_done_safety_pdpaLab',
+      'mission_done_safety_pdpa',
+      'mission_done_safety_password',
+      'mission_done_thinking_pillars',
+      'sub_done_mod2_algo_maze_lv1',
+      'sub_done_mod2_algo_maze_lv2',
+      'sub_done_mod2_algo_maze_lv3',
+      'sub_done_mod2_algo_maze_lv4',
+      'sub_done_mod2_algo_maze_lv5',
+      'mission_done_codingLab_scratch',
+      'mission_done_showcase_gallery',
+      'mission_done_showcase_dailyJournal',
+    ];
+
+    const p4Student = makeStudent({
+      id: 'stu_p4_report',
+      name: 'เด็กหญิง ปอสี่ ผ่านครบ',
+      gradeLevelTag: 'ป.4',
+      room: 'ป.4/1',
+      fullGradeText: 'ป.4/1',
+      claimedActivities: p4ClaimedAll8,
+    });
+
+    const p4Report = buildIndividualStudentReportData({
+      student: p4Student,
+      roster: [...roster, p4Student],
+      baseSessions: baseState.sessions,
+      effectiveBehaviorRecords: [],
+      codingArtifactEvals: [],
+      surveys: [],
+      contestRankings: [],
+      effectiveResourceLogs: [],
+      effectiveResourceSkillEvals: [],
+      projects: [],
+      examHistory: [],
+    });
+
+    expect(p4Report.gradeLevel).toBe('ป.4');
+    expect(p4Report.gradeMissionCompleted).toBe(8);
+    expect(p4Report.gradeMissionRequired).toBe(8);
+    expect(p4Report.gradeMissionPercent).toBe(100);
+    expect(p4Report.completedActivitiesCount).toBe(4);
+    expect(p4Report.hoursSummary.totalCompletedHours).toBe(42);
+
+    const p5Student = makeStudent({
+      id: 'stu_p5_report',
+      name: 'เด็กชาย ปอห้า กำลังเรียน',
+      gradeLevelTag: 'ป.5',
+      room: 'ป.5/1',
+      fullGradeText: 'ป.5/1',
+      claimedActivities: p4ClaimedAll8,
+    });
+
+    const p5Report = buildIndividualStudentReportData({
+      student: p5Student,
+      roster: [...roster, p5Student],
+      baseSessions: baseState.sessions,
+      effectiveBehaviorRecords: [],
+      codingArtifactEvals: [],
+      surveys: [],
+      contestRankings: [],
+      effectiveResourceLogs: [],
+      effectiveResourceSkillEvals: [],
+      projects: [],
+      examHistory: [],
+    });
+
+    expect(p5Report.gradeLevel).toBe('ป.5');
+    expect(p5Report.gradeMissionCompleted).toBe(8);
+    expect(p5Report.gradeMissionRequired).toBe(17);
+    expect(p5Report.gradeMissionPercent).toBe(47);
+    expect(p5Report.completedActivitiesCount).toBe(0);
+  });
 });

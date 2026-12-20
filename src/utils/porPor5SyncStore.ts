@@ -15,6 +15,7 @@ import {
 import type { LocalExamAttemptRecord } from './examHistoryStore.ts';
 import { parseThaiGradeAndRoom, sanitizeStudentNickname } from './studentSearchUtils.ts';
 import { normalizeStudentMatchName } from './competencyAssessment.ts';
+import { computeGradeCurriculumProgress, normalizeCurriculumGrade } from './missionNavigation.ts';
 
 function isExcludedNonStudentProfile(p?: Partial<UserProfile> | null): boolean {
   if (!p) return true;
@@ -63,6 +64,7 @@ export interface PorPor5StudentRecord {
     codingLab?: boolean;
     showcase?: boolean;
   };
+  claimedActivities?: string[];
   examAttempts?: LocalExamAttemptRecord[];
   gradedHomework?: Array<{
     id: string;
@@ -434,6 +436,7 @@ export function computeAutoScoresFromTelemetry(params: {
   examHistory?: LocalExamAttemptRecord[];
   gradedHomework?: GradedHomeworkEvidence[];
   attendanceCount?: number;
+  claimedActivities?: readonly string[];
 }): PorPor5StudentRecord {
   const { baseRecord } = params;
   const pts = Math.max(0, Math.round(params.points ?? baseRecord.points ?? 0));
@@ -447,7 +450,11 @@ export function computeAutoScoresFromTelemetry(params: {
   const domainExams = extractDomainExamPercents(exams);
   const domainHw = extractDomainHomeworkPercents(homeworkList);
 
-  const mp = params.moduleProgress ?? baseRecord.completedModules ?? {};
+  const effectiveClaimed = params.claimedActivities ?? baseRecord.claimedActivities;
+  const mp =
+    effectiveClaimed && effectiveClaimed.length > 0
+      ? computeGradeCurriculumProgress(effectiveClaimed, baseRecord.gradeLevelTag).moduleProgressFlags
+      : (params.moduleProgress ?? baseRecord.completedModules ?? {});
   const fb = params.fallbackSkillScores;
   const rawPdpa = computeDomainScore({
     completed: Boolean(mp.safety),
@@ -527,6 +534,7 @@ export function computeAutoScoresFromTelemetry(params: {
         codingLab: Boolean(mp.codingLab),
         showcase: Boolean(mp.showcase),
       },
+      claimedActivities: effectiveClaimed ? [...effectiveClaimed] : baseRecord.claimedActivities,
       examAttempts: exams,
       gradedHomework: homeworkList,
       streakDays: params.attendanceCount ?? baseRecord.streakDays,
@@ -566,6 +574,7 @@ function buildRecordFromStudentData(params: {
   examAttempts?: LocalExamAttemptRecord[];
   gradedHomework?: GradedHomeworkEvidence[];
   streakDays?: number;
+  claimedActivities?: readonly string[];
   isRealStudent: boolean;
   isCurrentActiveUser: boolean;
   sourceLabel: string;
@@ -574,7 +583,11 @@ function buildRecordFromStudentData(params: {
   const { gradeLevelTag, room, fullGradeText } = parseGradeAndRoom(params.rawGrade);
   const pts = Math.max(0, Math.round(Number(params.points) || 0));
   const xpFactor = Math.min(1, pts / 300);
-  const mp = params.moduleProgress || {};
+  const effectiveClaimed = params.claimedActivities ?? params.existingSaved?.claimedActivities;
+  const mp =
+    effectiveClaimed && effectiveClaimed.length > 0
+      ? computeGradeCurriculumProgress(effectiveClaimed, gradeLevelTag).moduleProgressFlags
+      : (params.moduleProgress || {});
   const domainExams = extractDomainExamPercents(params.examAttempts || []);
   const domainHw = extractDomainHomeworkPercents(params.gradedHomework || []);
 
@@ -678,14 +691,16 @@ function buildRecordFromStudentData(params: {
     lastUpdated:
       saved?.lastUpdated ||
       new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }),
-    completedModules: params.moduleProgress
-      ? {
-          safety: Boolean(mp.safety),
-          thinking: Boolean(mp.thinking),
-          codingLab: Boolean(mp.codingLab),
-          showcase: Boolean(mp.showcase),
-        }
-      : saved?.completedModules,
+    completedModules:
+      params.moduleProgress || (effectiveClaimed && effectiveClaimed.length > 0)
+        ? {
+            safety: Boolean(mp.safety),
+            thinking: Boolean(mp.thinking),
+            codingLab: Boolean(mp.codingLab),
+            showcase: Boolean(mp.showcase),
+          }
+        : saved?.completedModules,
+    claimedActivities: effectiveClaimed ? [...effectiveClaimed] : undefined,
     examAttempts: params.examAttempts ?? saved?.examAttempts,
     gradedHomework: params.gradedHomework ?? saved?.gradedHomework,
     streakDays: params.streakDays ?? saved?.streakDays,
@@ -771,6 +786,7 @@ export function getImmediatePorPor5Roster(options: {
     codingLab?: boolean;
     showcase?: boolean;
   };
+  claimedActivities?: readonly string[];
   examHistory?: LocalExamAttemptRecord[];
 }): PorPor5StudentRecord[] {
   const savedMap = getSavedPorPor5Map();
@@ -824,12 +840,13 @@ export function getImmediatePorPor5Roster(options: {
         studentId: curr.studentId || '10894',
         name: curr.name,
         nickname: sanitizeStudentNickname(curr.name, curr.nickname),
-        rawGrade: curr.grade || 'ป.5/1',
+        rawGrade: curr.grade || 'ป.4/1',
         school: curr.school || 'โรงเรียนอนุบาลนราธิวาส',
         avatarEmoji: curr.avatarEmoji || '🐱',
         email: curr.contactEmail || localStorage.getItem('coderkids_verified_google_email') || '',
         points: activePts,
         moduleProgress: options.moduleProgress,
+        claimedActivities: options.claimedActivities,
         examAttempts: options.examHistory,
         isRealStudent: true,
         isCurrentActiveUser: true,
@@ -981,6 +998,7 @@ export async function syncPorPor5RosterWithCloud(options: {
     codingLab?: boolean;
     showcase?: boolean;
   };
+  claimedActivities?: readonly string[];
   examHistory?: LocalExamAttemptRecord[];
   writeBackToGoogleSheets?: boolean;
   forceRefresh?: boolean;
@@ -1062,7 +1080,7 @@ export async function syncPorPor5RosterWithCloud(options: {
                 studentId: rec.studentId || `CK-2569-${1000 + mergedMap.size}`,
                 name: rec.name,
                 nickname: '',
-                rawGrade: rec.gradeRoom || 'ป.5/1',
+                rawGrade: rec.gradeRoom || 'ป.4/1',
                 school: 'โรงเรียนอนุบาลนราธิวาส',
                 avatarEmoji: '🐱',
                 email: '',
@@ -1095,7 +1113,7 @@ export async function syncPorPor5RosterWithCloud(options: {
               studentId: rec.studentId || `CK-2569-${1000 + mergedMap.size}`,
               name: rec.name,
               nickname: '',
-              rawGrade: rec.gradeRoom || 'ป.5/1',
+              rawGrade: rec.gradeRoom || 'ป.4/1',
               school: 'โรงเรียนอนุบาลนราธิวาส',
               avatarEmoji: '🐱',
               email: '',
@@ -1142,21 +1160,28 @@ export async function syncPorPor5RosterWithCloud(options: {
           hasPositiveCloudSkills || (stu.completedModulesCount || 0) === 0
             ? stu.skillScores
             : undefined;
-        const derivedModuleProgress =
-          stu.moduleProgress ??
-          (stu.completedModulesCount === 4
-            ? { safety: true, thinking: true, codingLab: true, showcase: true }
-            : usableCloudSkillScores
-            ? {
-                safety: usableCloudSkillScores.safety >= 75,
-                thinking: usableCloudSkillScores.thinking >= 75,
-                codingLab: usableCloudSkillScores.codingLab >= 75,
-                showcase: usableCloudSkillScores.showcase >= 75,
-              }
-            : undefined);
-        const fallbackSkillScores = !stu.moduleProgress ? usableCloudSkillScores : undefined;
+        const stuGradeTag = parseGradeAndRoom(stu.grade || 'ป.4/1').gradeLevelTag;
+        const stuClaimed =
+          Array.isArray(stu.claimedActivities) && stu.claimedActivities.length > 0
+            ? stu.claimedActivities
+            : undefined;
+        const derivedModuleProgress = stuClaimed
+          ? computeGradeCurriculumProgress(stuClaimed, stuGradeTag).moduleProgressFlags
+          : stu.moduleProgress ??
+            (stu.completedModulesCount === 4
+              ? { safety: true, thinking: true, codingLab: true, showcase: true }
+              : usableCloudSkillScores
+              ? {
+                  safety: usableCloudSkillScores.safety >= 75,
+                  thinking: usableCloudSkillScores.thinking >= 75,
+                  codingLab: usableCloudSkillScores.codingLab >= 75,
+                  showcase: usableCloudSkillScores.showcase >= 75,
+                }
+              : undefined);
+        const fallbackSkillScores = !stu.moduleProgress && !stuClaimed ? usableCloudSkillScores : undefined;
         const hasLiveTelemetry = Boolean(
-          derivedModuleProgress ||
+          stuClaimed ||
+            derivedModuleProgress ||
             fallbackSkillScores ||
             mappedExams.length > 0 ||
             mappedHomework.length > 0 ||
@@ -1165,7 +1190,11 @@ export async function syncPorPor5RosterWithCloud(options: {
 
         if (existingKey) {
           const prev = mergedMap.get(existingKey)!;
-          const effectiveMp = derivedModuleProgress ?? prev.completedModules;
+          const mergedClaimed = stuClaimed ?? prev.claimedActivities;
+          const effectiveMp =
+            mergedClaimed && mergedClaimed.length > 0
+              ? computeGradeCurriculumProgress(mergedClaimed, prev.gradeLevelTag).moduleProgressFlags
+              : (derivedModuleProgress ?? prev.completedModules);
           const mergedBase: PorPor5StudentRecord = {
             ...prev,
             studentId:
@@ -1182,6 +1211,7 @@ export async function syncPorPor5RosterWithCloud(options: {
             isRealStudent: true,
             lastUpdated: stu.updatedAtLabel || prev.lastUpdated,
             completedModules: effectiveMp,
+            claimedActivities: mergedClaimed,
             examAttempts: mappedExams.length > 0 ? mappedExams : prev.examAttempts,
             gradedHomework: mappedHomework.length > 0 ? mappedHomework : prev.gradedHomework,
             streakDays: stu.streakDays || prev.streakDays,
@@ -1199,6 +1229,7 @@ export async function syncPorPor5RosterWithCloud(options: {
                 baseRecord: mergedBase,
                 points: mergedBase.points,
                 moduleProgress: effectiveMp,
+                claimedActivities: mergedClaimed,
                 fallbackSkillScores: prev.completedModules ? undefined : fallbackSkillScores,
                 examHistory: mappedExams.length > 0 ? mappedExams : prev.examAttempts,
                 gradedHomework: mappedHomework.length > 0 ? mappedHomework : prev.gradedHomework,
@@ -1230,6 +1261,7 @@ export async function syncPorPor5RosterWithCloud(options: {
             email: stu.email || '',
             points: Number(stu.points) || 0,
             moduleProgress: derivedModuleProgress,
+            claimedActivities: stuClaimed,
             examAttempts: mappedExams,
             gradedHomework: mappedHomework,
             streakDays: stu.streakDays,
@@ -1245,6 +1277,7 @@ export async function syncPorPor5RosterWithCloud(options: {
                   baseRecord: built,
                   points: Number(stu.points) || 0,
                   moduleProgress: derivedModuleProgress,
+                  claimedActivities: stuClaimed,
                   fallbackSkillScores,
                   examHistory: mappedExams,
                   gradedHomework: mappedHomework,
@@ -1520,12 +1553,18 @@ export async function syncPorPor5RosterWithCloud(options: {
   // If writeBackToGoogleSheets is requested, also save the active student profile & scores to Google Sheet
   if (options.writeBackToGoogleSheets && options.currentProfile) {
     try {
-      const actualCompletedCount = [
-        options.moduleProgress?.safety,
-        options.moduleProgress?.thinking,
-        options.moduleProgress?.codingLab,
-        options.moduleProgress?.showcase,
-      ].filter(Boolean).length;
+      const actualCompletedCount =
+        options.claimedActivities && options.claimedActivities.length > 0
+          ? computeGradeCurriculumProgress(
+              options.claimedActivities,
+              normalizeCurriculumGrade(options.currentProfile.grade, 'ป.4')
+            ).completedModulesCount
+          : [
+              options.moduleProgress?.safety,
+              options.moduleProgress?.thinking,
+              options.moduleProgress?.codingLab,
+              options.moduleProgress?.showcase,
+            ].filter(Boolean).length;
       await saveProfileToGoogleSheet(
         TARGET_SPREADSHEET_ID,
         options.currentProfile,
