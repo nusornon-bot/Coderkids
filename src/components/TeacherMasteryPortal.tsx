@@ -16,8 +16,11 @@ import {
   Users,
   ExternalLink,
   Sparkles,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { UserProfile } from '../types/index.ts';
+import type { ClassroomPolicyConfig } from '../utils/classroomPolicyStore.ts';
+import { TeacherOperationsPanel } from './TeacherOperationsPanel.tsx';
 import { soundEffects } from '../utils/soundEffects.ts';
 import {
   PorPor5StudentRecord,
@@ -56,7 +59,10 @@ interface TeacherMasteryPortalProps {
     codingLab?: boolean;
     showcase?: boolean;
   };
+  claimedActivities?: readonly string[];
   onOpenAssessmentReport?: () => void;
+  classroomPolicy?: ClassroomPolicyConfig;
+  onPolicyChange?: (next: ClassroomPolicyConfig) => void;
 }
 
 const CURRICULUM_INDICATORS = {
@@ -126,9 +132,12 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
   profiles,
   currentPoints,
   moduleProgress,
+  claimedActivities,
   onOpenAssessmentReport,
+  classroomPolicy,
+  onPolicyChange,
 }) => {
-  const [activeTab, setActiveTab] = useState<'porpor5' | 'lesson5e' | 'rubricGuide'>('porpor5');
+  const [activeTab, setActiveTab] = useState<'porpor5' | 'lesson5e' | 'rubricGuide' | 'operations'>('porpor5');
   const [selectedGrade, setSelectedGrade] = useState<'all' | 'ป.4' | 'ป.5' | 'ป.6'>('all');
   const [selectedRoom, setSelectedRoom] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -140,7 +149,7 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
   const [newStudentCode, setNewStudentCode] = useState('');
   const [newStudentName, setNewStudentName] = useState('');
   const [newStudentNickname, setNewStudentNickname] = useState('');
-  const [newStudentGrade, setNewStudentGrade] = useState<string>('ป.5/1');
+  const [newStudentGrade, setNewStudentGrade] = useState<string>('ป.4/1');
 
   const handleCloudSync = useCallback(
     async (writeBackToGoogleSheets: boolean = false) => {
@@ -152,6 +161,7 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
           profiles,
           currentPoints,
           moduleProgress,
+          claimedActivities,
           examHistory: localExams,
           writeBackToGoogleSheets,
         });
@@ -164,6 +174,7 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
           profiles,
           currentPoints,
           moduleProgress,
+          claimedActivities,
           examHistory: localExams,
         });
         setStudents(local);
@@ -171,7 +182,7 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
         setIsSyncing(false);
       }
     },
-    [currentProfile, profiles, currentPoints, moduleProgress]
+    [currentProfile, profiles, currentPoints, moduleProgress, claimedActivities]
   );
 
   // Load real students immediately when opened and sync with cloud
@@ -182,11 +193,12 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
       profiles,
       currentPoints,
       moduleProgress,
+      claimedActivities,
       examHistory: loadExamHistory(),
     });
     setStudents(immediate);
     void handleCloudSync(false);
-  }, [isOpen, currentProfile, profiles, currentPoints, moduleProgress, handleCloudSync]);
+  }, [isOpen, currentProfile, profiles, currentPoints, moduleProgress, claimedActivities, handleCloudSync]);
 
   // Listen for real-time updates from TeacherAssessmentReportModal
   useEffect(() => {
@@ -654,6 +666,7 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
           baseRecord: s,
           points: s.isCurrentActiveUser ? (currentPoints ?? s.points) : s.points,
           moduleProgress: s.isCurrentActiveUser ? moduleProgress : s.completedModules,
+          claimedActivities: s.isCurrentActiveUser ? claimedActivities : s.claimedActivities,
           examHistory: s.isCurrentActiveUser ? examHistory : s.examAttempts,
           attendanceCount: s.streakDays,
         })
@@ -746,7 +759,7 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
             </button>
             <button
               onClick={() => setActiveTab('rubricGuide')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer whitespace-nowrap ${
                 activeTab === 'rubricGuide'
                   ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                   : 'bg-slate-800 text-slate-400 hover:text-white'
@@ -754,6 +767,20 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
             >
               <ClipboardCheck className="w-4 h-4" />
               <span>เกณฑ์รูบริก 4 ระดับคุณภาพ</span>
+            </button>
+            <button
+              onClick={() => {
+                soundEffects.play('click');
+                setActiveTab('operations');
+              }}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+                activeTab === 'operations'
+                  ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30'
+                  : 'bg-slate-800 text-slate-300 hover:text-white border border-emerald-500/30'
+              }`}
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+              <span>จัดการห้องเรียน · CSV · QR · เลื่อนชั้น</span>
             </button>
           </div>
 
@@ -1336,6 +1363,19 @@ export const TeacherMasteryPortal: React.FC<TeacherMasteryPortalProps> = ({
                 </p>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* TAB 4: CLASSROOM OPERATIONS, PACING LOCKS, CSV IMPORT, QR BATCH & ROLLOVER */}
+        {activeTab === 'operations' && (
+          <div className="flex-1 overflow-y-auto p-6 bg-slate-950/50">
+            <TeacherOperationsPanel
+              students={students}
+              onStudentsChange={setStudents}
+              classroomPolicy={classroomPolicy}
+              onPolicyChange={onPolicyChange}
+              defaultRoomCode={currentProfile?.enrolledClassroomCode || 'COD-2026'}
+            />
           </div>
         )}
 

@@ -50,6 +50,7 @@ interface TeacherClassroomStatsModalProps {
     codingLab?: boolean;
     showcase?: boolean;
   };
+  claimedActivities?: readonly string[];
   onOpenTeacherMastery?: () => void;
   onOpenAssessmentReport?: () => void;
   onOpenHomeworkDropzone?: () => void;
@@ -65,6 +66,7 @@ export const TeacherClassroomStatsModal: React.FC<TeacherClassroomStatsModalProp
   profiles,
   currentPoints,
   moduleProgress,
+  claimedActivities,
   onOpenTeacherMastery,
   onOpenAssessmentReport,
   onOpenHomeworkDropzone,
@@ -89,6 +91,7 @@ export const TeacherClassroomStatsModal: React.FC<TeacherClassroomStatsModalProp
         currentProfile,
         currentPoints,
         moduleProgress,
+        claimedActivities,
         examHistory,
       });
       setStudents(immediate);
@@ -100,6 +103,7 @@ export const TeacherClassroomStatsModal: React.FC<TeacherClassroomStatsModalProp
           currentProfile,
           currentPoints,
           moduleProgress,
+          claimedActivities,
           examHistory,
           writeBackToGoogleSheets: forceCloudSync,
         });
@@ -120,7 +124,7 @@ export const TeacherClassroomStatsModal: React.FC<TeacherClassroomStatsModalProp
         setIsSyncing(false);
       }
     },
-    [profiles, currentProfile, currentPoints, moduleProgress]
+    [profiles, currentProfile, currentPoints, moduleProgress, claimedActivities]
   );
 
   useEffect(() => {
@@ -141,13 +145,14 @@ export const TeacherClassroomStatsModal: React.FC<TeacherClassroomStatsModalProp
         currentProfile,
         currentPoints,
         moduleProgress,
+        claimedActivities,
         examHistory: loadExamHistory(),
       });
       setStudents(updated);
     };
     window.addEventListener(PORPOR5_SYNC_EVENT, onExternalUpdate);
     return () => window.removeEventListener(PORPOR5_SYNC_EVENT, onExternalUpdate);
-  }, [isOpen, profiles, currentProfile, currentPoints, moduleProgress]);
+  }, [isOpen, profiles, currentProfile, currentPoints, moduleProgress, claimedActivities]);
 
   const gradeCounts = useMemo(
     () => ({

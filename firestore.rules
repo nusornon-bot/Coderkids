@@ -1478,6 +1478,75 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidClassroomPolicy(data) {
+      return data.keys().hasAll([
+          'academicYear',
+          'guidedStudentModeDefault',
+          'lockedModules',
+          'hiddenLabs',
+          'teacherNotice',
+          'pacingLabel',
+          'status',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'academicYear',
+          'guidedStudentModeDefault',
+          'lockedModules',
+          'hiddenLabs',
+          'teacherNotice',
+          'pacingLabel',
+          'status',
+          'updatedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 10 &&
+        data.guidedStudentModeDefault is bool &&
+        data.lockedModules is list &&
+        data.lockedModules.size() <= 12 &&
+        (data.lockedModules.size() == 0 || (data.lockedModules[0] is string && data.lockedModules[0].size() <= 40)) &&
+        data.hiddenLabs is list &&
+        data.hiddenLabs.size() <= 35 &&
+        (data.hiddenLabs.size() == 0 || (data.hiddenLabs[0] is string && data.hiddenLabs[0].size() <= 50)) &&
+        data.teacherNotice is string && data.teacherNotice.size() <= 300 &&
+        data.pacingLabel is string && data.pacingLabel.size() <= 120 &&
+        data.status is string && data.status in ['active', 'archived'] &&
+        data.updatedByUid is string && isValidId(data.updatedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVirtualClassroomPollVote(data, roomCode) {
+      return data.keys().hasAll([
+          'roomCode',
+          'pollId',
+          'optionId',
+          'voterUid',
+          'voterName',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'roomCode',
+          'pollId',
+          'optionId',
+          'voterUid',
+          'voterName',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.roomCode is string && data.roomCode == roomCode &&
+        data.pollId is string && isValidId(data.pollId) && data.pollId.size() <= 64 &&
+        data.optionId is string && isValidId(data.optionId) && data.optionId.size() <= 64 &&
+        data.voterUid is string && isValidId(data.voterUid) &&
+        data.voterName is string && data.voterName.size() >= 1 && data.voterName.size() <= 120 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Admins Collection (Trusted RBAC Registry)
     // -------------------------------------------------------------------------
@@ -2596,6 +2665,44 @@ service cloud.firestore {
           isVirtualRoomHost(roomCode)
         );
       }
+
+      match /pollVotes/{voteId} {
+        allow get: if isValidVirtualRoomCode(roomCode) && isValidId(voteId) && (
+          isAdmin() ||
+          isVirtualRoomHost(roomCode) ||
+          (isEmailVerified() && existing().roomCode == roomCode)
+        );
+        allow list: if isValidVirtualRoomCode(roomCode) && isEmailVerified() && resource.data.roomCode == roomCode;
+        allow create: if isValidVirtualRoomCode(roomCode) &&
+          isValidId(voteId) &&
+          isEmailVerified() &&
+          isActiveVirtualRoom(roomCode) &&
+          isValidVirtualClassroomPollVote(incoming(), roomCode) &&
+          incoming().voterUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidVirtualRoomCode(roomCode) &&
+          isValidId(voteId) &&
+          isEmailVerified() &&
+          isActiveVirtualRoom(roomCode) &&
+          isValidVirtualClassroomPollVote(incoming(), roomCode) &&
+          incoming().roomCode == existing().roomCode &&
+          incoming().pollId == existing().pollId &&
+          incoming().voterUid == existing().voterUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (existing().voterUid == request.auth.uid || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'optionId',
+            'voterName',
+            'updatedAt'
+          ]);
+        allow delete: if isValidVirtualRoomCode(roomCode) && isValidId(voteId) && (
+          isAdmin() ||
+          isVirtualRoomHost(roomCode) ||
+          (isEmailVerified() && existing().voterUid == request.auth.uid)
+        );
+      }
     }
 
     // -------------------------------------------------------------------------
@@ -2768,6 +2875,42 @@ service cloud.firestore {
         (isEmailVerified() && isOwner(userId)) ||
         isAdmin()
       );
+    }
+
+    // -------------------------------------------------------------------------
+    // Classroom Pacing Policies, Guided Mode & Academic Year Config
+    // -------------------------------------------------------------------------
+    match /classroomPolicies/{policyId} {
+      allow get: if isValidId(policyId) && (
+        isAdmin() ||
+        (isEmailVerified() && existing().status == 'active')
+      );
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.status == 'active');
+      allow create: if isValidId(policyId) &&
+        isAdmin() &&
+        isValidClassroomPolicy(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().status == 'active' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(policyId) &&
+        isAdmin() &&
+        isValidClassroomPolicy(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'academicYear',
+          'guidedStudentModeDefault',
+          'lockedModules',
+          'hiddenLabs',
+          'teacherNotice',
+          'pacingLabel',
+          'status',
+          'updatedByUid',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(policyId) && isAdmin();
     }
   }
 }

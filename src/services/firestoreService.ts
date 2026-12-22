@@ -833,7 +833,7 @@ export async function submitHomeworkToFirestore(params: {
     const payload: Record<string, unknown> = {
       ownerId: user.uid,
       studentName: clampStr(params.studentName, 120, 'นักเรียน Coder Kids') || 'นักเรียน Coder Kids',
-      studentClass: clampStr(params.studentClass, 60, 'ป.5/1') || 'ป.5/1',
+      studentClass: clampStr(params.studentClass, 60, 'ป.4/1') || 'ป.4/1',
       topic: clampStr(params.topic, 200, 'ใบงานวิทยาการคำนวณ') || 'ใบงานวิทยาการคำนวณ',
       title: clampStr(params.title, 160, 'ผลงานของฉัน') || 'ผลงานของฉัน',
       reflection: clampStr(params.reflection, 1000, ''),
@@ -862,7 +862,7 @@ export async function listHomeworkFromFirestore(
       id: String(r.id),
       ownerId: String(r.ownerId || ''),
       studentName: String(r.studentName || 'นักเรียน'),
-      studentClass: String(r.studentClass || 'ป.5/1'),
+      studentClass: String(r.studentClass || 'ป.4/1'),
       topic: String(r.topic || ''),
       title: String(r.title || ''),
       projectUrl: String(r.projectUrl || ''),
@@ -900,7 +900,7 @@ export async function listHomeworkFromFirestore(
         id: d.id,
         ownerId: String(data.ownerId || ''),
         studentName: String(data.studentName || 'นักเรียน'),
-        studentClass: String(data.studentClass || 'ป.5/1'),
+        studentClass: String(data.studentClass || 'ป.4/1'),
         topic: String(data.topic || ''),
         title: String(data.title || ''),
         projectUrl: String(data.projectUrl || ''),
@@ -5101,7 +5101,7 @@ export async function recordClassroomAttendanceInFirestore(params: {
         roomCode: cleanRoom,
         studentId: clampStr(params.studentId, 64, 'CK-STU') || 'CK-STU',
         studentName: clampStr(params.studentName, 120, 'นักเรียน') || 'นักเรียน',
-        grade: clampStr(params.grade, 40, 'ป.5/1') || 'ป.5/1',
+        grade: clampStr(params.grade, 40, 'ป.4/1') || 'ป.4/1',
         status: params.status || 'present',
         method: params.method || 'qr_scan',
         bonusPoints: Math.max(0, Math.min(25, Math.round(params.bonusPoints ?? 10))),
@@ -5213,7 +5213,7 @@ export async function savePorPor5RecordsToFirestore(
       const payload: Record<string, unknown> = {
         studentId: clampStr(r.studentId, 64, docId) || docId,
         name: clampStr(r.name, 120, 'นักเรียน') || 'นักเรียน',
-        gradeRoom: clampStr(r.gradeRoom, 40, 'ป.5/1') || 'ป.5/1',
+        gradeRoom: clampStr(r.gradeRoom, 40, 'ป.4/1') || 'ป.4/1',
         pdpaScore: Math.max(0, Math.min(100, Math.round(r.pdpaScore || 0))),
         logicScore: Math.max(0, Math.min(100, Math.round(r.logicScore || 0))),
         codingScore: Math.max(0, Math.min(100, Math.round(r.codingScore || 0))),
@@ -5254,7 +5254,7 @@ export async function listPorPor5RecordsFromFirestore(): Promise<CloudPorPor5Rec
       return {
         studentId: String(data.studentId || d.id),
         name: String(data.name || ''),
-        gradeRoom: String(data.gradeRoom || 'ป.5/1'),
+        gradeRoom: String(data.gradeRoom || 'ป.4/1'),
         pdpaScore: Number(data.pdpaScore || 0),
         logicScore: Number(data.logicScore || 0),
         codingScore: Number(data.codingScore || 0),
@@ -5396,7 +5396,7 @@ export async function saveProject2570SurveyToFirestore(
     const payload: Record<string, unknown> = {
       ownerId: snap.exists() ? String(snap.data()?.ownerId || user.uid) : user.uid,
       respondentName: clampStr(input.respondentName, 120, 'ผู้เรียน') || 'ผู้เรียน',
-      gradeRoom: clampStr(input.gradeRoom, 40, 'ป.5/1') || 'ป.5/1',
+      gradeRoom: clampStr(input.gradeRoom, 40, 'ป.4/1') || 'ป.4/1',
       q1Content: clamp5(input.q1Content),
       q2CodingFun: clamp5(input.q2CodingFun),
       q3SafetyAware: clamp5(input.q3SafetyAware),
@@ -5455,7 +5455,7 @@ export async function listProject2570SurveysFromFirestore(
         id: d.id,
         ownerId: String(data.ownerId || ''),
         respondentName: String(data.respondentName || 'ผู้เรียน'),
-        gradeRoom: String(data.gradeRoom || 'ป.5/1'),
+        gradeRoom: String(data.gradeRoom || 'ป.4/1'),
         q1Content: Number(data.q1Content || 5),
         q2CodingFun: Number(data.q2CodingFun || 5),
         q3SafetyAware: Number(data.q3SafetyAware || 5),
@@ -5548,7 +5548,7 @@ export async function saveProject2570BehaviorEvalToFirestore(
       ownerId: snap.exists() ? String(snap.data()?.ownerId || user.uid) : user.uid,
       evaluatorRole: 'student',
       studentName: clampStr(input.studentName, 120, 'ผู้เรียน') || 'ผู้เรียน',
-      gradeRoom: clampStr(input.gradeRoom, 40, 'ป.5/1') || 'ป.5/1',
+      gradeRoom: clampStr(input.gradeRoom, 40, 'ป.4/1') || 'ป.4/1',
       activityNo: Math.max(1, Math.min(4, Math.round(input.activityNo || 1))),
       dateText: clampStr(input.dateText, 40, '2570') || '2570',
       safeUsage: clamp4(input.safeUsage),
@@ -5596,7 +5596,7 @@ export async function listProject2570BehaviorEvalsFromFirestore(
         ownerId: String(data.ownerId || ''),
         evaluatorRole: 'student' as const,
         studentName: String(data.studentName || 'ผู้เรียน'),
-        gradeRoom: String(data.gradeRoom || 'ป.5/1'),
+        gradeRoom: String(data.gradeRoom || 'ป.4/1'),
         activityNo: (actRaw >= 1 && actRaw <= 4 ? Math.round(actRaw) : 1) as 1 | 2 | 3 | 4,
         dateText: String(data.dateText || ''),
         safeUsage: Number(data.safeUsage || 3),
@@ -5689,7 +5689,7 @@ export async function saveProject2570ResourceLogToFirestore(
     const payload: Record<string, unknown> = {
       ownerId: user.uid,
       studentName: clampStr(input.studentName, 120, 'ผู้เรียน') || 'ผู้เรียน',
-      gradeRoom: clampStr(input.gradeRoom, 40, 'ป.5/1') || 'ป.5/1',
+      gradeRoom: clampStr(input.gradeRoom, 40, 'ป.4/1') || 'ป.4/1',
       totalVisits: mergedVisits,
       uniqueResourcesCount: Math.max(1, Math.min(50, mergedResources.length)),
       visitedResources: mergedResources,
@@ -5752,7 +5752,7 @@ export async function listProject2570ResourceLogsFromFirestore(
       return {
         ownerId: String(data.ownerId || d.id),
         studentName: String(data.studentName || 'ผู้เรียน'),
-        gradeRoom: String(data.gradeRoom || 'ป.5/1'),
+        gradeRoom: String(data.gradeRoom || 'ป.4/1'),
         totalVisits: Math.max(1, Number(data.totalVisits || 1)),
         uniqueResourcesCount: Math.max(1, Number(data.uniqueResourcesCount || visited.length || 1)),
         visitedResources: visited,
@@ -5768,6 +5768,192 @@ export async function listProject2570ResourceLogsFromFirestore(
     return [];
   }
 }
+
+// ---------------------------------------------------------------------------
+// Classroom Pacing Policies, Guided Mode & Academic Year Config
+// ---------------------------------------------------------------------------
+export interface CloudClassroomPolicy {
+  academicYear: string;
+  guidedStudentModeDefault: boolean;
+  lockedModules: string[];
+  hiddenLabs: string[];
+  teacherNotice: string;
+  pacingLabel: string;
+  status: 'active' | 'archived';
+  updatedByUid: string;
+}
+
+const DEFAULT_POLICY_DOC_ID = 'default';
+
+export async function saveClassroomPolicyToFirestore(
+  input: Omit<CloudClassroomPolicy, 'status' | 'updatedByUid'>
+): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
+  const path = `classroomPolicies/${DEFAULT_POLICY_DOC_ID}`;
+  const lockedModules = Array.from(
+    new Set((input.lockedModules || []).map((x) => clampStr(String(x || ''), 40, '')).filter(Boolean))
+  ).slice(0, 12);
+  const hiddenLabs = Array.from(
+    new Set((input.hiddenLabs || []).map((x) => clampStr(String(x || ''), 50, '')).filter(Boolean))
+  ).slice(0, 35);
+
+  try {
+    const ref = doc(db, 'classroomPolicies', DEFAULT_POLICY_DOC_ID);
+    const snap = await getDoc(ref);
+    const existing = snap.exists() ? snap.data() : null;
+    await setDoc(
+      ref,
+      {
+        academicYear: clampStr(input.academicYear, 10, '2569') || '2569',
+        guidedStudentModeDefault: Boolean(input.guidedStudentModeDefault),
+        lockedModules,
+        hiddenLabs,
+        teacherNotice: clampStr(input.teacherNotice, 300, ''),
+        pacingLabel: clampStr(input.pacingLabel, 120, ''),
+        status: 'active',
+        updatedByUid: user.uid,
+        createdAt: existing?.createdAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: false }
+    );
+    return true;
+  } catch (error) {
+    console.warn(`[Firestore] Skipped classroomPolicy write (${path}):`, error);
+    return false;
+  }
+}
+
+export function subscribeClassroomPolicyFromFirestore(
+  onPolicy: (policy: CloudClassroomPolicy | null) => void
+): () => void {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
+    return () => {};
+  }
+  const path = `classroomPolicies/${DEFAULT_POLICY_DOC_ID}`;
+  const ref = doc(db, 'classroomPolicies', DEFAULT_POLICY_DOC_ID);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onPolicy(null);
+        return;
+      }
+      const d = snap.data();
+      onPolicy({
+        academicYear: String(d.academicYear || '2569'),
+        guidedStudentModeDefault: Boolean(d.guidedStudentModeDefault),
+        lockedModules: Array.isArray(d.lockedModules)
+          ? d.lockedModules.map((x: unknown) => String(x || '')).filter(Boolean)
+          : [],
+        hiddenLabs: Array.isArray(d.hiddenLabs)
+          ? d.hiddenLabs.map((x: unknown) => String(x || '')).filter(Boolean)
+          : [],
+        teacherNotice: String(d.teacherNotice || ''),
+        pacingLabel: String(d.pacingLabel || ''),
+        status: d.status === 'archived' ? 'archived' : 'active',
+        updatedByUid: String(d.updatedByUid || ''),
+      });
+    },
+    (error) => {
+      console.warn(`[Firestore] classroomPolicy listener fallback (${path}):`, error);
+    }
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Virtual Classroom Cross-Device Live Poll Votes
+// ---------------------------------------------------------------------------
+export interface CloudVirtualClassroomPollVote {
+  id: string;
+  roomCode: string;
+  pollId: string;
+  optionId: string;
+  voterUid: string;
+  voterName: string;
+}
+
+export async function saveVirtualClassroomPollVoteToFirestore(params: {
+  roomCode: string;
+  pollId: string;
+  optionId: string;
+  voterName: string;
+}): Promise<boolean> {
+  const user = firebaseAuth.currentUser;
+  if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
+  const cleanRoom = clampStr(params.roomCode.toUpperCase(), 20, '');
+  const cleanPollId = clampStr(params.pollId.replace(/[^a-zA-Z0-9_-]/g, '_'), 64, '');
+  const cleanOptionId = clampStr(params.optionId.replace(/[^a-zA-Z0-9_-]/g, '_'), 64, '');
+  if (!cleanRoom || !cleanPollId || !cleanOptionId) return false;
+  const voteId = `${cleanPollId}_${user.uid}`.slice(0, 128);
+  const path = `virtualClassrooms/${cleanRoom}/pollVotes/${voteId}`;
+  try {
+    const ref = doc(db, 'virtualClassrooms', cleanRoom, 'pollVotes', voteId);
+    const snap = await getDoc(ref);
+    const existing = snap.exists() ? snap.data() : null;
+    await setDoc(
+      ref,
+      {
+        roomCode: cleanRoom,
+        pollId: cleanPollId,
+        optionId: cleanOptionId,
+        voterUid: user.uid,
+        voterName: clampStr(params.voterName, 120, 'ผู้เรียน') || 'ผู้เรียน',
+        createdAt: existing?.createdAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: false }
+    );
+    return true;
+  } catch (error) {
+    console.warn(`[Firestore] Skipped virtual classroom poll vote (${path}):`, error);
+    return false;
+  }
+}
+
+export function subscribeVirtualClassroomPollVotesInFirestore(
+  roomCode: string,
+  pollId: string,
+  onVotes: (votes: CloudVirtualClassroomPollVote[]) => void
+): () => void {
+  const user = firebaseAuth.currentUser;
+  const cleanRoom = clampStr(roomCode.toUpperCase(), 20, '');
+  const cleanPollId = clampStr(pollId.replace(/[^a-zA-Z0-9_-]/g, '_'), 64, '');
+  if (!user || !user.emailVerified || !isSafeUid(user.uid) || !cleanRoom || !cleanPollId) {
+    return () => {};
+  }
+  const path = `virtualClassrooms/${cleanRoom}/pollVotes`;
+  const q = query(
+    collection(db, 'virtualClassrooms', cleanRoom, 'pollVotes'),
+    where('roomCode', '==', cleanRoom),
+    limit(200)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const votes: CloudVirtualClassroomPollVote[] = snap.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            roomCode: String(data.roomCode || cleanRoom),
+            pollId: String(data.pollId || ''),
+            optionId: String(data.optionId || ''),
+            voterUid: String(data.voterUid || ''),
+            voterName: String(data.voterName || 'ผู้เรียน'),
+          };
+        })
+        .filter((v) => v.pollId === cleanPollId);
+      onVotes(votes);
+    },
+    (error) => {
+      console.warn(`[Firestore] pollVotes subscription fallback (${path}):`, error);
+    }
+  );
+}
+
 
 
 

@@ -90,6 +90,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   // Google OAuth troubleshooting state
   const [unauthorizedDomain, setUnauthorizedDomain] = useState<string | null>(null);
   const [oauthBlockedHelp, setOauthBlockedHelp] = useState<boolean>(false);
+  const [popupBlockedHelp, setPopupBlockedHelp] = useState<boolean>(false);
   const [copiedDomain, setCopiedDomain] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
 
@@ -375,6 +376,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     setIsLoading(true);
     setErrorMsg(null);
     setUnauthorizedDomain(null);
+    setPopupBlockedHelp(false);
 
     try {
       // Step 1: Authenticate identity via Google OAuth Popup (Basic Profile & Email only — avoids sensitive scope 403 block on @anubalnara.ac.th)
@@ -509,6 +511,15 @@ export const LoginModal: React.FC<LoginModalProps> = ({
       const code = err?.code || '';
       const msg = err?.message || '';
       if (
+        code === 'auth/popup-blocked' ||
+        msg.includes('popup-blocked') ||
+        msg.includes('auth/popup-blocked')
+      ) {
+        setPopupBlockedHelp(true);
+        setErrorMsg(
+          'เบราว์เซอร์หรือหน้าต่างฝังตัวบล็อกป๊อปอัป Google Sign-In — กรุณากดอนุญาตป๊อปอัปที่แถบ URL ด้านบน, เปิดแอปในแท็บใหม่, หรือกรอกอีเมลโรงเรียนด้านล่างเพื่อเข้าเรียนทันที'
+        );
+      } else if (
         code === 'auth/popup-closed-by-user' ||
         code === 'auth/cancelled-popup-request' ||
         msg.includes('popup-closed-by-user')
@@ -885,6 +896,54 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 <div>• <strong>วิธีที่ 2 (กรณีต้องการคงโหมด Testing):</strong> เลื่อนลงมาที่หัวข้อ <strong>Test users</strong> กด <strong>+ ADD USERS</strong> แล้วเพิ่มอีเมลที่มีใน Google Sheet เช่น <code className="font-mono text-indigo-600 dark:text-indigo-400 font-bold">nusorn.not@anubalnara.ac.th</code></div>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Guide Banner when Browser / Iframe blocks the Google Sign-In Popup (auth/popup-blocked) */}
+        {popupBlockedHelp && (
+          <div className="p-4 rounded-2xl bg-sky-50 dark:bg-sky-950/50 border-2 border-sky-300 dark:border-sky-700 text-sky-950 dark:text-sky-100 text-xs space-y-2.5 animate-fadeIn">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-black text-xs sm:text-sm text-sky-900 dark:text-sky-200">
+                    วิธีแก้เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป Google Sign-In
+                  </div>
+                  <ul className="text-[11px] text-sky-800 dark:text-sky-300 mt-1 space-y-1 list-disc pl-4 leading-relaxed">
+                    <li>
+                      กดไอคอนรูปหน้าต่างถูกบล็อกบริเวณมุมขวาของแถบที่อยู่ (URL Bar) ด้านบน แล้วเลือก <strong>"อนุญาตป๊อปอัปเสมอ"</strong> จากนั้นกดปุ่ม Google ด้านล่างอีกครั้ง
+                    </li>
+                    <li>
+                      หากเปิดใช้งานในกรอบฝังตัว (Preview Frame / Iframe) ให้เปิดแอปในแท็บเบราว์เซอร์ใหม่โดยตรง
+                    </li>
+                    <li>
+                      หรือกรอก <strong>รหัสนักเรียน / อีเมลโรงเรียน</strong> ในโหมดสำรองด้านล่างเพื่อเข้าเรียนทันทีโดยไม่ต้องเปิดป๊อปอัป
+                    </li>
+                  </ul>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPopupBlockedHelp(false)}
+                className="text-sky-600 hover:text-sky-900 p-1 cursor-pointer"
+                aria-label="ปิดคำแนะนำป๊อปอัป"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {typeof window !== 'undefined' && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <a
+                  href={window.location.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold text-[11px] inline-flex items-center gap-1.5 shadow-xs transition-colors"
+                >
+                  <span>เปิดแอปในแท็บใหม่เพื่อล็อกอิน Google</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            )}
           </div>
         )}
 

@@ -12,6 +12,12 @@ import {
   Volume2,
 } from 'lucide-react';
 import { soundEffects } from '../utils/soundEffects.ts';
+import {
+  ThaiSpeechRatePreset,
+  getSavedSpeechRatePreset,
+  saveSpeechRatePreset,
+  speechManager,
+} from '../utils/speechUtils.ts';
 
 export type FontSizeOption = 'normal' | 'large' | 'xlarge';
 
@@ -34,6 +40,7 @@ export const AccessibilityControls: React.FC<AccessibilityControlsProps> = ({
   const [isAutoSpeech, setIsAutoSpeech] = useState<boolean>(() => {
     return localStorage.getItem('coderkids_auto_speech') === 'true';
   });
+  const [speechRate, setSpeechRate] = useState<ThaiSpeechRatePreset>(() => getSavedSpeechRatePreset());
 
   // Global Auto Read-Aloud effect on hover
   useEffect(() => {
@@ -112,9 +119,17 @@ export const AccessibilityControls: React.FC<AccessibilityControlsProps> = ({
     soundEffects.playClick();
     setIsAutoSpeech((prev) => {
       const next = !prev;
-      if (next) soundEffects.speakThai('เปิดโหมดอ่านออกเสียงอัตโนมัติแล้ว');
+      if (next) speechManager.speak('เปิดโหมดอ่านออกเสียงอัตโนมัติแล้ว');
       return next;
     });
+  };
+
+  const handleSelectSpeechRate = (preset: ThaiSpeechRatePreset) => {
+    soundEffects.playClick();
+    setSpeechRate(preset);
+    saveSpeechRatePreset(preset);
+    const label = preset === 'slow' ? 'ปรับความเร็วเสียงอ่านเป็นแบบช้าสำหรับน้องประถมแล้ว' : preset === 'fast' ? 'ปรับความเร็วเสียงอ่านเป็นแบบเร็วแล้ว' : 'ปรับความเร็วเสียงอ่านเป็นระดับปกติแล้ว';
+    speechManager.speak(label);
   };
 
   return (
@@ -258,6 +273,35 @@ export const AccessibilityControls: React.FC<AccessibilityControlsProps> = ({
                 }`}
               />
             </button>
+          </div>
+
+          {/* 5. Thai Speech Rate Preset */}
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block">
+              ความเร็วเสียงอ่านภาษาไทย (Voice Speed):
+            </span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'slow', label: 'ช้า 0.78×' },
+                  { id: 'normal', label: 'ปกติ 0.95×' },
+                  { id: 'fast', label: 'เร็ว 1.15×' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleSelectSpeechRate(opt.id)}
+                  className={`py-1.5 px-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                    speechRate === opt.id
+                      ? 'bg-cyan-600 text-white shadow-xs'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}

@@ -1,4 +1,5 @@
 // Zero-dependency Web Audio API Sound Effects & Speech Synthesizer for Coder Kids
+import { getSavedSpeechRateValue } from './speechUtils.ts';
 
 class SoundEffectsService {
   private audioCtx: AudioContext | null = null;
@@ -235,7 +236,7 @@ class SoundEffectsService {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = 'th-TH';
-      utterance.rate = 0.95;
+      utterance.rate = getSavedSpeechRateValue();
       utterance.pitch = 1.05;
       window.speechSynthesis.speak(utterance);
     } catch (e) {

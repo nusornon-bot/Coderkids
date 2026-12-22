@@ -49,6 +49,10 @@ describe('Firestore Security Rules & Blueprint Invariants (Dirty Dozen Verificat
     expect(rulesContent).toContain('function isValidProject2570BehaviorEval(');
     expect(rulesContent).toContain('match /project2570ResourceLogs/{userId}');
     expect(rulesContent).toContain('function isValidProject2570ResourceLog(');
+    expect(rulesContent).toContain('match /classroomPolicies/{policyId}');
+    expect(rulesContent).toContain('function isValidClassroomPolicy(');
+    expect(rulesContent).toContain('match /pollVotes/{voteId}');
+    expect(rulesContent).toContain('function isValidVirtualClassroomPollVote(');
   });
 
   it('prevents unverified email spoofing on admin allowlist checks', () => {

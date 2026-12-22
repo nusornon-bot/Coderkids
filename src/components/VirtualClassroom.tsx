@@ -46,8 +46,11 @@ import {
   createVirtualClassroomPostInFirestore,
   likeVirtualClassroomPostInFirestore,
   subscribeVirtualClassroomPostsInFirestore,
+  saveVirtualClassroomPollVoteToFirestore,
+  subscribeVirtualClassroomPollVotesInFirestore,
   type VirtualClassroomMemberRecord,
 } from '../services/firestoreService.ts';
+import { enqueueOfflineSyncItem } from '../utils/offlineSyncQueue.ts';
 import {
   normalizeVirtualRoomCode,
   isValidVirtualRoomCode,
@@ -552,6 +555,32 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
       (err) => console.warn('Posts subscription error:', err)
     );
 
+    const unsubPollVotes = subscribeVirtualClassroomPollVotesInFirestore(
+      roomCode,
+      CLASSROOM_POLL.id,
+      (cloudVotes) => {
+        const counts = new Map<string, number>();
+        for (const v of cloudVotes) {
+          counts.set(v.optionId, (counts.get(v.optionId) || 0) + 1);
+        }
+        const myVote = verifiedAuthUid
+          ? cloudVotes.find((v) => v.voterUid === verifiedAuthUid)
+          : undefined;
+        if (myVote) {
+          setSelectedPollOption(myVote.optionId);
+          setHasVoted(true);
+        }
+        setPoll({
+          ...CLASSROOM_POLL,
+          options: CLASSROOM_POLL.options.map((opt) => ({
+            ...opt,
+            votes: opt.votes + (counts.get(opt.id) || 0),
+          })),
+          totalVotes: CLASSROOM_POLL.totalVotes + cloudVotes.length,
+        });
+      }
+    );
+
     return () => {
       unsubRoom();
       unsubMembers();
@@ -560,6 +589,7 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
       unsubSchedules();
       unsubMaterials();
       unsubPosts();
+      unsubPollVotes();
     };
   }, [currentRoom.code, isAdmin, currentRole, verifiedAuthUid]);
 
@@ -1512,7 +1542,7 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  // Poll voting
+  // Poll voting (Real-time Firestore sync + offline queue fallback)
   const handleVotePoll = (optionId: string) => {
     try {
       if (hasVoted || localStorage.getItem(`coderkids_vc_poll_voted_${poll.id}`) === '1') {
@@ -1534,6 +1564,41 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
         opt.id === optionId ? { ...opt, votes: opt.votes + 1 } : opt
       ),
     }));
+
+    const votePayload = {
+      roomCode: normalizeVirtualRoomCode(currentRoom.code) || 'COD-2026',
+      pollId: poll.id,
+      optionId,
+      voterName: studentName || profile?.name || 'ผู้เรียน',
+    };
+    if (isCloudFirestoreReadyForUser() && navigator.onLine) {
+      saveVirtualClassroomPollVoteToFirestore(votePayload)
+        .then((ok) => {
+          if (!ok) {
+            enqueueOfflineSyncItem({
+              type: 'poll_vote',
+              dedupeKey: `poll_${votePayload.roomCode}_${votePayload.pollId}`,
+              label: `ผลโหวตห้อง ${votePayload.roomCode}`,
+              payload: votePayload,
+            });
+          }
+        })
+        .catch(() => {
+          enqueueOfflineSyncItem({
+            type: 'poll_vote',
+            dedupeKey: `poll_${votePayload.roomCode}_${votePayload.pollId}`,
+            label: `ผลโหวตห้อง ${votePayload.roomCode}`,
+            payload: votePayload,
+          });
+        });
+    } else {
+      enqueueOfflineSyncItem({
+        type: 'poll_vote',
+        dedupeKey: `poll_${votePayload.roomCode}_${votePayload.pollId}`,
+        label: `ผลโหวตห้อง ${votePayload.roomCode}`,
+        payload: votePayload,
+      });
+    }
 
     addPoints(15, 'ร่วมโหวตในโพลล์ห้องเรียนสด', 'classroom', { uniqueKey: `vc_poll_${poll.id}` });
     confetti({ particleCount: 35, spread: 50, origin: { y: 0.7 } });

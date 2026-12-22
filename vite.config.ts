@@ -25,7 +25,7 @@ export default defineConfig(() => {
       minify: 'esbuild',
       cssMinify: true,
       sourcemap: false,
-      chunkSizeWarningLimit: 1200,
+      chunkSizeWarningLimit: 900,
       rollupOptions: {
         output: {
           manualChunks(id) {
@@ -45,35 +45,96 @@ export default defineConfig(() => {
               if (id.includes('lucide-react')) {
                 return 'vendor-icons';
               }
+              if (id.includes('qrcode')) {
+                return 'vendor-qr';
+              }
               return 'vendor-framework';
             }
 
-            // Split large domain modules into independent lazy chunks
+            // Split large domain modules into focused on-demand lazy chunks
             if (id.includes('/src/components/DigitalLibrary3DView')) {
               return 'feature-3d-labs';
             }
-            if (id.includes('/src/components/BlockMazeRunner') || id.includes('/src/components/ClassroomLuckyWheel') || id.includes('/src/components/BinaryPixelArtLab') || id.includes('/src/components/ClassroomBattleModal') || id.includes('/src/components/PairProgrammingArena')) {
-              return 'feature-gamified-labs';
+            if (id.includes('/src/components/Module3CodingLab/ScratchStudio')) {
+              return 'feature-scratch-studio';
             }
-            if (id.includes('/src/components/HomeworkDropzone') || id.includes('/src/components/Module4Showcase/') || id.includes('/src/components/CoderHeroCardsModal')) {
-              return 'feature-showcase-homework';
+            if (
+              id.includes('/src/components/Module3CodingLab/MicrobitSimulator') ||
+              id.includes('/src/components/MicrobitMusicLab') ||
+              id.includes('/src/components/MicrobitDataLogger')
+            ) {
+              return 'feature-microbit-studio';
             }
-            if (id.includes('/src/components/VirtualClassroom') || id.includes('/src/components/TeacherMasteryPortal') || id.includes('/src/components/TeacherAssessmentReportModal') || id.includes('/src/components/TeacherLessonPlansModal') || id.includes('/src/components/RubricAssessmentModal')) {
+            if (
+              id.includes('/src/components/JuniorCodePlayground') ||
+              id.includes('/src/components/Module3CodingLab/') ||
+              id.includes('/src/components/VisualCodeTracerModal')
+            ) {
+              return 'feature-coding-playgrounds';
+            }
+            if (id.includes('/src/components/Module4Showcase/')) {
+              return 'feature-showcase-gallery';
+            }
+            if (id.includes('/src/components/HomeworkDropzone')) {
+              return 'feature-homework-dropzone';
+            }
+            if (id.includes('/src/components/CoderHeroCardsModal')) {
+              return 'feature-hero-cards';
+            }
+            if (id.includes('/src/components/VirtualClassroom')) {
+              return 'feature-virtual-classroom';
+            }
+            if (
+              id.includes('/src/components/TeacherMasteryPortal') ||
+              id.includes('/src/components/TeacherOperationsPanel') ||
+              id.includes('/src/components/TeacherAssessmentReportModal') ||
+              id.includes('/src/components/TeacherLessonPlansModal') ||
+              id.includes('/src/components/RubricAssessmentModal')
+            ) {
               return 'feature-teacher-portal';
             }
-            if (id.includes('/src/components/JuniorCodePlayground') || id.includes('/src/components/Module3CodingLab/') || id.includes('/src/components/MicrobitMusicLab') || id.includes('/src/components/VisualCodeTracerModal')) {
-              return 'feature-coding-studios';
+            if (
+              id.includes('/src/components/ExamArenaModal') ||
+              id.includes('/src/components/FullMockOnetModal')
+            ) {
+              return 'feature-exam-arena';
             }
-            if (id.includes('/src/components/ExamArenaModal') || id.includes('/src/components/SmartExamGeneratorModal') || id.includes('/src/components/BebrasArena') || id.includes('/src/components/UnpluggedWorksheetsModal')) {
-              return 'feature-exams-assessments';
+            if (
+              id.includes('/src/components/SmartExamGeneratorModal') ||
+              id.includes('/src/components/BebrasArena') ||
+              id.includes('/src/components/UnpluggedWorksheetsModal') ||
+              id.includes('/src/components/OnetBattleModal')
+            ) {
+              return 'feature-exam-tools';
             }
-            if (id.includes('/src/components/ProfileManagementView') || id.includes('/src/components/AvatarShopModal') || id.includes('/src/components/PointsRewardCenter') || id.includes('/src/components/BuddySystem')) {
+            if (
+              id.includes('/src/components/BlockMazeRunner') ||
+              id.includes('/src/components/ClassroomLuckyWheel') ||
+              id.includes('/src/components/BinaryPixelArtLab') ||
+              id.includes('/src/components/ClassroomBattleModal') ||
+              id.includes('/src/components/PairProgrammingArena')
+            ) {
+              return 'feature-gamified-labs';
+            }
+            if (
+              id.includes('/src/components/ProfileManagementView') ||
+              id.includes('/src/components/AvatarShopModal') ||
+              id.includes('/src/components/PointsRewardCenter') ||
+              id.includes('/src/components/BuddySystem')
+            ) {
               return 'feature-profiles-shop';
             }
-            if (id.includes('/src/components/KidsAILab') || id.includes('/src/components/AiPromptLab') || id.includes('/src/components/AITutorChatbot')) {
+            if (
+              id.includes('/src/components/KidsAILab') ||
+              id.includes('/src/components/AiPromptLab') ||
+              id.includes('/src/components/AITutorChatbot')
+            ) {
               return 'feature-ai-labs';
             }
-            if (id.includes('/src/components/StemProjectHub') || id.includes('/src/components/StemPacksModal')) {
+            if (
+              id.includes('/src/components/StemProjectHub') ||
+              id.includes('/src/components/StemPacksModal')
+            ) {
               return 'feature-stem-projects';
             }
             if (

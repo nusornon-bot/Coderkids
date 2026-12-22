@@ -448,7 +448,7 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <Terminal className="w-3.5 h-3.5 text-purple-500 shrink-0" />
                 <span>แล็บ &amp; มินิเกม</span>
-                <span className="px-1.5 py-0.2 rounded-md bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 text-[10px]">21</span>
+                <span className="px-1.5 py-0.2 rounded-md bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 text-[10px]">19</span>
                 <ChevronDown className={`w-3 h-3 shrink-0 transition-transform duration-200 text-slate-400 ${openDropdown === 'labs' ? 'rotate-180 text-purple-600' : ''}`} />
               </button>
 
@@ -706,7 +706,7 @@ export const Header: React.FC<HeaderProps> = ({
 
                     {/* กลุ่มที่ 4: ปัญญาประดิษฐ์ (Unified Kids AI Studio Hub) */}
                     <div className="px-2.5 pt-2.5 pb-1 border-t border-slate-100 dark:border-slate-800 text-[10px] font-bold text-purple-600 dark:text-purple-400">
-                      ขั้นที่ 4 · Kids AI Studio Hub (13–14)
+                      ขั้นที่ 4 · Kids AI Studio Hub (13)
                     </div>
 
                     <button
@@ -722,36 +722,16 @@ export const Header: React.FC<HeaderProps> = ({
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2">
-                          <span className="truncate">13. Kids AI Studio (TensorFlow.js)</span>
+                          <span className="truncate">13. Kids AI Studio (ML + Safe Prompting)</span>
                           <span className="text-[10px] font-mono text-purple-600 dark:text-purple-400 shrink-0">2 โหมด</span>
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">ฝึกสอนโมเดล TensorFlow.js จำแนกภาพ + Safe Prompting</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">ฝึกสอนโมเดล TensorFlow.js จำแนกภาพ + Safe Prompting &amp; Deepfake</div>
                       </div>
                     </button>
 
-                    <button
-                      onClick={() => handleSelectTab('aiPromptLab')}
-                      className={`w-full flex items-center gap-3 p-2 rounded-xl text-left transition-all cursor-pointer ${
-                        activeTab === 'aiPromptLab'
-                          ? 'bg-purple-50 dark:bg-purple-950/70 text-purple-900 dark:text-purple-200 font-bold'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-200'
-                      }`}
-                    >
-                      <div className="w-7 h-7 rounded-lg bg-purple-100 dark:bg-purple-900/60 flex items-center justify-center shrink-0 text-sm">
-                        🤖
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-purple-700 dark:text-purple-300">
-                          <span className="truncate">14. ทางลัด: Safe Prompting &amp; Deepfake</span>
-                          <span className="text-[10px] font-mono text-purple-600 dark:text-purple-400 shrink-0">8+14</span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">สลับไปโหมดเขียน Prompt ปลอดภัย &amp; จับผิดสื่อปลอม</div>
-                      </div>
-                    </button>
-
-                    {/* กลุ่มที่ 5: ประลองความเร็ว, ส่งงาน & สะสมรางวัล */}
+                    {/* กลุ่มที่ 5: ประลองความเร็ว & สะสมรางวัล */}
                     <div className="px-2.5 pt-2.5 pb-1 border-t border-slate-100 dark:border-slate-800 text-[10px] font-bold text-rose-600 dark:text-rose-400">
-                      ขั้นที่ 5 · ประลองความเร็ว, ส่งงาน &amp; สะสมรางวัล (15–20)
+                      ขั้นที่ 5 · ประลองความเร็ว &amp; สะสมรางวัล (14–19)
                     </div>
 
                     {onOpenExamBattleHub && (
@@ -764,10 +744,10 @@ export const Header: React.FC<HeaderProps> = ({
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="text-xs font-extrabold leading-tight flex items-center justify-between gap-2 text-rose-700 dark:text-rose-300">
-                            <span className="truncate">ศูนย์สังเวียนประลองสด &amp; สอบ O-NET</span>
+                            <span className="truncate">ศูนย์สังเวียนประลองสด (Live Battle Hub)</span>
                             <span className="text-[10px] font-mono text-rose-600 dark:text-rose-400 shrink-0">60 วิ/ข้อ</span>
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">รวมทุกโหมดประลองสด + คลังข้อสอบ 25 ชุดไว้ที่เดียว</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">รวมทุกโหมดประลองสดด้วย PIN ในหน้าต่างเดียว</div>
                         </div>
                       </button>
                     )}
@@ -782,7 +762,7 @@ export const Header: React.FC<HeaderProps> = ({
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-rose-700 dark:text-rose-300">
-                            <span className="truncate">15. Pair Programming Arena</span>
+                            <span className="truncate">14. Pair Programming Arena</span>
                             <span className="text-[10px] font-mono text-rose-600 dark:text-rose-400 shrink-0">8 ด่าน</span>
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">ฝึกเขียนโค้ดคู่หู คนขับ-ผู้นำทาง บนจอเดียวกัน</div>
@@ -803,7 +783,7 @@ export const Header: React.FC<HeaderProps> = ({
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-rose-700 dark:text-rose-300">
-                          <span className="truncate">16. สนามประลองทีม (Team Battle)</span>
+                          <span className="truncate">15. สนามประลองทีม (Team Battle)</span>
                           <span className="text-[10px] font-mono text-rose-600 dark:text-rose-400 shrink-0">10 ข้อ</span>
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">แข่งขันตอบคำถามวิทยาการคำนวณ 4 ทีม</div>
@@ -820,7 +800,7 @@ export const Header: React.FC<HeaderProps> = ({
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-amber-700 dark:text-amber-400">
-                            <span className="truncate">17. Live Classroom Battle</span>
+                            <span className="truncate">16. Live Classroom Battle</span>
                             <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 shrink-0">144 ข้อ</span>
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">แข่งแก้บั๊กและโค้ดดิ้งสดในชั้นเรียน</div>
@@ -838,7 +818,7 @@ export const Header: React.FC<HeaderProps> = ({
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-orange-700 dark:text-orange-400">
-                            <span className="truncate">17.5 Live Classroom O-NET Battle</span>
+                            <span className="truncate">17. Live Classroom O-NET Battle</span>
                             <span className="text-[10px] font-mono text-orange-600 dark:text-orange-400 shrink-0">250 ข้อ</span>
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">ประลองคลังข้อสอบ O-NET ป.6 สดด้วย PIN</div>
@@ -878,24 +858,6 @@ export const Header: React.FC<HeaderProps> = ({
                             <span className="text-[10px] font-mono text-purple-600 dark:text-purple-400 shrink-0">22 ไอเทม</span>
                           </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">นำแต้มมาแลกหมวก แว่นตา และสัตว์เลี้ยงคู่ใจ</div>
-                        </div>
-                      </button>
-                    )}
-
-                    {onOpenHomeworkDropzone && (
-                      <button
-                        onClick={() => handleAction(onOpenHomeworkDropzone)}
-                        className="w-full flex items-center gap-3 p-2 rounded-xl text-left hover:bg-teal-50 dark:hover:bg-teal-950/50 text-slate-700 dark:text-slate-200 transition-all cursor-pointer group"
-                      >
-                        <div className="w-7 h-7 rounded-lg bg-teal-100 dark:bg-teal-900/60 flex items-center justify-center shrink-0">
-                          <FolderGit2 className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-teal-700 dark:text-teal-300">
-                            <span className="truncate">20. กล่องส่งการบ้าน (Homework)</span>
-                            <span className="text-[10px] font-mono text-teal-600 dark:text-teal-400 shrink-0">12 หัวข้อ</span>
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">ส่งภาพใบงานและแฟ้มสะสมผลงานประจำบท</div>
                         </div>
                       </button>
                     )}
@@ -944,10 +906,10 @@ export const Header: React.FC<HeaderProps> = ({
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="text-xs font-extrabold leading-tight flex items-center justify-between gap-2 text-indigo-700 dark:text-indigo-300">
-                            <span className="truncate">ศูนย์รวมสอบ &amp; สังเวียนประลองสด (Hub)</span>
+                            <span className="truncate">ศูนย์รวมข้อสอบ &amp; วัดผล (Exam Hub)</span>
                             <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 shrink-0">8 โหมด</span>
                           </div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">ฝึกสอบเดี่ยว O-NET / Smart Exam / Bebras + แข่งสด 60 วิ</div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">ฝึกสอบเดี่ยว O-NET / Smart Exam / Bebras ในที่เดียว</div>
                         </div>
                       </button>
                     )}
@@ -966,24 +928,6 @@ export const Header: React.FC<HeaderProps> = ({
                             <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 shrink-0">25 ชุด (250 ข้อ)</span>
                           </div>
                           <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">ฝึกทำข้อสอบ 25 ชุด + กราฟวิเคราะห์จุดแข็งรายบุคคล</div>
-                        </div>
-                      </button>
-                    )}
-
-                    {onOpenOnetBattle && (
-                      <button
-                        onClick={() => handleAction(onOpenOnetBattle)}
-                        className="w-full flex items-center gap-3 p-2 rounded-xl text-left hover:bg-orange-50 dark:hover:bg-orange-950/50 text-slate-700 dark:text-slate-200 transition-all cursor-pointer group"
-                      >
-                        <div className="w-7 h-7 rounded-lg bg-orange-100 dark:bg-orange-900/60 flex items-center justify-center shrink-0">
-                          <GraduationCap className="w-4 h-4 text-orange-600 dark:text-orange-400" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-orange-700 dark:text-orange-300">
-                            <span className="truncate">1.5 Live Classroom O-NET Battle</span>
-                            <span className="text-[10px] font-mono text-orange-600 dark:text-orange-400 shrink-0">แข่งสด PIN</span>
-                          </div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">ห้องประลองคลังข้อสอบ O-NET สดในห้องเรียน (250 ข้อ)</div>
                         </div>
                       </button>
                     )}
@@ -1060,7 +1004,7 @@ export const Header: React.FC<HeaderProps> = ({
 
                     {/* หมวดย่อยที่ 2: ห้องเรียน & กิจกรรมผู้เรียน */}
                     <div className="px-2.5 pt-2.5 pb-1 border-t border-slate-100 dark:border-slate-800 text-[10px] font-bold text-indigo-600 dark:text-indigo-400">
-                      ส่วนที่ 2 · กิจกรรมห้องเรียน &amp; พัฒนาการผู้เรียน (6–12)
+                      ส่วนที่ 2 · กิจกรรมห้องเรียน &amp; พัฒนาการผู้เรียน (6–14)
                     </div>
 
                     <button
@@ -1181,6 +1125,24 @@ export const Header: React.FC<HeaderProps> = ({
                       </button>
                     )}
 
+                    {onOpenHomeworkDropzone && (
+                      <button
+                        onClick={() => handleAction(onOpenHomeworkDropzone)}
+                        className="w-full flex items-center gap-3 p-2 rounded-xl text-left hover:bg-teal-50 dark:hover:bg-teal-950/50 text-slate-700 dark:text-slate-200 transition-all cursor-pointer group"
+                      >
+                        <div className="w-7 h-7 rounded-lg bg-teal-100 dark:bg-teal-900/60 flex items-center justify-center shrink-0">
+                          <FolderGit2 className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-teal-700 dark:text-teal-300">
+                            <span className="truncate">12. กล่องส่งการบ้าน &amp; ตรวจผลงาน</span>
+                            <span className="text-[10px] font-mono text-teal-600 dark:text-teal-400 shrink-0">12 หัวข้อ</span>
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">ส่งภาพใบงานและให้คะแนนคำชม 2 Stars 1 Wish</div>
+                        </div>
+                      </button>
+                    )}
+
                     <button
                       onClick={() => handleSelectTab('profileManage')}
                       className={`w-full flex items-center gap-3 p-2 rounded-xl text-left transition-all cursor-pointer ${
@@ -1194,7 +1156,7 @@ export const Header: React.FC<HeaderProps> = ({
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="text-xs font-bold leading-tight truncate">
-                          12. จัดการโปรไฟล์ผู้เรียน
+                          13. จัดการโปรไฟล์ผู้เรียน
                         </div>
                         <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">แก้ไขชื่อ ชั้นเรียน เลขที่ และอวตารประจำตัว</div>
                       </div>
@@ -1210,7 +1172,7 @@ export const Header: React.FC<HeaderProps> = ({
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-amber-700 dark:text-amber-300">
-                            <span className="truncate">ศูนย์บริหารโครงการ Coder Kids โปรแกรมเมอร์รุ่นจิ๋ว</span>
+                            <span className="truncate">14. ศูนย์บริหารโครงการ Coder Kids โปรแกรมเมอร์รุ่นจิ๋ว</span>
                             <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 shrink-0">4 ตัวชี้วัด</span>
                           </div>
                           <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
@@ -1226,7 +1188,7 @@ export const Header: React.FC<HeaderProps> = ({
                     {viewRoleMode === 'teacher' || isAdmin || isTeacherAuthorized ? (
                       <>
                         <div className="px-2.5 pt-2.5 pb-1 border-t border-slate-100 dark:border-slate-800 text-[10px] font-bold text-purple-600 dark:text-purple-400 flex items-center justify-between">
-                          <span>ส่วนที่ 3 · เครื่องมือคุณครู &amp; จัดการชั้นเรียน (13–19)</span>
+                          <span>ส่วนที่ 3 · เครื่องมือคุณครู &amp; จัดการชั้นเรียน (15–21)</span>
                           {isTeacherAuthorized && onChangeViewRoleMode && !isAdmin && (
                             <button
                               type="button"
@@ -1248,28 +1210,10 @@ export const Header: React.FC<HeaderProps> = ({
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-amber-700 dark:text-amber-300">
-                                <span className="truncate">13. วงล้อสุ่มชื่อ &amp; จัดกลุ่ม (Lucky Wheel)</span>
+                                <span className="truncate">15. วงล้อสุ่มชื่อ &amp; จัดกลุ่ม (Lucky Wheel)</span>
                                 <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 shrink-0">ห้องเรียน</span>
                               </div>
                               <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">สุ่มชื่อตอบคำถาม &amp; แบ่งทีมสำหรับจอโปรเจกเตอร์</div>
-                            </div>
-                          </button>
-                        )}
-
-                        {onOpenHomeworkDropzone && (
-                          <button
-                            onClick={() => handleAction(onOpenHomeworkDropzone)}
-                            className="w-full flex items-center gap-3 p-2 rounded-xl text-left hover:bg-teal-50 dark:hover:bg-teal-950/50 text-slate-700 dark:text-slate-200 transition-all cursor-pointer group"
-                          >
-                            <div className="w-7 h-7 rounded-lg bg-teal-100 dark:bg-teal-900/60 flex items-center justify-center shrink-0">
-                              <FolderGit2 className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-teal-700 dark:text-teal-300">
-                                <span className="truncate">14. โต๊ะตรวจการบ้าน &amp; ผลงานนักเรียน</span>
-                                <span className="text-[10px] font-mono text-teal-600 dark:text-teal-400 shrink-0">ตรวจงาน</span>
-                              </div>
-                              <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">ให้คะแนนดาว &amp; เขียนคำชม 2 Stars 1 Wish</div>
                             </div>
                           </button>
                         )}
@@ -1284,7 +1228,7 @@ export const Header: React.FC<HeaderProps> = ({
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-indigo-700 dark:text-indigo-300">
-                                <span className="truncate">สรุปภาพรวมนักเรียนทั้งห้องเรียน</span>
+                                <span className="truncate">16. สรุปภาพรวมนักเรียนทั้งห้องเรียน</span>
                                 <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 shrink-0">สถิติห้อง</span>
                               </div>
                               <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">คะแนนเฉลี่ย · ความคืบหน้า 4 โมดูล · ดูแลพิเศษ</div>
@@ -1302,7 +1246,7 @@ export const Header: React.FC<HeaderProps> = ({
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-emerald-700 dark:text-emerald-300">
-                                <span className="truncate">15. ศูนย์คุณครู ว 4.2 &amp; บันทึก ปพ.5</span>
+                                <span className="truncate">17. ศูนย์คุณครู ว 4.2 &amp; บันทึก ปพ.5</span>
                                 <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 shrink-0">สพฐ.</span>
                               </div>
                               <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">บันทึกคะแนนตัวชี้วัด ป.4–ป.6 + รูบริก ปพ.5</div>
@@ -1320,7 +1264,7 @@ export const Header: React.FC<HeaderProps> = ({
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-purple-700 dark:text-purple-300">
-                                <span className="truncate">16. รายงานผลสัมฤทธิ์ ปพ.5 (CSV)</span>
+                                <span className="truncate">18. รายงานผลสัมฤทธิ์ ปพ.5 (CSV)</span>
                                 <span className="text-[10px] font-mono text-purple-600 dark:text-purple-400 shrink-0">ส่งออก</span>
                               </div>
                               <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">สรุปคะแนนรายบุคคลและส่งออกไฟล์ตาราง</div>
@@ -1338,7 +1282,7 @@ export const Header: React.FC<HeaderProps> = ({
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-emerald-700 dark:text-emerald-300">
-                                <span className="truncate">17. แผนการจัดการเรียนรู้ (8 แผน ว 4.2)</span>
+                                <span className="truncate">19. แผนการจัดการเรียนรู้ (8 แผน ว 4.2)</span>
                                 <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 shrink-0">สไลด์สอน</span>
                               </div>
                               <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">มาตรฐาน K-P-A พร้อมโหมดเปิดสไลด์สอนสด</div>
@@ -1356,7 +1300,7 @@ export const Header: React.FC<HeaderProps> = ({
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="text-xs font-bold leading-tight flex items-center justify-between gap-2 text-teal-700 dark:text-teal-300">
-                                <span className="truncate">18. ชุดพิมพ์ใบงาน QR &amp; คู่มือผู้ปกครอง</span>
+                                <span className="truncate">20. ชุดพิมพ์ใบงาน QR &amp; คู่มือผู้ปกครอง</span>
                                 <span className="text-[10px] font-mono text-teal-600 dark:text-teal-400 shrink-0">A4</span>
                               </div>
                               <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">ใบงาน Unplugged สแกนดูเฉลย &amp; คู่มือทางบ้าน</div>
@@ -1374,7 +1318,7 @@ export const Header: React.FC<HeaderProps> = ({
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="text-xs font-bold leading-tight text-emerald-700 dark:text-emerald-400 truncate">
-                                19. ส่งออกโค้ดสำหรับ Google Apps Script
+                                21. ส่งออกโค้ดสำหรับ Google Apps Script
                               </div>
                               <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">เชื่อมต่อฐานข้อมูลห้องเรียนเข้ากับ Google Sheets</div>
                             </div>
@@ -1910,12 +1854,12 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
             </div>
 
-            {/* Category 2: แล็บ & มินิเกม (เรียงตามลำดับการฝึกทักษะ 1–20) */}
+            {/* Category 2: แล็บ & มินิเกม (เรียงตามลำดับการฝึกทักษะ 1–19) */}
             <div className="bg-slate-50 dark:bg-slate-800/60 rounded-2xl p-3 border border-slate-200/80 dark:border-slate-800">
               <div className="text-xs font-bold text-purple-600 dark:text-purple-400 uppercase tracking-wider mb-2 flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
                   <Terminal className="w-3.5 h-3.5" />
-                  <span>หมวด 2: แล็บ &amp; มินิเกม (เรียงตามขั้นการเรียน)</span>
+                  <span>หมวด 2: แล็บ &amp; มินิเกม (19 ระบบ)</span>
                 </div>
                 <span className="text-[10px] text-slate-400 font-normal">เลื่อนดู ↕</span>
               </div>
@@ -2029,29 +1973,22 @@ export const Header: React.FC<HeaderProps> = ({
                   </button>
                 )}
                 <button
-                  onClick={() => handleSelectTab('kidsAILab')}
+                  onClick={() => handleSelectTab('kidsAIStudio')}
                   className={`w-full text-left p-2.5 rounded-xl text-xs font-semibold flex items-center justify-between ${
-                    activeTab === 'kidsAILab' ? 'bg-purple-600 text-white' : 'text-slate-700 dark:text-slate-200 hover:bg-slate-200/60'
+                    activeTab === 'kidsAILab' || activeTab === 'kidsAIStudio' || activeTab === 'aiPromptLab'
+                      ? 'bg-purple-600 text-white'
+                      : 'text-purple-700 dark:text-purple-300 hover:bg-purple-100/60'
                   }`}
                 >
-                  <span>13. 🧠 Kids AI Lab (ฝึกสอน AI)</span>
-                  <span className="text-[10px] font-mono">3 ภารกิจ</span>
-                </button>
-                <button
-                  onClick={() => handleSelectTab('aiPromptLab')}
-                  className={`w-full text-left p-2.5 rounded-xl text-xs font-semibold flex items-center justify-between ${
-                    activeTab === 'aiPromptLab' ? 'bg-purple-600 text-white' : 'text-purple-700 dark:text-purple-300 hover:bg-purple-100/60'
-                  }`}
-                >
-                  <span>14. 🤖 Kids AI &amp; Safe Prompting</span>
-                  <span className="text-[10px] font-mono">8+14</span>
+                  <span>13. 🧠 Kids AI Studio (ML + Safe Prompting)</span>
+                  <span className="text-[10px] font-mono">2 โหมด</span>
                 </button>
                 {onOpenPairArena && (
                   <button
                     onClick={() => handleAction(onOpenPairArena)}
                     className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100/60 flex items-center justify-between"
                   >
-                    <span>15. 👥 Pair Programming Arena</span>
+                    <span>14. 👥 Pair Programming Arena</span>
                     <span className="text-[10px] font-mono">8 ด่าน</span>
                   </button>
                 )}
@@ -2061,7 +1998,7 @@ export const Header: React.FC<HeaderProps> = ({
                     activeTab === 'teamBattle' ? 'bg-rose-600 text-white' : 'text-rose-700 dark:text-rose-300 hover:bg-rose-100/60'
                   }`}
                 >
-                  <span>16. ⚔️ สนามประลองทีม (Team Battle)</span>
+                  <span>15. ⚔️ สนามประลองทีม (Team Battle)</span>
                   <span className="text-[10px] font-mono">10 ข้อ</span>
                 </button>
                 {onOpenClassroomBattle && (
@@ -2069,7 +2006,7 @@ export const Header: React.FC<HeaderProps> = ({
                     onClick={() => handleAction(onOpenClassroomBattle)}
                     className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-100/60 flex items-center justify-between"
                   >
-                    <span>17. ⚡ Live Classroom Battle</span>
+                    <span>16. ⚡ Live Classroom Battle</span>
                     <span className="text-[10px] font-mono">144 ข้อ</span>
                   </button>
                 )}
@@ -2078,7 +2015,7 @@ export const Header: React.FC<HeaderProps> = ({
                     onClick={() => handleAction(onOpenOnetBattle)}
                     className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-orange-700 dark:text-orange-300 hover:bg-orange-100/60 flex items-center justify-between"
                   >
-                    <span>17.5 🎓 Live Classroom O-NET Battle</span>
+                    <span>17. 🎓 Live Classroom O-NET Battle</span>
                     <span className="text-[10px] font-mono">250 ข้อ</span>
                   </button>
                 )}
@@ -2100,19 +2037,10 @@ export const Header: React.FC<HeaderProps> = ({
                     <span className="text-[10px] font-mono">22 ไอเทม</span>
                   </button>
                 )}
-                {onOpenHomeworkDropzone && (
-                  <button
-                    onClick={() => handleAction(onOpenHomeworkDropzone)}
-                    className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-100/60 flex items-center justify-between"
-                  >
-                    <span>20. 📂 กล่องส่งการบ้าน (Homework)</span>
-                    <span className="text-[10px] font-mono">12 หัวข้อ</span>
-                  </button>
-                )}
               </div>
             </div>
 
-            {/* Category 3: ห้องเรียน & วัดผล (เรียงตามลำดับการใช้งาน 1–19) */}
+            {/* Category 3: ห้องเรียน & วัดผล (เรียงตามลำดับการใช้งาน 1–21) */}
             <div className="bg-slate-50 dark:bg-slate-800/60 rounded-2xl p-3 border border-slate-200/80 dark:border-slate-800">
               <div className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-2 flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
@@ -2212,20 +2140,28 @@ export const Header: React.FC<HeaderProps> = ({
                     <span>11. 🪪 บัตรนักเรียน QR Pass &amp; เช็คชื่อ</span>
                   </button>
                 )}
+                {onOpenHomeworkDropzone && (
+                  <button
+                    onClick={() => handleAction(onOpenHomeworkDropzone)}
+                    className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-100/60 flex items-center justify-between"
+                  >
+                    <span>12. 📂 กล่องส่งการบ้าน &amp; ตรวจผลงาน</span>
+                  </button>
+                )}
                 <button
                   onClick={() => handleSelectTab('profileManage')}
                   className={`w-full text-left p-2.5 rounded-xl text-xs font-semibold flex items-center justify-between ${
                     activeTab === 'profileManage' ? 'bg-indigo-600 text-white' : 'text-slate-700 dark:text-slate-200 hover:bg-slate-200/60'
                   }`}
                 >
-                  <span>12. 👤 จัดการโปรไฟล์ผู้เรียน</span>
+                  <span>13. 👤 จัดการโปรไฟล์ผู้เรียน</span>
                 </button>
                 {onOpenProject2570 && (
                   <button
                     onClick={() => handleAction(() => onOpenProject2570('schedule'))}
                     className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-100/60 flex items-center justify-between"
                   >
-                    <span>🏆 ศูนย์บริหารโครงการ Coder Kids (4 กิจกรรม · 4 ตัวชี้วัด)</span>
+                    <span>14. 🏆 ศูนย์บริหารโครงการ Coder Kids (4 กิจกรรม · 4 ตัวชี้วัด)</span>
                   </button>
                 )}
                 {(viewRoleMode === 'teacher' || isAdmin || isTeacherAuthorized) ? (
@@ -2235,15 +2171,7 @@ export const Header: React.FC<HeaderProps> = ({
                         onClick={() => handleAction(onOpenLuckyWheel)}
                         className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-100/60 flex items-center justify-between"
                       >
-                        <span>13. 🎯 วงล้อสุ่มชื่อ &amp; จัดกลุ่ม (Lucky Wheel)</span>
-                      </button>
-                    )}
-                    {onOpenHomeworkDropzone && (
-                      <button
-                        onClick={() => handleAction(onOpenHomeworkDropzone)}
-                        className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-100/60 flex items-center justify-between"
-                      >
-                        <span>14. 📂 โต๊ะตรวจการบ้าน &amp; ผลงานนักเรียน</span>
+                        <span>15. 🎯 วงล้อสุ่มชื่อ &amp; จัดกลุ่ม (Lucky Wheel)</span>
                       </button>
                     )}
                     {onOpenClassroomStats && (
@@ -2251,7 +2179,7 @@ export const Header: React.FC<HeaderProps> = ({
                         onClick={() => handleAction(onOpenClassroomStats)}
                         className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100/60 flex items-center justify-between"
                       >
-                        <span>📊 สรุปภาพรวมนักเรียนทั้งห้องเรียน (สถิติ &amp; ดูแลพิเศษ)</span>
+                        <span>16. 📊 สรุปภาพรวมนักเรียนทั้งห้องเรียน</span>
                       </button>
                     )}
                     {onOpenTeacherMastery && (
@@ -2259,7 +2187,7 @@ export const Header: React.FC<HeaderProps> = ({
                         onClick={() => handleAction(onOpenTeacherMastery)}
                         className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/60 flex items-center justify-between"
                       >
-                        <span>15. 🎓 ศูนย์คุณครู ว 4.2 &amp; บันทึก ปพ.5</span>
+                        <span>17. 🎓 ศูนย์คุณครู ว 4.2 &amp; บันทึก ปพ.5</span>
                       </button>
                     )}
                     {onOpenAssessmentReport && (
@@ -2267,7 +2195,7 @@ export const Header: React.FC<HeaderProps> = ({
                         onClick={() => handleAction(onOpenAssessmentReport)}
                         className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-purple-700 dark:text-purple-300 hover:bg-purple-100/60 flex items-center justify-between"
                       >
-                        <span>16. 📈 รายงานผลสัมฤทธิ์ ปพ.5 (CSV)</span>
+                        <span>18. 📈 รายงานผลสัมฤทธิ์ ปพ.5 (CSV)</span>
                       </button>
                     )}
                     {onOpenTeacherPlans && (
@@ -2275,7 +2203,7 @@ export const Header: React.FC<HeaderProps> = ({
                         onClick={() => handleAction(onOpenTeacherPlans)}
                         className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/60 flex items-center justify-between"
                       >
-                        <span>17. 👨‍🏫 แผนการจัดการเรียนรู้ (8 แผน ว 4.2)</span>
+                        <span>19. 👨‍🏫 แผนการจัดการเรียนรู้ (8 แผน ว 4.2)</span>
                       </button>
                     )}
                     {onOpenParentTeacherKit && (
@@ -2283,7 +2211,7 @@ export const Header: React.FC<HeaderProps> = ({
                         onClick={() => handleAction(onOpenParentTeacherKit)}
                         className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-100/60 flex items-center justify-between"
                       >
-                        <span>18. 🖨️ ชุดพิมพ์ใบงาน QR &amp; คู่มือผู้ปกครอง</span>
+                        <span>20. 🖨️ ชุดพิมพ์ใบงาน QR &amp; คู่มือผู้ปกครอง</span>
                       </button>
                     )}
                     {onOpenGasExport && (
@@ -2291,7 +2219,7 @@ export const Header: React.FC<HeaderProps> = ({
                         onClick={() => handleAction(onOpenGasExport)}
                         className="w-full text-left p-2.5 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/60 flex items-center justify-between"
                       >
-                        <span>19. 📤 ส่งออกโค้ดสำหรับ GAS</span>
+                        <span>21. 📤 ส่งออกโค้ดสำหรับ GAS</span>
                       </button>
                     )}
                   </>

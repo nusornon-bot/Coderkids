@@ -163,6 +163,11 @@ export const clearSheetsWriteToken = (): void => {
   cachedSheetsTokenObtainedAt = 0;
 };
 
+const getCachedSheetsTokenSync = (): string | null => {
+  if (!hasSheetsWriteToken()) return null;
+  return cachedSheetsAccessToken;
+};
+
 /** @internal Used by unit tests to seed or clear in-memory Sheets write token */
 export const __setSheetsWriteTokenForTest = (token: string | null): void => {
   cachedSheetsAccessToken = token;
@@ -337,25 +342,38 @@ export const googleSignIn = async (
     };
   } catch (error: any) {
     if (
+      error?.code === 'auth/popup-blocked' ||
+      error?.message?.includes('popup-blocked') ||
+      error?.message?.includes('auth/popup-blocked')
+    ) {
+      console.warn('Google Sign-In popup blocked by browser/iframe.');
+      const blockedErr: any = new Error(
+        'เบราว์เซอร์หรือหน้าต่างฝังตัว (Iframe) บล็อกการเปิดป๊อปอัป Google Sign-In (auth/popup-blocked) กรุณากดอนุญาตป๊อปอัป (Pop-ups) ที่แถบ URL ด้านบน หรือเปิดแอปในแท็บใหม่แล้วกดเข้าสู่ระบบอีกครั้ง'
+      );
+      blockedErr.code = 'auth/popup-blocked';
+      throw blockedErr;
+    }
+    if (
       error?.code === 'auth/popup-closed-by-user' ||
       error?.code === 'auth/cancelled-popup-request' ||
       error?.code === 'auth/user-cancelled' ||
       error?.message?.includes('popup-closed-by-user') ||
       error?.message?.includes('cancelled-popup-request')
     ) {
+      console.warn('Google Sign-In popup closed or cancelled:', error?.code || error?.message);
       const closedErr: any = new Error(
         'หน้าต่างล็อกอิน Google ถูกปิด หรือติดหน้าจอ "403: access_denied (แอปนี้อยู่ระหว่างการทดสอบ)"'
       );
       closedErr.code = 'auth/popup-closed-by-user';
       throw closedErr;
     }
-    console.error('Google Sign-In Error:', error);
     if (
       error?.code === 'auth/unauthorized-domain' ||
       error?.message?.includes('auth/unauthorized-domain') ||
       error?.message?.includes('unauthorized-domain')
     ) {
       const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+      console.warn('Google Sign-In unauthorized domain:', currentHost);
       const customErr: any = new Error(
         `โดเมน "${currentHost}" ยังไม่ได้รับอนุญาตใน Firebase Authentication (auth/unauthorized-domain)`
       );
@@ -363,6 +381,7 @@ export const googleSignIn = async (
       customErr.hostname = currentHost;
       throw customErr;
     }
+    console.error('Google Sign-In Error:', error);
     throw error;
   } finally {
     isSigningIn = false;
@@ -378,8 +397,9 @@ export const connectTeacherSheetsScope = async (): Promise<{ success: boolean; t
 };
 
 export const ensureSheetsWriteTokenInteractive = async (): Promise<string> => {
-  if (hasSheetsWriteToken() && cachedSheetsAccessToken) {
-    return cachedSheetsAccessToken;
+  const existing = getCachedSheetsTokenSync();
+  if (existing) {
+    return existing;
   }
   const connected = await connectTeacherSheetsScope();
   return connected.token;
@@ -623,7 +643,7 @@ export const addTeacherToGoogleSheet = async (
   teacherEmail: string,
   options?: { interactiveAuth?: boolean }
 ): Promise<{ success: boolean; sheetTitle: string; updatedRange?: string; directSheetWrite: boolean }> => {
-  let token = await getAccessToken();
+  let token: string | null = getCachedSheetsTokenSync();
   if (!token && options?.interactiveAuth) {
     token = await ensureSheetsWriteTokenInteractive();
   }
@@ -985,6 +1005,24 @@ export const saveProfileToGoogleSheet = async (
   const safeCompletedCount = Math.max(0, Math.min(4, Math.round(Number(completedCount) || 0)));
   const interactiveAuth = Boolean(options?.interactiveAuth);
 
+  // Acquire interactive OAuth token BEFORE any async fetch so the user-click gesture is preserved for signInWithPopup
+  let token: string | null = getCachedSheetsTokenSync();
+  let interactiveAuthPopupMessage: string | null = null;
+  if (!token && interactiveAuth) {
+    try {
+      token = await ensureSheetsWriteTokenInteractive();
+    } catch (authErr: any) {
+      if (
+        authErr?.code === 'auth/popup-blocked' ||
+        authErr?.code === 'auth/popup-closed-by-user'
+      ) {
+        interactiveAuthPopupMessage = authErr.message;
+      } else {
+        throw authErr;
+      }
+    }
+  }
+
   // 1. ส่งข้อมูลไปจัดเก็บที่ Express/Worker Server API เสมอ (พร้อม Relay เขียนลง Google Sheet หากเซิร์ฟเวอร์มี Bridge Token ที่ยังใช้งานได้)
   let relayedByServer = false;
   let relayedUpdatedRange = '';
@@ -1050,9 +1088,8 @@ export const saveProfileToGoogleSheet = async (
   });
 
   // 4. ตรวจสอบสิทธิ์ OAuth สำหรับเขียน Google Sheets จริง (เฉพาะ Token ที่มี scope spreadsheets)
-  let token = await getAccessToken();
-  if (!token && interactiveAuth) {
-    token = await ensureSheetsWriteTokenInteractive();
+  if (!token) {
+    token = await getAccessToken();
   }
 
   if (!token) {
@@ -1075,6 +1112,7 @@ export const saveProfileToGoogleSheet = async (
       directSheetWrite: false,
       requiresAuth: true,
       message:
+        interactiveAuthPopupMessage ||
         'ยังไม่ได้เชื่อมต่อสิทธิ์เขียน Google Sheets (สำรองข้อมูลในระบบแล้ว แต่ยังไม่ได้เขียนลง Google Sheet จริง — กรุณากดอนุญาตสิทธิ์ Google Sheets แล้วบันทึกอีกครั้ง)',
     };
   }
@@ -1469,7 +1507,7 @@ export const saveMultipleProfilesToGoogleSheet = async (
   userEmail: string = '',
   options?: SaveProfileSheetOptions
 ): Promise<{ success: boolean; count: number; sheetTitle: string; directSheetWrite: boolean }> => {
-  let token = await getAccessToken();
+  let token: string | null = getCachedSheetsTokenSync();
   if (!token && options?.interactiveAuth) {
     token = await ensureSheetsWriteTokenInteractive();
   }
@@ -1873,7 +1911,7 @@ export const batchSyncLogsToGoogleSheet = async (
   spreadsheetId: string = TARGET_SPREADSHEET_ID,
   options?: SaveProfileSheetOptions
 ): Promise<{ success: boolean; count: number; directSheetWrite: boolean; message: string }> => {
-  let token = await getAccessToken();
+  let token: string | null = getCachedSheetsTokenSync();
   if (!token && options?.interactiveAuth) {
     token = await ensureSheetsWriteTokenInteractive();
   }
@@ -2106,7 +2144,27 @@ export const syncAllToGoogleSheet = async (
   spreadsheetId: string = TARGET_SPREADSHEET_ID,
   profiles: UserProfile[] = []
 ): Promise<UniversalSyncResult> => {
-  // 1. สำรองข้อมูลนักเรียนลงเซิร์ฟเวอร์ API เสมอ
+  // 1. ตรวจสอบและขอสิทธิ์ OAuth Token ทันทีตั้งแต่ต้นฟังก์ชัน (ก่อน await fetch ใดๆ เพื่อรักษา User Gesture สำหรับ signInWithPopup)
+  let token: string | null = getCachedSheetsTokenSync();
+  let popupAuthErrorMsg: string | null = null;
+
+  if (!token) {
+    try {
+      const signInRes = await googleSignIn(true);
+      token = signInRes?.accessToken || null;
+    } catch (authErr: any) {
+      if (
+        authErr?.code === 'auth/popup-blocked' ||
+        authErr?.code === 'auth/popup-closed-by-user'
+      ) {
+        popupAuthErrorMsg = authErr.message;
+      } else {
+        console.warn('Google Sign-In for Sheets sync:', authErr);
+      }
+    }
+  }
+
+  // 2. สำรองข้อมูลนักเรียนลงเซิร์ฟเวอร์ API เสมอ
   let serverSavedCount = 0;
   try {
     const authHeaders = await getFirebaseAuthHeaders();
@@ -2141,19 +2199,6 @@ export const syncAllToGoogleSheet = async (
     console.warn('Backup profiles to server warning:', e);
   }
 
-  // 2. ตรวจสอบ OAuth Token สำหรับเขียนลง Google Sheets API
-  let token = await getAccessToken();
-
-  // หากยังไม่มี Token ให้ขอสิทธิ์ผ่าน Google Sign-In พร้อม Spreadsheets Scope
-  if (!token) {
-    try {
-      const signInRes = await googleSignIn(true);
-      token = signInRes?.accessToken || null;
-    } catch (authErr) {
-      console.warn('Google Sign-In for Sheets sync:', authErr);
-    }
-  }
-
   if (!token) {
     return {
       success: false,
@@ -2161,7 +2206,9 @@ export const syncAllToGoogleSheet = async (
       requiresAuth: true,
       studentsCount: 0,
       logsCount: 0,
-      message: `⚠️ ยังไม่ได้รับสิทธิ์เชื่อมต่อ Google Sheets กรุณากดลงชื่อเข้าใช้ด้วยบัญชี Google และอนุญาตสิทธิ์ Google Sheets เพื่อบันทึกข้อมูลลงชีต`,
+      message:
+        popupAuthErrorMsg ||
+        `⚠️ ยังไม่ได้รับสิทธิ์เชื่อมต่อ Google Sheets กรุณากดลงชื่อเข้าใช้ด้วยบัญชี Google และอนุญาตสิทธิ์ Google Sheets เพื่อบันทึกข้อมูลลงชีต`,
     };
   }
 

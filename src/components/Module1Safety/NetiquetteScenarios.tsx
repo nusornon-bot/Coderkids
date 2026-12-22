@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { NETIQUETTE_SCENARIOS } from '../../data/learningData.ts';
 import { CheckCircle2, AlertCircle, RotateCcw, ArrowRight } from 'lucide-react';
+import { AudioReaderButton } from '../AudioReaderButton.tsx';
 
 interface NetiquetteScenariosProps {
   addPoints: (points: number, scenarioId?: string) => void;
@@ -97,7 +98,14 @@ export const NetiquetteScenarios: React.FC<NetiquetteScenariosProps> = ({
       {/* Active Scenario Card */}
       <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200 space-y-5">
         <div>
-          <h4 className="text-base font-bold text-slate-900 mb-2">{activeScenario.title}</h4>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h4 className="text-base font-bold text-slate-900">{activeScenario.title}</h4>
+            <AudioReaderButton
+              size="sm"
+              label="ฟังสถานการณ์"
+              textToRead={`${activeScenario.title}. ${activeScenario.situation}`}
+            />
+          </div>
           <p className="text-sm text-slate-700 bg-white p-4 rounded-xl border border-slate-200 leading-relaxed">
             {activeScenario.situation}
           </p>

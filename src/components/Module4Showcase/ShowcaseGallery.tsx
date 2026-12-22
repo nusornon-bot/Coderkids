@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { matchesFlexibleSearch } from '../../utils/studentSearchUtils.ts';
+import { buildPaginationItems } from '../../utils/leaderboardUtils.ts';
 import { ShowcaseProject, ShowcaseRubricEvaluation, ProjectStage } from '../../types/index.ts';
 import { PROJECT_STAGES_CONFIG } from '../../data/learningData.ts';
 import {
@@ -13,7 +14,10 @@ import {
   PencilRuler,
   CheckCircle2,
   ArrowRight,
+  ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Search,
   Info,
   TrendingUp,
@@ -237,6 +241,8 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
   const [selectedDetailProject, setSelectedDetailProject] = useState<ShowcaseProject | null>(null);
   const [rubricProjectId, setRubricProjectId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const gridSectionRef = useRef<HTMLDivElement | null>(null);
 
   const activeRubricProject = useMemo(() => {
     if (!rubricProjectId) return null;
@@ -376,6 +382,30 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
       searchQuery,
     });
   }, [projects, filterCategory, filterStage, selectedTags, searchQuery]);
+
+  const SHOWCASE_PAGE_SIZE = 15;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / SHOWCASE_PAGE_SIZE));
+  const safeCurrentPage = Math.max(1, Math.min(totalPages, currentPage));
+  const pageStartIdx = (safeCurrentPage - 1) * SHOWCASE_PAGE_SIZE;
+  const paginatedProjects = useMemo(
+    () => filtered.slice(pageStartIdx, pageStartIdx + SHOWCASE_PAGE_SIZE),
+    [filtered, pageStartIdx]
+  );
+  const paginationItems = useMemo(
+    () => buildPaginationItems(safeCurrentPage, totalPages),
+    [safeCurrentPage, totalPages]
+  );
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filterCategory, filterStage, selectedTags, searchQuery]);
+
+  const handleChangePage = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(totalPages, nextPage));
+    soundEffects.playClick();
+    setCurrentPage(clamped);
+    gridSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   // Stage helper info
   const getStageMeta = (stage: ProjectStage) => {
@@ -881,8 +911,24 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filtered.map((proj) => {
+        <div ref={gridSectionRef} className="space-y-5 scroll-mt-24">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 tabular-nums">
+            <span>
+              แสดงผลงานลำดับที่{' '}
+              <strong className="text-slate-800">
+                {pageStartIdx + 1}–{Math.min(pageStartIdx + paginatedProjects.length, filtered.length)}
+              </strong>{' '}
+              จากทั้งหมด <strong className="text-slate-800">{filtered.length}</strong> ผลงาน (หน้าละ {SHOWCASE_PAGE_SIZE} ผลงาน)
+            </span>
+            {totalPages > 1 && (
+              <span>
+                หน้า <strong className="text-slate-800">{safeCurrentPage}</strong> / {totalPages}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {paginatedProjects.map((proj) => {
             const isLiked = likedProjectIds.includes(proj.id);
             const stage = getProjectStage(proj);
             const stageMeta = getStageMeta(stage);
@@ -1256,6 +1302,81 @@ export const ShowcaseGallery: React.FC<ShowcaseGalleryProps> = ({
               </div>
             );
           })}
+          </div>
+
+          {totalPages > 1 && (
+            <div className="pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-slate-100 text-xs">
+              <div className="text-slate-500 tabular-nums">
+                แสดงผลงานลำดับที่{' '}
+                <strong className="text-slate-700">
+                  {pageStartIdx + 1}–{Math.min(pageStartIdx + paginatedProjects.length, filtered.length)}
+                </strong>{' '}
+                จาก <strong className="text-slate-700">{filtered.length}</strong> ผลงาน · หน้า {safeCurrentPage} / {totalPages}
+              </div>
+
+              <nav aria-label="แบ่งหน้าคลังผลงานสร้างสรรค์" className="flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => handleChangePage(1)}
+                  disabled={safeCurrentPage <= 1}
+                  aria-label="หน้าแรก"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                >
+                  <ChevronsLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangePage(safeCurrentPage - 1)}
+                  disabled={safeCurrentPage <= 1}
+                  className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>ก่อนหน้า</span>
+                </button>
+
+                {paginationItems.map((item, idx) =>
+                  item === 'ellipsis' ? (
+                    <span key={`showcase_ellipsis_${idx}`} className="px-1.5 text-slate-400 select-none">
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => handleChangePage(item)}
+                      aria-current={item === safeCurrentPage ? 'page' : undefined}
+                      className={`min-w-8 h-8 px-2 rounded-lg font-mono font-bold tabular-nums transition-colors cursor-pointer ${
+                        item === safeCurrentPage
+                          ? 'bg-indigo-600 text-white border border-indigo-600 shadow-xs'
+                          : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {item}
+                    </button>
+                  )
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleChangePage(safeCurrentPage + 1)}
+                  disabled={safeCurrentPage >= totalPages}
+                  className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <span>ถัดไป</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangePage(totalPages)}
+                  disabled={safeCurrentPage >= totalPages}
+                  aria-label="หน้าสุดท้าย"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                >
+                  <ChevronsRight className="w-3.5 h-3.5" />
+                </button>
+              </nav>
+            </div>
+          )}
         </div>
       )}
 

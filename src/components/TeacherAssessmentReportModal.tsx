@@ -52,6 +52,7 @@ interface TeacherAssessmentReportModalProps {
     codingLab?: boolean;
     showcase?: boolean;
   };
+  claimedActivities?: readonly string[];
   onOpenTeacherMastery?: () => void;
 }
 
@@ -62,6 +63,7 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
   profiles,
   currentPoints,
   moduleProgress,
+  claimedActivities,
   onOpenTeacherMastery,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -83,6 +85,7 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
           profiles,
           currentPoints,
           moduleProgress,
+          claimedActivities,
           examHistory: localExams,
           writeBackToGoogleSheets,
         });
@@ -94,6 +97,7 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
           profiles,
           currentPoints,
           moduleProgress,
+          claimedActivities,
           examHistory: localExams,
         });
         setStudents(local);
@@ -101,7 +105,7 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
         setIsSyncing(false);
       }
     },
-    [currentProfile, profiles, currentPoints, moduleProgress]
+    [currentProfile, profiles, currentPoints, moduleProgress, claimedActivities]
   );
 
   useEffect(() => {
@@ -111,11 +115,12 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
       profiles,
       currentPoints,
       moduleProgress,
+      claimedActivities,
       examHistory: loadExamHistory(),
     });
     setStudents(immediate);
     void handleCloudSync(false);
-  }, [isOpen, currentProfile, profiles, currentPoints, moduleProgress, handleCloudSync]);
+  }, [isOpen, currentProfile, profiles, currentPoints, moduleProgress, claimedActivities, handleCloudSync]);
 
   // Listen for real-time updates from TeacherMasteryPortal
   useEffect(() => {
@@ -231,6 +236,7 @@ export const TeacherAssessmentReportModal: React.FC<TeacherAssessmentReportModal
           baseRecord: s,
           points: s.isCurrentActiveUser ? (currentPoints ?? s.points) : s.points,
           moduleProgress: s.isCurrentActiveUser ? moduleProgress : s.completedModules,
+          claimedActivities: s.isCurrentActiveUser ? claimedActivities : s.claimedActivities,
           examHistory: s.isCurrentActiveUser ? examHistory : s.examAttempts,
           attendanceCount: s.streakDays,
         })

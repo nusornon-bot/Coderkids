@@ -267,6 +267,7 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
     text: string;
     type: 'success' | 'error' | 'info' | 'warning';
     showConnectSheetsCta?: boolean;
+    showOpenNewTabCta?: boolean;
   } | null>(null);
 
   // Live Google Sheets OAuth write-scope status (in-memory only)
@@ -498,6 +499,18 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
       loadSheetInspectionData();
     } catch (err: any) {
       if (
+        err?.code === 'auth/popup-blocked' ||
+        err?.message?.includes('popup-blocked') ||
+        err?.message?.includes('auth/popup-blocked')
+      ) {
+        setStatusMsg({
+          text: 'เบราว์เซอร์หรือหน้าต่างฝังตัวบล็อกป๊อปอัป Google Sign-In — กรุณาอนุญาตป๊อปอัปที่แถบ URL ด้านบน หรือเปิดแอปในแท็บใหม่แล้วลองเข้าสู่ระบบอีกครั้ง',
+          type: 'warning',
+          showOpenNewTabCta: true,
+        });
+        return;
+      }
+      if (
         err?.code === 'auth/popup-closed-by-user' ||
         err?.code === 'auth/cancelled-popup-request' ||
         err?.code === 'auth/user-cancelled' ||
@@ -510,7 +523,6 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
         });
         return;
       }
-      console.error(err);
 
       const isUnauthorizedDomain =
         err?.code === 'auth/unauthorized-domain' ||
@@ -524,6 +536,7 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
           type: 'error',
         });
       } else {
+        console.warn('Profile Google login error:', err);
         setStatusMsg({
           text: err.message || 'การเข้าสู่ระบบขัดข้อง กรุณาลองใหม่อีกครั้ง',
           type: 'error',
@@ -943,12 +956,19 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
 
       loadSheetInspectionData();
     } catch (err: any) {
-      console.error(err);
+      const isPopupBlocked =
+        err?.code === 'auth/popup-blocked' || err?.message?.includes('popup-blocked');
+      if (!isPopupBlocked) {
+        console.warn('Sync single student warning:', err);
+      }
       setHasSheetsAuth(hasSheetsWriteToken());
       setStatusMsg({
-        text: `บันทึกลงแท็บ Students ไม่สำเร็จ: ${err.message || 'โปรดตรวจสอบการอนุญาตสิทธิ์ Google Sheets และสิทธิ์ Editor ของไฟล์ชีต'}`,
-        type: 'error',
-        showConnectSheetsCta: true,
+        text: isPopupBlocked
+          ? err.message
+          : `บันทึกลงแท็บ Students ไม่สำเร็จ: ${err.message || 'โปรดตรวจสอบการอนุญาตสิทธิ์ Google Sheets และสิทธิ์ Editor ของไฟล์ชีต'}`,
+        type: isPopupBlocked ? 'warning' : 'error',
+        showConnectSheetsCta: isEffectiveAdmin,
+        showOpenNewTabCta: isPopupBlocked,
       });
     } finally {
       setIsSyncing(false);
@@ -1004,12 +1024,17 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
 
       loadSheetInspectionData();
     } catch (err: any) {
-      console.error(err);
+      const isPopupBlocked =
+        err?.code === 'auth/popup-blocked' || err?.message?.includes('popup-blocked');
+      if (!isPopupBlocked) {
+        console.warn('Batch sync students warning:', err);
+      }
       setHasSheetsAuth(hasSheetsWriteToken());
       setStatusMsg({
-        text: `บันทึกลงแท็บ Students ไม่สำเร็จ: ${err.message}`,
-        type: 'error',
+        text: isPopupBlocked ? err.message : `บันทึกลงแท็บ Students ไม่สำเร็จ: ${err.message}`,
+        type: isPopupBlocked ? 'warning' : 'error',
         showConnectSheetsCta: true,
+        showOpenNewTabCta: isPopupBlocked,
       });
     } finally {
       setIsBatchSyncing(false);
@@ -1070,10 +1095,13 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
         loadSheetInspectionData();
       }
     } catch (err: any) {
+      const isPopupBlocked =
+        err?.code === 'auth/popup-blocked' || err?.message?.includes('popup-blocked');
       setHasSheetsAuth(hasSheetsWriteToken());
       setStatusMsg({
-        text: `เชื่อมต่อสิทธิ์ชีตไม่สำเร็จ: ${err.message}`,
-        type: 'error',
+        text: isPopupBlocked ? err.message : `เชื่อมต่อสิทธิ์ชีตไม่สำเร็จ: ${err.message}`,
+        type: isPopupBlocked ? 'warning' : 'error',
+        showOpenNewTabCta: isPopupBlocked,
       });
     } finally {
       setIsConnectingSheets(false);
@@ -1647,6 +1675,17 @@ export const ProfileManagementView: React.FC<ProfileManagementViewProps> = ({
             <span>{statusMsg.text}</span>
           </div>
           <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+            {statusMsg.showOpenNewTabCta && typeof window !== 'undefined' && (
+              <a
+                href={window.location.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-bold shadow-xs transition-all"
+              >
+                <span>เปิดในแท็บใหม่</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
             {statusMsg.showConnectSheetsCta && isEffectiveAdmin && (
               <button
                 type="button"

@@ -3,7 +3,9 @@
  * Used across Coder Kids lessons to narrate explanations, instructions, and feedback
  */
 
-export const speakThai = (text: string, onEnd?: () => void): boolean => {
+import { getSavedSpeechRateValue } from './speechUtils.ts';
+
+export const speakThai = (text: string, onEnd?: () => void, customRate?: number): boolean => {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     console.warn('Speech synthesis is not supported on this browser.');
     return false;
@@ -23,7 +25,7 @@ export const speakThai = (text: string, onEnd?: () => void): boolean => {
 
     const utterance = new SpeechSynthesisUtterance(cleanText);
     utterance.lang = 'th-TH';
-    utterance.rate = 0.95; // comfortable pace for young learners
+    utterance.rate = typeof customRate === 'number' ? customRate : getSavedSpeechRateValue();
     utterance.pitch = 1.05; // cheerful tone
 
     const voices = window.speechSynthesis.getVoices();

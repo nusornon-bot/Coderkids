@@ -33,6 +33,7 @@ interface StudentReportCardModalProps {
     codingLab?: boolean;
     showcase?: boolean;
   };
+  claimedActivities?: readonly string[];
   showcaseProjects?: readonly ShowcaseProject[];
   onOpenParentSummary?: () => void;
 }
@@ -56,6 +57,7 @@ export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
   profile,
   points,
   moduleProgress,
+  claimedActivities,
   showcaseProjects,
   onOpenParentSummary,
 }) => {
@@ -75,6 +77,7 @@ export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
     currentProfile: profile,
     currentPoints: points,
     moduleProgress,
+    claimedActivities,
     examHistory,
   });
   const activeRecord = roster.find((r) => r.isCurrentActiveUser) || roster[0];
@@ -103,7 +106,7 @@ export const StudentReportCardModal: React.FC<StudentReportCardModalProps> = ({
       ? activeRecord.showcaseScore
       : Math.round((liveCompetencies.showcase / 100) * 20);
   const totalScore = pdpaScore + logicScore + codingScore + showcaseScore;
-  const gradeTag = activeRecord?.gradeLevelTag ?? 'ป.5';
+  const gradeTag = activeRecord?.gradeLevelTag ?? 'ป.4';
 
   const safetyPct = Math.round((pdpaScore / 25) * 100);
   const logicPct = Math.round((logicScore / 25) * 100);

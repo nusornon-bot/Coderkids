@@ -30,6 +30,10 @@ import {
   printElementInIframe,
   printHtmlDocument,
 } from '../utils/printDocument.ts';
+import { buildBatchQrPassSheetHtml } from '../utils/classroomOperations.ts';
+import { getImmediatePorPor5Roster } from '../utils/porPor5SyncStore.ts';
+import { loadClassroomPolicy } from '../utils/classroomPolicyStore.ts';
+import { enqueueOfflineSyncItem } from '../utils/offlineSyncQueue.ts';
 
 interface StudentQRPassModalProps {
   isOpen: boolean;
@@ -248,20 +252,41 @@ export const StudentQRPassModal: React.FC<StudentQRPassModalProps> = ({
       );
       setScannerMessage(`✓ เช็คชื่อ ${candidate.studentName} (${candidate.studentId}) สำเร็จ!`);
 
-      if (isCloudFirestoreReadyForUser()) {
+      const attendancePayload = {
+        roomCode: cleanRoomCode,
+        studentId: candidate.studentId,
+        studentName: candidate.studentName,
+        grade: candidate.grade || cleanGrade,
+        status: 'present' as const,
+        method: candidate.method,
+        bonusPoints: 10,
+      };
+      if (isCloudFirestoreReadyForUser() && navigator.onLine) {
         try {
-          await recordClassroomAttendanceInFirestore({
-            roomCode: cleanRoomCode,
-            studentId: candidate.studentId,
-            studentName: candidate.studentName,
-            grade: candidate.grade || cleanGrade,
-            status: 'present',
-            method: candidate.method,
-            bonusPoints: 10,
-          });
+          const ok = await recordClassroomAttendanceInFirestore(attendancePayload);
+          if (!ok) {
+            enqueueOfflineSyncItem({
+              type: 'classroom_attendance',
+              dedupeKey: `att_${cleanRoomCode}_${candidate.studentId}`,
+              label: `เช็คชื่อ ${candidate.studentName}`,
+              payload: attendancePayload as unknown as Record<string, unknown>,
+            });
+          }
         } catch {
-          // Local check-in still retained cleanly
+          enqueueOfflineSyncItem({
+            type: 'classroom_attendance',
+            dedupeKey: `att_${cleanRoomCode}_${candidate.studentId}`,
+            label: `เช็คชื่อ ${candidate.studentName}`,
+            payload: attendancePayload as unknown as Record<string, unknown>,
+          });
         }
+      } else {
+        enqueueOfflineSyncItem({
+          type: 'classroom_attendance',
+          dedupeKey: `att_${cleanRoomCode}_${candidate.studentId}`,
+          label: `เช็คชื่อ ${candidate.studentName}`,
+          payload: attendancePayload as unknown as Record<string, unknown>,
+        });
       }
     },
     [appendScanLog, cleanGrade, cleanRoomCode]
@@ -458,6 +483,47 @@ export const StudentQRPassModal: React.FC<StudentQRPassModalProps> = ({
     if (!manualInput.trim()) return;
     await handleParsedQrValue(manualInput.trim(), 'manual_teacher');
     setManualInput('');
+  };
+
+  const handlePrintBatchQrSheet = async () => {
+    soundEffects.play('click');
+    const sourceList =
+      students.length > 0
+        ? students.map((s) => ({
+            studentId: s.code,
+            name: s.name,
+            gradeRoom: s.grade,
+            avatar: s.avatar,
+          }))
+        : getImmediatePorPor5Roster({}).map((s) => ({
+            studentId: s.studentId,
+            name: s.name,
+            gradeRoom: s.fullGradeText,
+            avatar: s.avatarEmoji,
+          }));
+
+    const finalList =
+      sourceList.length > 0
+        ? sourceList
+        : SAMPLE_STUDENTS.map((s) => ({
+            studentId: s.code,
+            name: s.name,
+            gradeRoom: s.grade,
+            avatar: s.avatar,
+          }));
+
+    const policy = loadClassroomPolicy();
+    const html = await buildBatchQrPassSheetHtml({
+      students: finalList,
+      roomCode: cleanRoomCode,
+      academicYear: policy.academicYear,
+    });
+    printHtmlDocument({
+      title: `บัตร QR Pass นักเรียนทั้งห้อง ${cleanRoomCode}`,
+      orientation: 'portrait',
+      marginMm: 10,
+      html,
+    });
   };
 
   const handlePrint = () => {
@@ -755,11 +821,18 @@ export const StudentQRPassModal: React.FC<StudentQRPassModalProps> = ({
                 </div>
 
                 {/* Attendance Roster */}
-                <div className="flex items-center justify-between text-xs text-slate-400">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
                   <span className="font-bold text-white">
-                    รายชื่อการเช็คชื่อห้อง {cleanRoomCode}
+                    รายชื่อการเช็คชื่อห้อง {cleanRoomCode} ({students.length} คน)
                   </span>
-                  <span>{students.length} คน</span>
+                  <button
+                    type="button"
+                    onClick={() => void handlePrintBatchQrSheet()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    <Printer className="w-3.5 h-3.5 shrink-0" />
+                    <span>พิมพ์บัตร QR ทั้งห้อง (8 ใบ/หน้า A4)</span>
+                  </button>
                 </div>
 
                 {students.length === 0 ? (

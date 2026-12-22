@@ -21,7 +21,26 @@ import {
   upsertPublicLeaderboardInFirestore,
   listVirtualClassroomAssignmentsFromFirestore,
   submitVirtualClassroomHomeworkInFirestore,
+  subscribeClassroomPolicyFromFirestore,
+  saveClassroomPolicyToFirestore,
+  saveVirtualClassroomPollVoteToFirestore,
+  recordClassroomAttendanceInFirestore,
+  savePorPor5RecordsToFirestore,
 } from './services/firestoreService.ts';
+import {
+  CLASSROOM_POLICY_EVENT,
+  ClassroomPolicyConfig,
+  getAreaLabelThai,
+  isAreaLockedForLearner,
+  isLabVisibleForLearner,
+  loadClassroomPolicy,
+  saveClassroomPolicyLocal,
+} from './utils/classroomPolicyStore.ts';
+import {
+  enqueueOfflineSyncItem,
+  flushOfflineSyncQueue,
+  registerOfflineSyncExecutor,
+} from './utils/offlineSyncQueue.ts';
 import type { LabShowcaseDraft } from './utils/labExportBridge.ts';
 import type { OnboardingWizardResult } from './components/OnboardingWizardModal.tsx';
 import { normalizeVirtualRoomCode } from './utils/virtualClassroomSync.ts';
@@ -634,6 +653,9 @@ export default function App() {
     } catch {}
     return 'student';
   });
+  const [classroomPolicy, setClassroomPolicy] = useState<ClassroomPolicyConfig>(() =>
+    loadClassroomPolicy()
+  );
 
   // Member Login Gate State ("สมาชิกลงชื่อเข้าใช้งาน ก่อนเข้าบทเรียน")
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => {
@@ -851,11 +873,12 @@ export default function App() {
     setIsSyncing(true);
     soundEffects.play('tick');
     try {
+      const syncModuleProgress = !isTeacherModeActive ? effectiveModuleProgress : moduleProgress;
       const activeCompletedModulesCount = [
-        moduleProgress.safety,
-        moduleProgress.thinking,
-        moduleProgress.codingLab,
-        moduleProgress.showcase,
+        syncModuleProgress.safety,
+        syncModuleProgress.thinking,
+        syncModuleProgress.codingLab,
+        syncModuleProgress.showcase,
       ].filter(Boolean).length;
       const enrichedActiveProfile: UserProfile = {
         ...profile,
@@ -1106,12 +1129,60 @@ export default function App() {
     }
   };
 
+  const guardClassroomAccess = (areaOrLabKey: string, kind: 'area' | 'lab' = 'area'): boolean => {
+    if (isTeacherModeActive) return true;
+    const locked =
+      kind === 'area'
+        ? isAreaLockedForLearner(classroomPolicy, areaOrLabKey, false)
+        : !isLabVisibleForLearner(classroomPolicy, areaOrLabKey, false);
+    if (!locked) return true;
+    soundEffects.play('error');
+    const areaTitle = kind === 'area' ? getAreaLabelThai(areaOrLabKey) : 'ห้องแล็บเสริมนี้';
+    setCelebrationEvent({
+      id: `policy_lock_${areaOrLabKey}_${Date.now()}`,
+      type: 'custom',
+      title: '🔒 ครูล็อกไว้ชั่วคราวสำหรับคาบนี้',
+      subtitle: `${areaTitle} ถูกปิดกั้นชั่วคราวตามจังหวะการสอนของคุณครู — กลับมาเรียนภารกิจที่เปิดอยู่ก่อนนะ!`,
+      badgeEmoji: '🔒',
+    });
+    return false;
+  };
+
   // Lesson Access Gatekeeper ("สมาชิกลงชื่อเข้าใช้งาน ก่อนเข้าบทเรียน & จัดการโปรไฟล์")
   const handleNavigate = (moduleKey: string, subSection?: string) => {
     const protectedModules = ['safety', 'thinking', 'codingLab', 'showcase', 'classroom', 'profileManage', 'pdpaConsent'];
     if (!isLoggedIn && protectedModules.includes(moduleKey)) {
       setPendingDestinationModule(moduleKey);
       setIsLoginModalOpen(true);
+      return;
+    }
+    // Check Teacher Pacing Locks & Hidden Labs (bypassed in Teacher Mode)
+    const lockableAreas = ['safety', 'thinking', 'codingLab', 'showcase', 'examArena', 'fullMockOnet', 'onetBattle', 'classroomBattle', 'teamBattle'];
+    if (lockableAreas.includes(moduleKey) && !guardClassroomAccess(moduleKey, 'area')) {
+      return;
+    }
+    const labKeyMap: Record<string, string> = {
+      juniorPlayground: 'juniorPlayground',
+      codeTracer: 'codeTracer',
+      codeTyper: 'codeTyper',
+      pairArena: 'pairArena',
+      bugHunter: 'bugHunter',
+      mazeRunner: 'mazeRunner',
+      binaryLab: 'binaryLab',
+      microbitMusic: 'microbitMusic',
+      luckyWheel: 'luckyWheel',
+      heroCards: 'heroCards',
+      kidsAIStudio: 'kidsAIStudio',
+      kidsAILab: 'kidsAIStudio',
+      aiPromptLab: 'kidsAIStudio',
+      stemProjects: 'stemProjects',
+      microbitDataLogger: 'microbitDataLogger',
+      digitalLibrary: 'digitalLibrary',
+      worksheets: 'unpluggedWorksheets',
+      buddySystem: 'buddySystem',
+      avatarShop: 'avatarShop',
+    };
+    if (labKeyMap[moduleKey] && !guardClassroomAccess(labKeyMap[moduleKey], 'lab')) {
       return;
     }
     if (moduleKey === 'certificate') {
@@ -2557,7 +2628,7 @@ export default function App() {
         console.warn('Firestore profile sync skipped:', err);
       });
       const syncModuleProgress = !isTeacherModeActive ? effectiveModuleProgress : moduleProgress;
-      saveUserProgressToFirestore({
+      const progressPayload = {
         points,
         moduleProgress: syncModuleProgress,
         unlockedRewardIds: profile.unlockedRewardIds || [],
@@ -2565,9 +2636,36 @@ export default function App() {
         unlockedBadgeIds,
         enrolledClassroomCode: profile.enrolledClassroomCode,
         todayGoal,
-      }).catch((err) => {
-        console.warn('Firestore progress sync skipped:', err);
-      });
+      };
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        enqueueOfflineSyncItem({
+          type: 'user_progress',
+          dedupeKey: `progress_${user.uid}`,
+          label: 'ความก้าวหน้าและแต้มสะสมผู้เรียน',
+          payload: progressPayload as unknown as Record<string, unknown>,
+        });
+      } else {
+        saveUserProgressToFirestore(progressPayload)
+          .then((ok) => {
+            if (!ok) {
+              enqueueOfflineSyncItem({
+                type: 'user_progress',
+                dedupeKey: `progress_${user.uid}`,
+                label: 'ความก้าวหน้าและแต้มสะสมผู้เรียน',
+                payload: progressPayload as unknown as Record<string, unknown>,
+              });
+            }
+          })
+          .catch((err) => {
+            console.warn('Firestore progress sync queued offline:', err);
+            enqueueOfflineSyncItem({
+              type: 'user_progress',
+              dedupeKey: `progress_${user.uid}`,
+              label: 'ความก้าวหน้าและแต้มสะสมผู้เรียน',
+              payload: progressPayload as unknown as Record<string, unknown>,
+            });
+          });
+      }
       if (!isAdmin && profile.role !== 'admin') {
         const liveSkills = computeAuthenticCompetenciesFromTelemetry({
           moduleProgress: syncModuleProgress,
@@ -2613,6 +2711,81 @@ export default function App() {
     todayGoal,
     projects,
   ]);
+
+  // Live Classroom Pacing Policy Sync (Firestore + Local Event)
+  useEffect(() => {
+    const onLocalPolicy = (ev: Event) => {
+      const detail = (ev as CustomEvent<ClassroomPolicyConfig>).detail;
+      if (detail) setClassroomPolicy(detail);
+      else setClassroomPolicy(loadClassroomPolicy());
+    };
+    window.addEventListener(CLASSROOM_POLICY_EVENT, onLocalPolicy);
+
+    let unsubCloud = () => {};
+    if (isLoggedIn && auth.currentUser?.emailVerified) {
+      unsubCloud = subscribeClassroomPolicyFromFirestore((cloudPolicy) => {
+        if (cloudPolicy) {
+          const saved = saveClassroomPolicyLocal({
+            academicYear: cloudPolicy.academicYear,
+            guidedStudentModeDefault: cloudPolicy.guidedStudentModeDefault,
+            lockedModules: cloudPolicy.lockedModules as ClassroomPolicyConfig['lockedModules'],
+            hiddenLabs: cloudPolicy.hiddenLabs,
+            teacherNotice: cloudPolicy.teacherNotice,
+            pacingLabel: cloudPolicy.pacingLabel,
+          });
+          setClassroomPolicy(saved);
+        }
+      });
+    }
+
+    return () => {
+      window.removeEventListener(CLASSROOM_POLICY_EVENT, onLocalPolicy);
+      unsubCloud();
+    };
+  }, [isLoggedIn, firebaseUserEmail]);
+
+  // Register Persistent Offline Sync Queue Executors & Auto-Flush on Reconnect
+  useEffect(() => {
+    const unsubs = [
+      registerOfflineSyncExecutor('user_progress', async (item) => {
+        if (!auth.currentUser?.emailVerified) return false;
+        return saveUserProgressToFirestore(item.payload as any);
+      }),
+      registerOfflineSyncExecutor('classroom_policy', async (item) => {
+        if (!auth.currentUser?.emailVerified) return false;
+        return saveClassroomPolicyToFirestore(item.payload as any);
+      }),
+      registerOfflineSyncExecutor('poll_vote', async (item) => {
+        if (!auth.currentUser?.emailVerified) return false;
+        return saveVirtualClassroomPollVoteToFirestore(item.payload as any);
+      }),
+      registerOfflineSyncExecutor('classroom_attendance', async (item) => {
+        if (!auth.currentUser?.emailVerified) return false;
+        return Boolean(await recordClassroomAttendanceInFirestore(item.payload as any));
+      }),
+      registerOfflineSyncExecutor('porpor5_records', async (item) => {
+        if (!auth.currentUser?.emailVerified) return false;
+        const records = Array.isArray((item.payload as any).records) ? (item.payload as any).records : [];
+        if (records.length === 0) return true;
+        const saved = await savePorPor5RecordsToFirestore(records);
+        return saved > 0;
+      }),
+    ];
+
+    const triggerFlush = () => {
+      if (auth.currentUser?.emailVerified && navigator.onLine) {
+        void flushOfflineSyncQueue();
+      }
+    };
+
+    window.addEventListener('online', triggerFlush);
+    triggerFlush();
+
+    return () => {
+      window.removeEventListener('online', triggerFlush);
+      unsubs.forEach((fn) => fn());
+    };
+  }, [isLoggedIn, firebaseUserEmail]);
 
   const handleToggleAdmin = (newAdminState: boolean) => {
     const currentEmail = verifiedUserEmail;
@@ -3022,32 +3195,58 @@ export default function App() {
         onOpenProject2570={(tab: Project2570TabId = 'schedule') =>
           setProject2570Hub({ open: true, tab })
         }
-        onOpenUnpluggedWorksheets={() => setIsUnpluggedWorksheetsOpen(true)}
-        onOpenBugHunter={() => setIsBugHunterOpen(true)}
-        onOpenExamArena={() => setIsExamArenaOpen(true)}
+        onOpenUnpluggedWorksheets={() => {
+          if (guardClassroomAccess('unpluggedWorksheets', 'lab')) setIsUnpluggedWorksheetsOpen(true);
+        }}
+        onOpenBugHunter={() => {
+          if (guardClassroomAccess('bugHunter', 'lab')) setIsBugHunterOpen(true);
+        }}
+        onOpenExamArena={() => {
+          if (guardClassroomAccess('examArena', 'area')) setIsExamArenaOpen(true);
+        }}
         onOpenDigitalPassport={() => setIsDigitalPassportOpen(true)}
         onOpenTeacherPlans={() => setIsTeacherPlansOpen(true)}
         onOpenRubricModal={() => setIsRubricModalOpen(true)}
         onOpenParentTeacherKit={() => setIsParentTeacherKitOpen(true)}
-        onOpenClassroomBattle={() => setIsClassroomBattleOpen(true)}
-        onOpenOnetBattle={() => setIsOnetBattleOpen(true)}
-        onOpenCodeTyper={() => setIsCodeTyperOpen(true)}
-        onOpenPairArena={() => setIsPairArenaOpen(true)}
-        onOpenStemPacks={() => setIsStemPacksOpen(true)}
+        onOpenClassroomBattle={() => {
+          if (guardClassroomAccess('classroomBattle', 'area')) setIsClassroomBattleOpen(true);
+        }}
+        onOpenOnetBattle={() => {
+          if (guardClassroomAccess('onetBattle', 'area')) setIsOnetBattleOpen(true);
+        }}
+        onOpenCodeTyper={() => {
+          if (guardClassroomAccess('codeTyper', 'lab')) setIsCodeTyperOpen(true);
+        }}
+        onOpenPairArena={() => {
+          if (guardClassroomAccess('pairArena', 'lab')) setIsPairArenaOpen(true);
+        }}
+        onOpenStemPacks={() => {
+          if (guardClassroomAccess('stemProjects', 'lab')) setIsStemPacksOpen(true);
+        }}
         onOpenTeacherMastery={() => setIsTeacherMasteryOpen(true)}
         onOpenClassroomStats={() => setIsClassroomStatsOpen(true)}
-        onOpenHeroCards={() => setIsHeroCardsOpen(true)}
+        onOpenHeroCards={() => {
+          if (guardClassroomAccess('heroCards', 'lab')) setIsHeroCardsOpen(true);
+        }}
         onOpenSmartExam={() => setIsSmartExamOpen(true)}
         onOpenExamBattleHub={(section = 'practice') => setExamBattleHub({ open: true, section })}
-        onOpenCodeTracer={() => setIsCodeTracerOpen(true)}
+        onOpenCodeTracer={() => {
+          if (guardClassroomAccess('codeTracer', 'lab')) setIsCodeTracerOpen(true);
+        }}
         onOpenStudentQRPass={() => setIsStudentQRPassOpen(true)}
         isFocusMode={isFocusMode}
         onToggleFocusMode={() => setIsFocusMode((prev) => !prev)}
         onOpenQuickSearch={() => setIsQuickSearchOpen(true)}
-        onOpenLuckyWheel={() => setIsLuckyWheelOpen(true)}
-        onOpenMazeRunner={() => setIsMazeRunnerOpen(true)}
+        onOpenLuckyWheel={() => {
+          if (guardClassroomAccess('luckyWheel', 'lab')) setIsLuckyWheelOpen(true);
+        }}
+        onOpenMazeRunner={() => {
+          if (guardClassroomAccess('mazeRunner', 'lab')) setIsMazeRunnerOpen(true);
+        }}
         onOpenHomeworkDropzone={() => setIsHomeworkDropzoneOpen(true)}
-        onOpenAvatarShop={() => setIsAvatarShopOpen(true)}
+        onOpenAvatarShop={() => {
+          if (guardClassroomAccess('avatarShop', 'lab')) setIsAvatarShopOpen(true);
+        }}
         isProjectorMode={isProjectorMode}
         onToggleProjectorMode={() => setIsProjectorMode((prev) => !prev)}
         onTriggerSync={handleTriggerSync}
@@ -3144,25 +3343,45 @@ export default function App() {
             onOpenProject2570={(tab: Project2570TabId = 'schedule') =>
               setProject2570Hub({ open: true, tab })
             }
-            onOpenUnpluggedWorksheets={() => setIsUnpluggedWorksheetsOpen(true)}
-            onOpenBugHunter={() => setIsBugHunterOpen(true)}
-            onOpenExamArena={() => setIsExamArenaOpen(true)}
+            onOpenUnpluggedWorksheets={() => {
+              if (guardClassroomAccess('unpluggedWorksheets', 'lab')) setIsUnpluggedWorksheetsOpen(true);
+            }}
+            onOpenBugHunter={() => {
+              if (guardClassroomAccess('bugHunter', 'lab')) setIsBugHunterOpen(true);
+            }}
+            onOpenExamArena={() => {
+              if (guardClassroomAccess('examArena', 'area')) setIsExamArenaOpen(true);
+            }}
             onOpenDigitalPassport={() => setIsDigitalPassportOpen(true)}
             onOpenTeacherPlans={() => setIsTeacherPlansOpen(true)}
             onOpenRubricModal={() => setIsRubricModalOpen(true)}
             onOpenParentTeacherKit={() => setIsParentTeacherKitOpen(true)}
-            onOpenClassroomBattle={() => setIsClassroomBattleOpen(true)}
-            onOpenOnetBattle={() => setIsOnetBattleOpen(true)}
+            onOpenClassroomBattle={() => {
+              if (guardClassroomAccess('classroomBattle', 'area')) setIsClassroomBattleOpen(true);
+            }}
+            onOpenOnetBattle={() => {
+              if (guardClassroomAccess('onetBattle', 'area')) setIsOnetBattleOpen(true);
+            }}
             battlePoints={battlePointsState}
-            onOpenCodeTyper={() => setIsCodeTyperOpen(true)}
-            onOpenPairArena={() => setIsPairArenaOpen(true)}
-            onOpenStemPacks={() => setIsStemPacksOpen(true)}
+            onOpenCodeTyper={() => {
+              if (guardClassroomAccess('codeTyper', 'lab')) setIsCodeTyperOpen(true);
+            }}
+            onOpenPairArena={() => {
+              if (guardClassroomAccess('pairArena', 'lab')) setIsPairArenaOpen(true);
+            }}
+            onOpenStemPacks={() => {
+              if (guardClassroomAccess('stemProjects', 'lab')) setIsStemPacksOpen(true);
+            }}
             onOpenTeacherMastery={() => setIsTeacherMasteryOpen(true)}
             onOpenClassroomStats={() => setIsClassroomStatsOpen(true)}
-            onOpenHeroCards={() => setIsHeroCardsOpen(true)}
+            onOpenHeroCards={() => {
+              if (guardClassroomAccess('heroCards', 'lab')) setIsHeroCardsOpen(true);
+            }}
             onOpenSmartExam={() => setIsSmartExamOpen(true)}
             onOpenExamBattleHub={(section = 'practice') => setExamBattleHub({ open: true, section })}
-            onOpenCodeTracer={() => setIsCodeTracerOpen(true)}
+            onOpenCodeTracer={() => {
+              if (guardClassroomAccess('codeTracer', 'lab')) setIsCodeTracerOpen(true);
+            }}
             onOpenStudentQRPass={() => setIsStudentQRPassOpen(true)}
             addPoints={addPoints}
             isTeacherAuthorized={isTeacherAuthorized}
@@ -3174,11 +3393,14 @@ export default function App() {
             }}
             onOpenOnboarding={() => setIsOnboardingOpen(true)}
             onOpenParentSummary={() => setIsParentSummaryOpen(true)}
-            onOpenFullMockOnet={() => setIsFullMockOnetOpen(true)}
+            onOpenFullMockOnet={() => {
+              if (guardClassroomAccess('fullMockOnet', 'area')) setIsFullMockOnetOpen(true);
+            }}
             showcaseProjects={projects}
             claimedActivities={claimedActivities}
             curriculumGrade={activeCurriculumGrade}
             onChangeTeacherPreviewGrade={setTeacherPreviewGrade}
+            classroomPolicy={classroomPolicy}
           />
         )}
 
@@ -4045,6 +4267,7 @@ export default function App() {
             profiles={profiles}
             currentPoints={points}
             moduleProgress={effectiveModuleProgress}
+            claimedActivities={claimedActivities}
             onOpenTeacherMastery={() => setIsTeacherMasteryOpen(true)}
           />
         )}
@@ -4225,8 +4448,11 @@ export default function App() {
             currentProfile={profile}
             profiles={profiles}
             currentPoints={points}
-            moduleProgress={moduleProgress}
+            moduleProgress={effectiveModuleProgress}
+            claimedActivities={claimedActivities}
             onOpenAssessmentReport={() => setIsAssessmentReportOpen(true)}
+            classroomPolicy={classroomPolicy}
+            onPolicyChange={setClassroomPolicy}
           />
         )}
 
@@ -4237,7 +4463,8 @@ export default function App() {
             currentProfile={profile}
             profiles={profiles}
             currentPoints={points}
-            moduleProgress={moduleProgress}
+            moduleProgress={effectiveModuleProgress}
+            claimedActivities={claimedActivities}
             onOpenTeacherMastery={() => {
               setIsClassroomStatsOpen(false);
               setIsTeacherMasteryOpen(true);
@@ -4317,13 +4544,21 @@ export default function App() {
             onClose={() => setExamBattleHub((prev) => ({ ...prev, open: false }))}
             initialSection={examBattleHub.section}
             battlePoints={battlePointsState}
-            onOpenExamArena={() => setIsExamArenaOpen(true)}
-            onOpenFullMockOnet={() => setIsFullMockOnetOpen(true)}
+            onOpenExamArena={() => {
+              if (guardClassroomAccess('examArena', 'area')) setIsExamArenaOpen(true);
+            }}
+            onOpenFullMockOnet={() => {
+              if (guardClassroomAccess('fullMockOnet', 'area')) setIsFullMockOnetOpen(true);
+            }}
             onOpenSmartExam={() => setIsSmartExamOpen(true)}
             onOpenBebras={() => setIsBebrasSimulatorOpen(true)}
             onOpenDailyMicroChallenge={() => setIsDailyChallengeOpen(true)}
-            onOpenOnetBattle={() => setIsOnetBattleOpen(true)}
-            onOpenClassroomBattle={() => setIsClassroomBattleOpen(true)}
+            onOpenOnetBattle={() => {
+              if (guardClassroomAccess('onetBattle', 'area')) setIsOnetBattleOpen(true);
+            }}
+            onOpenClassroomBattle={() => {
+              if (guardClassroomAccess('classroomBattle', 'area')) setIsClassroomBattleOpen(true);
+            }}
             onOpenLiveQuizBattle={() => setIsLiveQuizBattleOpen(true)}
             onOpenTeamBattle={() => handleNavigate('teamBattle')}
           />
@@ -4432,7 +4667,8 @@ export default function App() {
             onClose={() => setIsStudentReportCardOpen(false)}
             profile={profile}
             points={points}
-            moduleProgress={moduleProgress}
+            moduleProgress={effectiveModuleProgress}
+            claimedActivities={claimedActivities}
             showcaseProjects={projects}
             onOpenParentSummary={() => {
               setIsStudentReportCardOpen(false);

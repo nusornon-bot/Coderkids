@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { SAFETY_QUIZ } from '../../data/learningData.ts';
 import { CheckCircle2, XCircle, RotateCcw, Award, ArrowRight } from 'lucide-react';
+import { AudioReaderButton } from '../AudioReaderButton.tsx';
 
 interface SafetyQuizProps {
   onComplete: () => void;
@@ -183,11 +184,20 @@ export const SafetyQuiz: React.FC<SafetyQuizProps> = ({
               className="p-5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 space-y-3"
             >
               <div className="space-y-1">
-                {q.topic && (
-                  <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    {q.topic}
-                  </div>
-                )}
+                <div className="flex items-center justify-between gap-2">
+                  {q.topic ? (
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      {q.topic}
+                    </div>
+                  ) : (
+                    <span />
+                  )}
+                  <AudioReaderButton
+                    size="sm"
+                    label="ฟังโจทย์"
+                    textToRead={`ข้อที่ ${index + 1}. ${q.question}. ตัวเลือกคือ ${q.options.map((o, i) => `ข้อ ${i + 1} ${o}`).join('. ')}`}
+                  />
+                </div>
                 <h4 className="text-sm font-semibold text-slate-900 dark:text-white flex items-start gap-2">
                   <span className="text-indigo-600 dark:text-indigo-400 font-bold tabular-nums">
                     {index + 1}.
@@ -283,6 +293,11 @@ export const SafetyQuiz: React.FC<SafetyQuizProps> = ({
                     {set.subtitle}
                   </h4>
                 </div>
+                <AudioReaderButton
+                  size="sm"
+                  label="ฟังโจทย์"
+                  textToRead={`${set.title}. ${set.subtitle}. ${set.statements.map((st, idx) => `ข้อความที่ ${idx + 1} ${st.text}`).join('. ')}`}
+                />
               </div>
 
               <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">

@@ -1813,6 +1813,83 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ClassroomPolicy": {
+      "title": "ClassroomPolicy",
+      "description": "Teacher-controlled classroom pacing locks, hidden labs filter, guided student mode default, and active academic year configuration.",
+      "type": "object",
+      "properties": {
+        "academicYear": { "type": "string", "minLength": 4, "maxLength": 10 },
+        "guidedStudentModeDefault": { "type": "boolean" },
+        "lockedModules": { "type": "array" },
+        "hiddenLabs": { "type": "array" },
+        "teacherNotice": { "type": "string", "maxLength": 300 },
+        "pacingLabel": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "academicYear",
+        "guidedStudentModeDefault",
+        "lockedModules",
+        "hiddenLabs",
+        "teacherNotice",
+        "pacingLabel",
+        "status",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VirtualClassroomPollVote": {
+      "title": "VirtualClassroomPollVote",
+      "description": "Cross-device classroom poll vote cast by a verified learner or teacher inside a VirtualClassroom.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pollId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "optionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "voterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "voterName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomCode",
+        "pollId",
+        "optionId",
+        "voterUid",
+        "voterName",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1939,6 +2016,14 @@
     "/project2570ResourceLogs/{userId}": {
       "schema": { "$ref": "#/entities/Project2570ResourceLog" },
       "description": "Per-student digital learning resource access registry and self-assessment for Coder Kids Project 2570 (Deliverable #9 & KPI #4)."
+    },
+    "/classroomPolicies/{policyId}": {
+      "schema": { "$ref": "#/entities/ClassroomPolicy" },
+      "description": "Teacher-managed classroom pacing locks, guided student mode configuration, hidden labs, and academic year metadata."
+    },
+    "/virtualClassrooms/{roomCode}/pollVotes/{voteId}": {
+      "schema": { "$ref": "#/entities/VirtualClassroomPollVote" },
+      "description": "Cross-device live poll votes cast inside a VirtualClassroom."
     }
   }
 }

@@ -87,6 +87,15 @@ import { getMistakeBankSummary } from '../utils/onetMistakeBank.ts';
 import { getImmediatePorPor5Roster, PORPOR5_SYNC_EVENT } from '../utils/porPor5SyncStore.ts';
 import { loadExamHistory } from '../utils/examHistoryStore.ts';
 import type { LiveBattlePointsState } from '../utils/battlePointsStore.ts';
+import {
+  ClassroomPolicyConfig,
+  getRecommendedNextMission,
+  isAreaLockedForLearner,
+  isLabVisibleForLearner,
+  loadClassroomPolicy,
+  loadStudentGuidedPreference,
+  saveStudentGuidedPreference,
+} from '../utils/classroomPolicyStore.ts';
 
 interface DashboardProps {
   onNavigate: (moduleKey: string, subSection?: string) => void;
@@ -145,6 +154,7 @@ interface DashboardProps {
   claimedActivities?: readonly string[];
   curriculumGrade?: CurriculumGradeLevel;
   onChangeTeacherPreviewGrade?: (grade: CurriculumGradeLevel) => void;
+  classroomPolicy?: ClassroomPolicyConfig;
 }
 
 export const getGoalDestination = (goalText: string, category?: string) => {
@@ -313,14 +323,30 @@ export const Dashboard: React.FC<DashboardProps> = ({
   claimedActivities,
   curriculumGrade,
   onChangeTeacherPreviewGrade,
+  classroomPolicy,
 }) => {
   const effectiveCurriculumGrade = curriculumGrade || normalizeCurriculumGrade(profile.grade, 'ป.4');
   const isTeacherModeActive = Boolean(isAdmin && viewRoleMode === 'teacher');
+  const activePolicy = classroomPolicy || loadClassroomPolicy();
 
   const [activeCategory, setActiveCategory] = useState<
     'all' | 'curriculum' | 'progress' | 'project2570' | 'labs' | 'onet' | 'stem' | 'teacher'
   >('all');
   const [showFullCatalogInAll, setShowFullCatalogInAll] = useState(false);
+  const [isGuidedMode, setIsGuidedMode] = useState<boolean>(() =>
+    loadStudentGuidedPreference(activePolicy.guidedStudentModeDefault)
+  );
+  const handleToggleGuidedMode = () => {
+    soundEffects.play('click');
+    setIsGuidedMode((prev) => {
+      const next = !prev;
+      saveStudentGuidedPreference(next);
+      if (next) {
+        setShowFullCatalogInAll(false);
+      }
+      return next;
+    });
+  };
   const [showGoalPicker, setShowGoalPicker] = useState(false);
   const [gradeFocusFilter, setGradeFocusFilter] = useState<'All' | 'ป.4' | 'ป.5' | 'ป.6'>(effectiveCurriculumGrade);
   const [stemGradeFilter, setStemGradeFilter] = useState<'All' | 'ป.4' | 'ป.5' | 'ป.6'>(effectiveCurriculumGrade);
@@ -445,8 +471,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
     setIsSyncingSheet(true);
     setSyncStatusMsg({ text: 'กำลังเชื่อมต่อและบันทึกข้อมูลลง Google Sheet...', type: 'info' });
     try {
+      const enrichedProfile: UserProfile = {
+        ...profile,
+        points,
+        completedModulesCount: completedCount,
+      };
       const profilesToSync = [
-        profile,
+        enrichedProfile,
         ...(profiles || []).filter((p) => p.id !== profile.id),
       ];
       const res = await syncAllToGoogleSheet(TARGET_SPREADSHEET_ID, profilesToSync);
@@ -474,6 +505,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
     () => computeGradeCurriculumProgress(activeClaimedList, effectiveCurriculumGrade),
     [activeClaimedList, effectiveCurriculumGrade]
   );
+  const guidedNextMission = useMemo(
+    () => getRecommendedNextMission(activeClaimedList, effectiveCurriculumGrade, activePolicy, isTeacherModeActive),
+    [activeClaimedList, effectiveCurriculumGrade, activePolicy, isTeacherModeActive]
+  );
+  const showCompactGuidedView = !isTeacherModeActive && isGuidedMode;
   const effectiveModuleProgress = gradeCurriculumSummary.moduleProgressFlags;
   const completedCount = gradeCurriculumSummary.completedModulesCount;
   const progressPercent = gradeCurriculumSummary.overallPercent;
@@ -914,6 +950,22 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </span>
             )}
 
+            {!isTeacherModeActive && (
+              <button
+                type="button"
+                onClick={handleToggleGuidedMode}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                  isGuidedMode
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                }`}
+                title="โหมดโฟกัสจะซ่อนเมนูเสริมชั่วคราวเพื่อให้ทำภารกิจหลักทีละก้าวได้ง่ายขึ้น"
+              >
+                <Target className="w-3 h-3 shrink-0" />
+                <span>{isGuidedMode ? 'โหมดโฟกัส: เปิด' : 'โหมดโฟกัส: ปิด'}</span>
+              </button>
+            )}
+
             {isTeacherAuthorized && onChangeViewRoleMode && (
               <button
                 type="button"
@@ -925,7 +977,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     setActiveCategory('all');
                   }
                 }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 ${
                   viewRoleMode === 'teacher'
                     ? 'bg-purple-100 dark:bg-purple-950/70 text-purple-800 dark:text-purple-200 border border-purple-300 dark:border-purple-700'
                     : 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800'
@@ -938,6 +990,53 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
         </div>
       </div>
+
+      {/* ----------------- ประกาศจังหวะการเรียนจากคุณครู (Teacher Pacing Notice) ----------------- */}
+      {(activePolicy.pacingLabel || activePolicy.teacherNotice || (activePolicy.lockedModules.length > 0 && !isTeacherModeActive)) && (
+        <section
+          aria-label="ประกาศจังหวะการเรียนจากคุณครู"
+          className="rounded-2xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="space-y-0.5 min-w-0">
+            <div className="text-xs font-bold text-amber-800 dark:text-amber-300 flex flex-wrap items-center gap-2">
+              <span>ประกาศห้องเรียน · ปีการศึกษา {activePolicy.academicYear}</span>
+              {activePolicy.pacingLabel && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-amber-900 dark:text-amber-100">{activePolicy.pacingLabel}</span>
+                </>
+              )}
+            </div>
+            {activePolicy.teacherNotice ? (
+              <p className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 leading-relaxed">
+                {activePolicy.teacherNotice}
+              </p>
+            ) : (
+              <p className="text-xs text-amber-900/90 dark:text-amber-200">
+                คุณครูเปิดให้โฟกัสบางบทเรียนในคาบนี้ ({activePolicy.lockedModules.length} ส่วนถูกล็อกชั่วคราว)
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <AudioNarratorButton
+              textToRead={`${activePolicy.pacingLabel ? `หัวข้อคาบนี้ ${activePolicy.pacingLabel}. ` : ''}${activePolicy.teacherNotice || 'คุณครูจัดลำดับบทเรียนสำหรับคาบนี้ไว้แล้ว กรุณาทำภารกิจที่เปิดอยู่ตามลำดับครับ'}`}
+              label="ฟังประกาศครู"
+            />
+            {isTeacherModeActive && onOpenTeacherMastery && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEffects.play('click');
+                  onOpenTeacherMastery();
+                }}
+                className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+              >
+                ปรับการล็อกคาบเรียน
+              </button>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* ----------------- แถบตั้งค่าเส้นทางเรียนสำหรับผู้เริ่มต้น (Non-Blocking Onboarding Strip) ----------------- */}
       {!onboardingDone && onOpenOnboarding && (
@@ -1060,17 +1159,39 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </div>
               </div>
 
-              {/* กล่องภารกิจแนะนำในขั้นตอนปัจจุบัน */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-slate-800/90 border border-slate-700/80 space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
+              {/* กล่องภารกิจแนะนำในขั้นตอนปัจจุบัน (เจาะจงภารกิจย่อยถัดไปที่ยังไม่ผ่านและไม่ถูกล็อก) */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-slate-800/90 border border-slate-700/80 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-amber-400 flex items-center gap-1.5">
                     <Target className="w-3.5 h-3.5 shrink-0" />
-                    <span>ขั้นตอนที่ควรเรียนต่อตอนนี้ · {nextRecommended.badge}</span>
+                    <span>
+                      {guidedNextMission.isAllComplete
+                        ? `ภารกิจหลักสูตร ${effectiveCurriculumGrade} ครบทุกข้อแล้ว`
+                        : `ภารกิจถัดไปของหนูวันนี้ · ${guidedNextMission.indicatorCode} (${guidedNextMission.gradeLevel})`}
+                    </span>
                   </span>
-                  <span className="font-mono text-slate-400 tabular-nums">{nextRecommended.stepNum}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-slate-400 tabular-nums">
+                      {guidedNextMission.completedInGrade}/{guidedNextMission.totalInGrade} ภารกิจ
+                    </span>
+                    <AudioNarratorButton
+                      textToRead={
+                        guidedNextMission.isAllComplete
+                          ? `ยินดีด้วยครับ คุณทำภารกิจครบทุกข้อในระดับชั้น ${effectiveCurriculumGrade} แล้ว สามารถกดรับเกียรติบัตรทางการได้เลย`
+                          : `ภารกิจถัดไปของคุณวันนี้คือ ${guidedNextMission.missionLabel} ใน${guidedNextMission.moduleTitle}`
+                      }
+                      label="ฟังภารกิจ"
+                    />
+                  </div>
                 </div>
-                <div className="text-base sm:text-lg font-bold text-white">{nextRecommended.title}</div>
-                <p className="text-xs text-slate-300 leading-relaxed">{nextRecommended.desc}</p>
+                <div className="text-base sm:text-lg font-bold text-white leading-snug">
+                  {guidedNextMission.isAllComplete ? nextRecommended.title : guidedNextMission.missionLabel}
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  {guidedNextMission.isLockedByTeacher
+                    ? `ครูล็อก ${guidedNextMission.moduleTitle} ชั่วคราวสำหรับคาบนี้ กรุณารอครูปลดล็อกหรือทบทวนบทเรียนที่เปิดอยู่`
+                    : `${guidedNextMission.moduleTitle} · ${nextRecommended.desc}`}
+                </p>
               </div>
             </div>
 
@@ -1080,15 +1201,22 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 type="button"
                 onClick={() => {
                   soundEffects.play('click');
-                  if (nextRecommended.key === 'certificate') {
+                  if (guidedNextMission.isAllComplete) {
                     onOpenCertificate();
                   } else {
-                    onNavigate(nextRecommended.key);
+                    onNavigate(guidedNextMission.moduleKey, guidedNextMission.subTab);
                   }
                 }}
                 className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r ${nextRecommended.gradient} hover:brightness-110 text-white text-xs sm:text-sm font-bold shadow-md transition-all active:scale-95 cursor-pointer whitespace-nowrap`}
               >
-                <span>{nextRecommended.btnText}</span>
+                {guidedNextMission.isLockedByTeacher && <Lock className="w-4 h-4 shrink-0" />}
+                <span>
+                  {guidedNextMission.isAllComplete
+                    ? `รับเกียรติบัตร ${effectiveCurriculumGrade}`
+                    : guidedNextMission.isLockedByTeacher
+                    ? 'รอครูปลดล็อกบทเรียนนี้'
+                    : 'เริ่มทำภารกิจถัดไปทันที'}
+                </span>
                 <ArrowRight className="w-4 h-4 shrink-0" />
               </button>
 
@@ -1473,7 +1601,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     };
 
               const IconComp = theme.Icon;
-              const StatusIcon = stat.done
+              const isModuleLockedByTeacher = isAreaLockedForLearner(
+                activePolicy,
+                stat.key,
+                isTeacherModeActive
+              );
+              const StatusIcon = isModuleLockedByTeacher
+                ? Lock
+                : stat.done
                 ? CheckCircle2
                 : stat.activityCount > 0
                 ? TrendingUp
@@ -1484,7 +1619,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
               return (
                 <div
                   key={stat.key}
-                  className={`p-5 rounded-3xl border shadow-sm flex flex-col justify-between transition-all duration-200 ${theme.cardStyle}`}
+                  className={`p-5 rounded-3xl border shadow-sm flex flex-col justify-between transition-all duration-200 ${
+                    isModuleLockedByTeacher
+                      ? 'bg-slate-50/90 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 opacity-85'
+                      : theme.cardStyle
+                  }`}
                 >
                   <div className="space-y-3.5">
                     <div className="flex items-start justify-between gap-2">
@@ -1493,7 +1632,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       </div>
                       <span
                         className={`inline-flex items-center gap-1 text-xs font-bold ${
-                          stat.done
+                          isModuleLockedByTeacher
+                            ? 'text-amber-700 dark:text-amber-400'
+                            : stat.done
                             ? 'text-emerald-700 dark:text-emerald-400'
                             : stat.activityCount > 0 || stat.isNextUp
                             ? theme.accentText
@@ -1501,7 +1642,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         }`}
                       >
                         <StatusIcon className="w-3.5 h-3.5 shrink-0" />
-                        <span>{stat.statusText}</span>
+                        <span>{isModuleLockedByTeacher ? 'ครูล็อกไว้ชั่วคราว' : stat.statusText}</span>
                       </span>
                     </div>
 
@@ -1553,10 +1694,21 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         soundEffects.play('click');
                         onNavigate(stat.key);
                       }}
-                      className={`w-full py-2.5 px-4 rounded-xl ${theme.primaryBtn} text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95 shadow-xs whitespace-nowrap`}
+                      className={`w-full py-2.5 px-4 rounded-xl ${
+                        isModuleLockedByTeacher
+                          ? 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700'
+                          : `${theme.primaryBtn} text-white`
+                      } font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95 shadow-xs whitespace-nowrap`}
                     >
-                      <span>{stat.done ? meta.primaryDoneLabel : meta.primaryStartLabel}</span>
-                      <ArrowRight className="w-4 h-4 shrink-0" />
+                      {isModuleLockedByTeacher && <Lock className="w-3.5 h-3.5 shrink-0" />}
+                      <span>
+                        {isModuleLockedByTeacher
+                          ? 'ครูล็อกไว้สำหรับคาบนี้'
+                          : stat.done
+                          ? meta.primaryDoneLabel
+                          : meta.primaryStartLabel}
+                      </span>
+                      {!isModuleLockedByTeacher && <ArrowRight className="w-4 h-4 shrink-0" />}
                     </button>
 
                     <button
@@ -1746,8 +1898,28 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </section>
       )}
 
+      {/* ----------------- แถบขยายโหมดโฟกัสสำหรับนักเรียน ----------------- */}
+      {activeCategory === 'all' && showCompactGuidedView && !showFullCatalogInAll && (
+        <section className="rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-slate-600 dark:text-slate-300">
+            <span className="font-bold text-slate-900 dark:text-white">โหมดโฟกัสเรียนกำลังเปิดอยู่</span>
+            {' · '}ซ่อนคลังแล็บและเมนูเสริมชั่วคราวเพื่อช่วยให้เรียนทีละก้าวได้ง่ายขึ้น
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleToggleGuidedMode}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <ChevronDown className="w-4 h-4 shrink-0" />
+              <span>แสดงห้องแล็บและกิจกรรมทั้งหมด</span>
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* ----------------- ส่วนที่ 4: 3 ศูนย์ปฏิบัติการหลัก + ปุ่มกางคลังทั้งหมด ----------------- */}
-      {activeCategory === 'all' && (
+      {activeCategory === 'all' && (!showCompactGuidedView || showFullCatalogInAll) && (
         <section className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
@@ -1775,7 +1947,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               ) : (
                 <>
                   <ChevronDown className="w-4 h-4 shrink-0" />
-                  <span>กางดูคลังแล็บ 20 ระบบ · O-NET 25 ชุดในหน้านี้</span>
+                  <span>กางดูคลังแล็บ 19 ระบบ · O-NET 25 ชุดในหน้านี้</span>
                 </>
               )}
             </button>
@@ -2146,20 +2318,22 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </section>
       )}
 
-      {/* ----------------- ขั้นที่ 4: ฝึกทักษะปฏิบัติการ & สังเวียนประลองโค้ด (ครบ 20 ระบบ) ----------------- */}
+      {/* ----------------- ขั้นที่ 4: ฝึกทักษะปฏิบัติการ & สังเวียนประลองโค้ด (ครบ 19 ระบบ) ----------------- */}
       {(activeCategory === 'labs' || (activeCategory === 'all' && showFullCatalogInAll)) && (
         <section className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
               <div className="text-xs font-bold text-amber-600 dark:text-amber-400">
-                ขั้นตอนที่ 4 ของการเรียนรู้ · ฝึกแก้โจทย์และลงมือปฏิบัติให้คล่องแคล่ว (ครบทั้ง 20 ระบบแล็บ &amp; มินิเกม)
+                ขั้นตอนที่ 4 ของการเรียนรู้ · ฝึกแก้โจทย์และลงมือปฏิบัติให้คล่องแคล่ว (ครบทั้ง 19 ระบบแล็บ &amp; มินิเกม)
               </div>
               <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5">
                 มินิแล็บฝึกทักษะ &amp; สังเวียนประลองการคิดเชิงคำนวณ
               </h2>
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
-              จัดลำดับจากง่ายไปยาก 5 ขั้นตอน: คิดเชิงคำนวณ → เขียนโค้ด → ฮาร์ดแวร์ 3D/STEM → AI → สังเวียนประลอง
+              {!isTeacherModeActive && activePolicy.hiddenLabs.length > 0
+                ? `คุณครูซ่อนแล็บเสริมไว้ชั่วคราว ${activePolicy.hiddenLabs.length} รายการสำหรับคาบนี้`
+                : 'จัดลำดับจากง่ายไปยาก 5 ขั้นตอน: คิดเชิงคำนวณ → เขียนโค้ด → ฮาร์ดแวร์ 3D/STEM → AI → สังเวียนประลอง'}
             </div>
           </div>
 
@@ -2167,7 +2341,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             <div
               onClick={() => (onOpenClassroomBattle ? onOpenClassroomBattle() : onNavigate('classroomBattle'))}
-              className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-rose-400 shadow-sm hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
+              className={`p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-rose-400 shadow-sm hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between ${
+                isAreaLockedForLearner(activePolicy, 'classroomBattle', isTeacherModeActive) ? 'opacity-65' : ''
+              }`}
             >
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -2175,7 +2351,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <Zap className="w-5 h-5" />
                   </div>
                   <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    แข่งขันในชั้นเรียน
+                    {isAreaLockedForLearner(activePolicy, 'classroomBattle', isTeacherModeActive)
+                      ? '🔒 ครูล็อกชั่วคราว'
+                      : 'แข่งขันในชั้นเรียน'}
                   </span>
                 </div>
                 <h3 className="font-bold text-base text-slate-900 dark:text-white">
@@ -2199,7 +2377,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
             <div
               onClick={() => (onOpenOnetBattle ? onOpenOnetBattle() : onNavigate('onetBattle'))}
-              className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400 shadow-sm hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
+              className={`p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400 shadow-sm hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between ${
+                isAreaLockedForLearner(activePolicy, 'onetBattle', isTeacherModeActive) ? 'opacity-65' : ''
+              }`}
             >
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -2207,7 +2387,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <GraduationCap className="w-5 h-5" />
                   </div>
                   <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
-                    คลัง O-NET 250 ข้อ
+                    {isAreaLockedForLearner(activePolicy, 'onetBattle', isTeacherModeActive)
+                      ? '🔒 ครูล็อกชั่วคราว'
+                      : 'คลัง O-NET 250 ข้อ'}
                   </span>
                 </div>
                 <h3 className="font-bold text-base text-slate-900 dark:text-white">
@@ -2229,7 +2411,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
             </div>
 
-            {onOpenPairArena && (
+            {onOpenPairArena && isLabVisibleForLearner(activePolicy, 'pairArena', isTeacherModeActive) && (
               <div
                 onClick={onOpenPairArena}
                 className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-pink-400 shadow-sm hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
@@ -2258,20 +2440,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
             )}
           </div>
 
-          {/* ครบทั้ง 20 ระบบในเมนู "แล็บ & มินิเกม" แบ่งตาม 5 ขั้นตอนการเรียนรู้ */}
+          {/* ครบทั้ง 19 ระบบในเมนู "แล็บ & มินิเกม" แบ่งตาม 5 ขั้นตอนการเรียนรู้ */}
           <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-7 shadow-sm space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
               <div>
                 <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
                   <Zap className="w-5 h-5 text-amber-500" />
-                  <span>รวมทุกระบบในเมนู &ldquo;แล็บ &amp; มินิเกม&rdquo; (ครบทั้ง 20 ระบบ)</span>
+                  <span>รวมทุกระบบในเมนู &ldquo;แล็บ &amp; มินิเกม&rdquo; (ครบทั้ง 19 ระบบ)</span>
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   คลิกเลือกระบบแล็บปฏิบัติการหรือมินิเกมที่ต้องการฝึกฝนได้ทันทีตามขั้นตอนการเรียนรู้
                 </p>
               </div>
               <span className="inline-flex items-center px-3 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-bold shrink-0">
-                20 ระบบปฏิบัติการ &amp; มินิเกม
+                19 ระบบปฏิบัติการ &amp; มินิเกม
               </span>
             </div>
 
@@ -2284,6 +2466,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <span className="text-[11px] text-slate-400">ปูพื้นฐานตรรกะก่อนลงมือเขียนโค้ด</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                {isLabVisibleForLearner(activePolicy, 'mazeRunner', isTeacherModeActive) && (
                 <button
                   type="button"
                   onClick={() => onNavigate('mazeRunner')}
@@ -2310,11 +2493,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <ArrowRight className="w-3.5 h-3.5" />
                   </div>
                 </button>
+                )}
 
                 <button
                   type="button"
                   onClick={() => onNavigate('binaryLab')}
-                  className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 transition-all text-left flex flex-col justify-between group cursor-pointer"
+                  className={`p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 transition-all text-left flex flex-col justify-between group cursor-pointer ${
+                    !isLabVisibleForLearner(activePolicy, 'binaryLab', isTeacherModeActive) ? 'hidden' : ''
+                  }`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2">
@@ -2632,15 +2818,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
             </div>
 
-            {/* หมวดย่อยที่ 4: ปัญญาประดิษฐ์ & รู้เท่าทัน AI (13–14) */}
+            {/* หมวดย่อยที่ 4: ปัญญาประดิษฐ์ & รู้เท่าทัน AI (13) */}
             <div className="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800">
               <div className="flex items-center justify-between">
                 <div className="text-xs font-extrabold text-purple-600 dark:text-purple-400">
-                  ขั้นที่ 4 · ปัญญาประดิษฐ์ &amp; รู้เท่าทัน AI (ระบบที่ 13–14)
+                  ขั้นที่ 4 · ปัญญาประดิษฐ์ &amp; รู้เท่าทัน AI (ระบบที่ 13)
                 </div>
-                <span className="text-[11px] text-slate-400">ฝึกเทรนโมเดล AI และเรียนรู้การเขียนคำสั่ง Prompt อย่างปลอดภัย</span>
+                <span className="text-[11px] text-slate-400">ฝึกเทรนโมเดล TensorFlow.js และเรียนรู้การเขียน Prompt + รู้ทัน Deepfake ในฮับเดียว</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="grid grid-cols-1 gap-3.5">
                 <button
                   type="button"
                   onClick={() => onNavigate('kidsAIStudio')}
@@ -2652,14 +2838,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         🤖
                       </div>
                       <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-purple-100 dark:bg-purple-900/50 text-purple-700 dark:text-purple-300">
-                        TensorFlow.js
+                        TensorFlow.js · 2 โหมด
                       </span>
                     </div>
                     <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-purple-600 dark:group-hover:text-purple-400">
-                      13. Kids AI Studio (ฝึกสอนโมเดล TensorFlow.js จำแนกภาพ)
+                      13. Kids AI Studio (ฝึกสอนโมเดล TensorFlow.js + Safe Prompting &amp; Deepfake)
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                      ฝึกสอนโครงข่าย Conv2D CNN และ Neural Net จริงบนบราวเซอร์ด้วย TensorFlow.js พร้อมสแกนเว็บแคมสดและรับแต้ม XP
+                      ฝึกสอนโครงข่ายจำแนกภาพด้วย TensorFlow.js ควบคู่ฝึกตั้งคำสั่ง AI อย่างปลอดภัยและจับผิดภาพ/เสียงสังเคราะห์ Deepfake
                     </p>
                   </div>
                   <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-purple-600 dark:text-purple-400">
@@ -2667,43 +2853,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <ArrowRight className="w-3.5 h-3.5" />
                   </div>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => onNavigate('aiPromptLab')}
-                  className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-pink-50 dark:hover:bg-pink-950/40 border border-slate-200 dark:border-slate-700 hover:border-pink-400 transition-all text-left flex flex-col justify-between group cursor-pointer"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <div className="w-9 h-9 rounded-xl bg-pink-100 dark:bg-pink-900/60 flex items-center justify-center text-base">
-                        ✨
-                      </div>
-                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-pink-100 dark:bg-pink-900/50 text-pink-700 dark:text-pink-300">
-                        Prompt &amp; Deepfake
-                      </span>
-                    </div>
-                    <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-pink-600 dark:group-hover:text-pink-400">
-                      14. Kids AI &amp; Safe Prompting Lab (เขียน Prompt &amp; รู้ทัน Deepfake)
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                      ฝึกตั้งคำถามสั่งงาน AI อย่างปลอดภัย ไม่เปิดเผยข้อมูลส่วนตัว และฝึกสังเกตภาพ/เสียงสังเคราะห์ Deepfake
-                    </p>
-                  </div>
-                  <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-pink-600 dark:text-pink-400">
-                    <span>เปิดแล็บ AI &amp; Safe Prompting</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </div>
-                </button>
               </div>
             </div>
 
-            {/* หมวดย่อยที่ 5: ประลองความเร็ว, ส่งงาน & สะสมรางวัล (15–20) */}
+            {/* หมวดย่อยที่ 5: ประลองความเร็ว & สะสมรางวัล (14–19) */}
             <div className="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800">
               <div className="flex items-center justify-between">
                 <div className="text-xs font-extrabold text-rose-600 dark:text-rose-400">
-                  ขั้นที่ 5 · ประลองความเร็ว, ส่งงาน &amp; สะสมรางวัล (ระบบที่ 15–20)
+                  ขั้นที่ 5 · ประลองความเร็ว &amp; สะสมรางวัล (ระบบที่ 14–19)
                 </div>
-                <span className="text-[11px] text-slate-400">ร่วมทีมแข่งขันในชั้นเรียน ส่งการบ้าน และสะสมการ์ด/อวตาร</span>
+                <span className="text-[11px] text-slate-400">ร่วมทีมแข่งขันในชั้นเรียนและสะสมการ์ด/อวตาร</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 <button
@@ -2721,7 +2880,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       </span>
                     </div>
                     <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-pink-600 dark:group-hover:text-pink-400">
-                      15. Pair Programming Arena
+                      14. Pair Programming Arena
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                       คู่หูเขียนโค้ด (Driver &amp; Navigator) 2 ผู้เล่นบนหน้าจอเดียวกัน สลับบทบาทแก้โจทย์อัลกอริทึม
@@ -2748,7 +2907,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       </span>
                     </div>
                     <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-rose-600 dark:group-hover:text-rose-400">
-                      16. สนามประลองทีม (Team Battle Arena)
+                      15. สนามประลองทีม (Team Battle Arena)
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                       แบ่งกลุ่ม 4 ทีมแข่งขันตอบคำถามวิทยาการคำนวณสดหน้าชั้นเรียนสำหรับขึ้นจอโปรเจกเตอร์
@@ -2775,7 +2934,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       </span>
                     </div>
                     <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-orange-600 dark:group-hover:text-orange-400">
-                      17. Live Classroom Battle
+                      16. Live Classroom Battle
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                       แข่งขันแก้บั๊กและตอบโจทย์โค้ดดิ้งแบบจับเวลาในชั้นเรียน (แต้ม Battle แยกอิสระ)
@@ -2807,7 +2966,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       </span>
                     </div>
                     <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-amber-600 dark:group-hover:text-amber-400">
-                      17.5 Live Classroom O-NET Battle
+                      17. Live Classroom O-NET Battle
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                       ประลองคลังข้อสอบ O-NET ป.6 สดในชั้นเรียนด้วย Game PIN (แต้ม Battle แยกอิสระ)
@@ -2874,33 +3033,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </div>
                   <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-pink-600 dark:text-pink-400">
                     <span>เข้าร้านค้าอวตาร</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onNavigate('homeworkDropzone')}
-                  className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-teal-50 dark:hover:bg-teal-950/40 border border-slate-200 dark:border-slate-700 hover:border-teal-400 transition-all text-left flex flex-col justify-between group cursor-pointer"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <div className="w-9 h-9 rounded-xl bg-teal-100 dark:bg-teal-900/60 flex items-center justify-center text-teal-700 dark:text-teal-300">
-                        <FolderGit2 className="w-4 h-4" />
-                      </div>
-                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-teal-100 dark:bg-teal-900/50 text-teal-700 dark:text-teal-300">
-                        12 หัวข้อ
-                      </span>
-                    </div>
-                    <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-teal-600 dark:group-hover:text-teal-400">
-                      20. กล่องส่งการบ้าน (Homework Dropzone)
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                      ส่งลิงก์ชิ้นงาน Scratch / Micro:bit หรือสรุปงานประจำคาบเรียน พร้อมรับคำชมจากคุณครู
-                    </p>
-                  </div>
-                  <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-teal-600 dark:text-teal-400">
-                    <span>เปิดกล่องส่งการบ้าน</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </div>
                 </button>
@@ -3750,7 +3882,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
               <div className="w-full rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-7 shadow-sm">
                 <SkillsRadarChart
-                  moduleProgress={moduleProgress}
+                  moduleProgress={effectiveModuleProgress}
                   points={points}
                   profile={profile}
                   showcaseProjects={showcaseProjects}
@@ -3759,7 +3891,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       currentProfile: profile,
                       profiles,
                       currentPoints: points,
-                      moduleProgress,
+                      moduleProgress: effectiveModuleProgress,
+                      claimedActivities: activeClaimedList,
                       examHistory: loadExamHistory(),
                     });
                     const evaluated = roster.filter((r) => r.totalScore > 0);
@@ -3785,7 +3918,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               initialEntries={[]}
               currentUserPoints={points}
               completedModulesCount={completedCount}
-              moduleProgress={moduleProgress}
+              moduleProgress={effectiveModuleProgress}
               showcaseProjects={showcaseProjects}
               onOpenCertificate={onOpenCertificate}
               isAdmin={isAdmin}
@@ -3906,7 +4039,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </button>
           )}
 
-          {/* โหมดภาพรวม ('all'): แสดงเฉพาะ 4 การ์ดไฮไลท์ครู + ปุ่มเปิดศูนย์เครื่องมือครูครบทั้ง 20 ระบบ เพื่อไม่ให้หน้าหลักยาวและซ้ำซ้อน */}
+          {/* โหมดภาพรวม ('all'): แสดงเฉพาะ 4 การ์ดไฮไลท์ครู + ปุ่มเปิดศูนย์เครื่องมือครูครบทั้ง 21 ระบบ เพื่อไม่ให้หน้าหลักยาวและซ้ำซ้อน */}
           {activeCategory === 'all' && !showFullCatalogInAll && (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -4013,28 +4146,28 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   }}
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <span>เปิดศูนย์เครื่องมือห้องเรียน &amp; วัดผลครบทั้ง 20 ระบบ</span>
+                  <span>เปิดศูนย์เครื่องมือห้องเรียน &amp; วัดผลครบทั้ง 21 ระบบ</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
             </>
           )}
 
-          {/* แท็บ 'teacher' (หรือเมื่อกางคลังทั้งหมด): แสดงคลัง 20 ระบบครบถ้วนโดยไม่ซ้ำกับการ์ดไฮไลท์ด้านบน */}
+          {/* แท็บ 'teacher' (หรือเมื่อกางคลังทั้งหมด): แสดงคลัง 21 ระบบครบถ้วนโดยไม่ซ้ำกับการ์ดไฮไลท์ด้านบน */}
           {(activeCategory === 'teacher' || showFullCatalogInAll) && (
           <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-7 shadow-sm space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
               <div>
                 <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
                   <Trophy className="w-5 h-5 text-rose-500" />
-                  <span>รวมทุกระบบในเมนู &ldquo;ห้องเรียน &amp; วัดผล&rdquo; (ครบทั้ง 20 ระบบ)</span>
+                  <span>รวมทุกระบบในเมนู &ldquo;ห้องเรียน &amp; วัดผล&rdquo; (ครบทั้ง 21 ระบบ)</span>
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   เข้าถึงระบบสอบวัดผล ประเมินรูบริกส์ ห้องเรียนเสมือน และเครื่องมือจัดการชั้นเรียนครบทุกฟีเจอร์
                 </p>
               </div>
               <span className="text-xs font-bold text-rose-700 dark:text-rose-300 shrink-0">
-                ครบ 20 ระบบวัดผล &amp; ห้องเรียน
+                ครบ 21 ระบบวัดผล &amp; ห้องเรียน
               </span>
             </div>
 
@@ -4070,33 +4203,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </div>
                   <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-amber-600 dark:text-amber-400">
                     <span>เปิดคลังข้อสอบ O-NET</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => (onOpenOnetBattle ? onOpenOnetBattle() : onNavigate('onetBattle'))}
-                  className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-orange-50 dark:hover:bg-orange-950/40 border border-slate-200 dark:border-slate-700 hover:border-orange-400 transition-all text-left flex flex-col justify-between group cursor-pointer"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <div className="w-9 h-9 rounded-xl bg-orange-100 dark:bg-orange-900/60 flex items-center justify-center text-orange-700 dark:text-orange-300">
-                        <GraduationCap className="w-4 h-4" />
-                      </div>
-                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-orange-100 dark:bg-orange-900/50 text-orange-700 dark:text-orange-300">
-                        แข่งสด PIN
-                      </span>
-                    </div>
-                    <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-orange-600 dark:group-hover:text-orange-400">
-                      1.5 Live Classroom O-NET Battle
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                      นำคลังข้อสอบ O-NET 250 ข้อ (รวมพลเมืองดิจิทัล 5 ชุด) มาแข่งขันสดในห้องเรียน ครูตั้งรหัส PIN ได้ทันที
-                    </p>
-                  </div>
-                  <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-orange-600 dark:text-orange-400">
-                    <span>เปิด Live O-NET Battle</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </div>
                 </button>
@@ -4238,13 +4344,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
             </div>
 
-            {/* ส่วนที่ 2 · กิจกรรมห้องเรียน & พัฒนาการผู้เรียน (7–13) */}
+            {/* ส่วนที่ 2 · กิจกรรมห้องเรียน & พัฒนาการผู้เรียน (7–14) */}
             <div className="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800">
               <div className="flex items-center justify-between">
                 <div className="text-xs font-extrabold text-indigo-600 dark:text-indigo-400">
-                  ส่วนที่ 2 · กิจกรรมห้องเรียนเสมือน &amp; พัฒนาการผู้เรียน (ระบบที่ 7–13)
+                  ส่วนที่ 2 · กิจกรรมห้องเรียนเสมือน &amp; พัฒนาการผู้เรียน (ระบบที่ 7–14)
                 </div>
-                <span className="text-[11px] text-slate-400">ระบบส่งเสริมการเรียนรู้ร่วมกันและสะสมรางวัล</span>
+                <span className="text-[11px] text-slate-400">ระบบส่งเสริมการเรียนรู้ร่วมกัน ส่งงาน และสะสมรางวัล</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <button
@@ -4411,8 +4517,35 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
                 <button
                   type="button"
+                  onClick={() => onNavigate('homeworkDropzone')}
+                  className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-teal-50 dark:hover:bg-teal-950/40 border border-slate-200 dark:border-slate-700 hover:border-teal-400 transition-all text-left flex flex-col justify-between group cursor-pointer"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <div className="w-9 h-9 rounded-xl bg-teal-100 dark:bg-teal-900/60 flex items-center justify-center text-teal-700 dark:text-teal-300">
+                        <FolderGit2 className="w-4 h-4" />
+                      </div>
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-teal-100 dark:bg-teal-900/50 text-teal-700 dark:text-teal-300">
+                        ส่งงาน &amp; ตรวจงาน
+                      </span>
+                    </div>
+                    <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-teal-600 dark:group-hover:text-teal-400">
+                      13. กล่องส่งการบ้าน &amp; ตรวจผลงาน
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                      ส่งภาพใบงาน ลิงก์ผลงาน Scratch / Micro:bit และตรวจให้คะแนนแบบ 2 Stars &amp; 1 Wish
+                    </p>
+                  </div>
+                  <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-teal-600 dark:text-teal-400">
+                    <span>เปิดกล่องส่งการบ้าน</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => onNavigate('profileManage')}
-                  className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-slate-400 transition-all text-left flex flex-col justify-between group cursor-pointer sm:col-span-2 lg:col-span-2"
+                  className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-slate-400 transition-all text-left flex flex-col justify-between group cursor-pointer"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2">
@@ -4424,7 +4557,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       </span>
                     </div>
                     <div className="text-xs font-bold text-slate-900 dark:text-white">
-                      13. จัดการโปรไฟล์ผู้เรียน &amp; ซิงค์ฐานข้อมูล Google Sheets
+                      14. จัดการโปรไฟล์ผู้เรียน &amp; ซิงค์ข้อมูล
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                       แก้ไขชื่อ-นามสกุล ชั้นเรียน เลขที่ อวตารประจำตัว และตรวจสอบสถานะการซิงค์ข้อมูลกับ Google Sheets
@@ -4438,15 +4571,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
             </div>
 
-            {/* ส่วนที่ 3 · เครื่องมือคุณครู & จัดการชั้นเรียน (14–20) */}
+            {/* ส่วนที่ 3 · เครื่องมือคุณครู & จัดการชั้นเรียน (15–21) */}
             <div className="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800">
               <div className="flex items-center justify-between">
                 <div className="text-xs font-extrabold text-purple-600 dark:text-purple-400">
-                  ส่วนที่ 3 · เครื่องมือคุณครู &amp; บริหารจัดการชั้นเรียน ว 4.2 (ระบบที่ 14–20)
+                  ส่วนที่ 3 · เครื่องมือคุณครู &amp; บริหารจัดการชั้นเรียน ว 4.2 (ระบบที่ 15–21)
                 </div>
-                <span className="text-[11px] text-slate-400">สุ่มชื่อ ตรวจการบ้าน รายงาน ปพ.5 และส่งออกฐานข้อมูล</span>
+                <span className="text-[11px] text-slate-400">สุ่มชื่อ บริหารโครงการ รายงาน ปพ.5 และส่งออกฐานข้อมูล</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 <button
                   type="button"
                   onClick={() => onNavigate('luckyWheel')}
@@ -4462,7 +4595,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       </span>
                     </div>
                     <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-amber-600 dark:group-hover:text-amber-400">
-                      14. วงล้อสุ่มชื่อ &amp; จัดกลุ่ม (Lucky Wheel)
+                      15. วงล้อสุ่มชื่อ &amp; จัดกลุ่ม (Lucky Wheel)
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                       สุ่มชื่อนักเรียนตอบคำถามและจัดแบ่งกลุ่มอัตโนมัติสำหรับขึ้นจอหน้าชั้นเรียน
@@ -4473,62 +4606,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <ArrowRight className="w-3.5 h-3.5" />
                   </div>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => onNavigate('homeworkDropzone')}
-                  className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-teal-50 dark:hover:bg-teal-950/40 border border-slate-200 dark:border-slate-700 hover:border-teal-400 transition-all text-left flex flex-col justify-between group cursor-pointer"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <div className="w-9 h-9 rounded-xl bg-teal-100 dark:bg-teal-900/60 flex items-center justify-center text-teal-700 dark:text-teal-300">
-                        <FolderGit2 className="w-4 h-4" />
-                      </div>
-                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-teal-100 dark:bg-teal-900/50 text-teal-700 dark:text-teal-300">
-                        ตรวจงาน
-                      </span>
-                    </div>
-                    <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-teal-600 dark:group-hover:text-teal-400">
-                      15. โต๊ะตรวจการบ้าน &amp; ผลงานนักเรียน
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                      ตรวจผลงานนักเรียน ให้คะแนนดาว และเขียนคำชมแบบ 2 Stars &amp; 1 Wish
-                    </p>
-                  </div>
-                  <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-teal-600 dark:text-teal-400">
-                    <span>เปิดโต๊ะตรวจการบ้าน</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </div>
-                </button>
-
-                {onOpenUnpluggedWorksheets && (
-                  <button
-                    type="button"
-                    onClick={onOpenUnpluggedWorksheets}
-                    className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 transition-all text-left flex flex-col justify-between group cursor-pointer"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2 mb-2">
-                        <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/60 flex items-center justify-center text-emerald-700 dark:text-emerald-300">
-                          <Printer className="w-4 h-4" />
-                        </div>
-                        <span className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-300">
-                          ใบงาน A4
-                        </span>
-                      </div>
-                      <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
-                        ใบงาน Unplugged (พิมพ์ A4)
-                      </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                        ผังงาน Flowchart, ถอดรหัส Binary และเขาวงกตคำสั่ง สำหรับจัดการเรียนรู้แบบไม่ใช้คอมพิวเตอร์
-                      </p>
-                    </div>
-                    <div className="mt-3 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
-                      <span>เปิดคลังใบงาน A4</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </div>
-                  </button>
-                )}
 
                 <button
                   type="button"
@@ -4600,7 +4677,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         </span>
                       </div>
                       <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-amber-700 dark:group-hover:text-amber-300">
-                        ศูนย์โครงการ Coder Kids 2570 (4 ตัวชี้วัด · แหล่งเรียนรู้ · A4)
+                        18. ศูนย์โครงการ Coder Kids 2570 (4 ตัวชี้วัด · แหล่งเรียนรู้ · A4)
                       </div>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                         ตารางปฏิบัติ &amp; ชิ้นงานโค้ด · ทะเบียนแหล่งเรียนรู้ดิจิทัล · พฤติกรรม &amp; อภิปราย · แบบสอบถาม · ประกวด &amp; พิมพ์รายงาน A4
@@ -4628,7 +4705,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       </span>
                     </div>
                     <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
-                      18. แผนการจัดการเรียนรู้ (8 แผน ว 4.2)
+                      19. แผนการจัดการเรียนรู้ (8 แผน ว 4.2)
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                       แผนการสอนมาตรฐาน K-P-A พร้อมเกณฑ์รูบริกและโหมดเปิดสไลด์สอนสดหน้าชั้นเรียน
@@ -4655,7 +4732,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       </span>
                     </div>
                     <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-teal-600 dark:group-hover:text-teal-400">
-                      19. ชุดพิมพ์ใบงาน QR &amp; คู่มือผู้ปกครอง
+                      20. ชุดพิมพ์ใบงาน QR &amp; คู่มือผู้ปกครอง
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                       ใบงาน Unplugged พร้อม QR สแกนดูเฉลยและคู่มือแนะนำผู้ปกครองดูแลบุตรหลาน
@@ -4670,7 +4747,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenGasExport?.()}
-                  className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 transition-all text-left flex flex-col justify-between group cursor-pointer sm:col-span-2 lg:col-span-2"
+                  className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 transition-all text-left flex flex-col justify-between group cursor-pointer"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2">
@@ -4682,7 +4759,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       </span>
                     </div>
                     <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
-                      20. ส่งออกโค้ดสำหรับ Google Apps Script (เชื่อมต่อ Google Sheets)
+                      21. ส่งออกโค้ดสำหรับ Google Apps Script (เชื่อมต่อ Google Sheets)
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                       คัดลอกโค้ด Apps Script สำเร็จรูปเพื่อสร้างตารางและซิงค์ข้อมูลนักเรียนเข้ากับ Google Sheets อัตโนมัติ

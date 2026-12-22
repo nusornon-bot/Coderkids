@@ -29,6 +29,8 @@ import {
   CheckSquare,
   ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Users,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
@@ -42,6 +44,7 @@ import {
 } from '../utils/porPor5SyncStore.ts';
 import { loadExamHistory } from '../utils/examHistoryStore.ts';
 import { formatStudentDisplayName, matchesFlexibleSearch } from '../utils/studentSearchUtils.ts';
+import { buildPaginationItems } from '../utils/leaderboardUtils.ts';
 import {
   CODER_KIDS_PROJECT_2570_META,
   RESOURCE_SKILL_CRITERIA,
@@ -216,6 +219,8 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
   const [showHoursFormulaInfo, setShowHoursFormulaInfo] = useState(false);
   const [surveySearchQuery, setSurveySearchQuery] = useState('');
   const [contestSearchQuery, setContestSearchQuery] = useState('');
+  const [contestPage, setContestPage] = useState(1);
+  const contestListRef = useRef<HTMLDivElement | null>(null);
   const [reportDocId, setReportDocId] = useState<Project2570ReportDocId>('full');
   // Teacher-only A4 report search & filter states (individual student + grade/classroom level)
   const [teacherStudentReportGradeFilter, setTeacherStudentReportGradeFilter] =
@@ -956,6 +961,37 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
       )
     );
   }, [contestRankings, contestSearchQuery]);
+
+  const CONTEST_PAGE_SIZE = 10;
+  const contestTotalPages = Math.max(
+    1,
+    Math.ceil(filteredContestRankings.length / CONTEST_PAGE_SIZE)
+  );
+  const safeContestPage = Math.max(1, Math.min(contestTotalPages, contestPage));
+  const contestStartIdx = (safeContestPage - 1) * CONTEST_PAGE_SIZE;
+  const paginatedContestRankings = useMemo(
+    () =>
+      filteredContestRankings.slice(
+        contestStartIdx,
+        contestStartIdx + CONTEST_PAGE_SIZE
+      ),
+    [filteredContestRankings, contestStartIdx]
+  );
+  const contestPaginationItems = useMemo(
+    () => buildPaginationItems(safeContestPage, contestTotalPages),
+    [safeContestPage, contestTotalPages]
+  );
+
+  useEffect(() => {
+    setContestPage(1);
+  }, [contestSearchQuery]);
+
+  const handleChangeContestPage = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(contestTotalPages, nextPage));
+    soundEffects.play('click');
+    setContestPage(clamped);
+    contestListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   // Activity 3 Basic Coding Artifacts (privacy-isolated for students)
   const visibleCodingArtifacts = useMemo(() => {
@@ -5131,7 +5167,7 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                                 </button>
                               </>
                             ) : state.surveys.length === 0 ? (
-                              'ยังไม่มีนักเรียนส่งแบบประเมินความพึงพอใจ — ให้นักเรียนเข้าสู่ระบบแล้วประเมินในแท็บนี้หรือปุ่ม "ประเมินความพึงพอใจ" ในโมดูล 4'
+                              'ยังไม่มีนักเรียนส่งแบบประเมินความพึงพอใจ — ให้นักเรียนเข้าสู่ระบบแล้วประเมินในแท็บนี้หรือแท็บ "กิจกรรมโครงการ & ประเมินผล" บนหน้าหลัก'
                             ) : (
                               'ไม่พบข้อมูลแบบประเมินที่ตรงกับคำค้นหา'
                             )}
@@ -5516,8 +5552,26 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                   </button>
                 </div>
               ) : (
-                <div className="space-y-3">
-                  {filteredContestRankings.map((entry) => {
+                <div ref={contestListRef} className="space-y-3 scroll-mt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    <span>
+                      แสดงลำดับที่{' '}
+                      <strong className="text-slate-800 dark:text-slate-200">
+                        {contestStartIdx + 1}–{Math.min(contestStartIdx + paginatedContestRankings.length, filteredContestRankings.length)}
+                      </strong>{' '}
+                      จากทั้งหมด{' '}
+                      <strong className="text-slate-800 dark:text-slate-200">
+                        {filteredContestRankings.length}
+                      </strong>{' '}
+                      โครงงาน (หน้าละ {CONTEST_PAGE_SIZE} โครงงาน)
+                    </span>
+                    {contestTotalPages > 1 && (
+                      <span>
+                        หน้า <strong className="text-slate-800 dark:text-slate-200">{safeContestPage}</strong> / {contestTotalPages}
+                      </span>
+                    )}
+                  </div>
+                  {paginatedContestRankings.map((entry) => {
                     const isVoted = state.votedProjectIds.includes(entry.project.id);
                     const isEditing = editingRubricProjectId === entry.project.id && rubricDraft;
                     return (
@@ -5722,6 +5776,90 @@ export const CoderKidsProject2570Modal: React.FC<CoderKidsProject2570ModalProps>
                       </div>
                     );
                   })}
+
+                  {contestTotalPages > 1 && (
+                    <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-slate-200 dark:border-slate-800 text-xs">
+                      <div className="text-slate-500 dark:text-slate-400 tabular-nums">
+                        แสดงลำดับที่{' '}
+                        <strong className="text-slate-700 dark:text-slate-200">
+                          {contestStartIdx + 1}–{Math.min(contestStartIdx + paginatedContestRankings.length, filteredContestRankings.length)}
+                        </strong>{' '}
+                        จาก{' '}
+                        <strong className="text-slate-700 dark:text-slate-200">
+                          {filteredContestRankings.length}
+                        </strong>{' '}
+                        โครงงาน · หน้า {safeContestPage} / {contestTotalPages}
+                      </div>
+
+                      <nav
+                        aria-label="แบ่งหน้าการประกวดโครงงาน"
+                        className="flex flex-wrap items-center gap-1"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleChangeContestPage(1)}
+                          disabled={safeContestPage <= 1}
+                          aria-label="หน้าแรก"
+                          className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                        >
+                          <ChevronsLeft className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleChangeContestPage(safeContestPage - 1)}
+                          disabled={safeContestPage <= 1}
+                          className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                        >
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                          <span>ก่อนหน้า</span>
+                        </button>
+
+                        {contestPaginationItems.map((item, idx) =>
+                          item === 'ellipsis' ? (
+                            <span
+                              key={`contest_ellipsis_${idx}`}
+                              className="px-1.5 text-slate-400 dark:text-slate-500 select-none"
+                            >
+                              …
+                            </span>
+                          ) : (
+                            <button
+                              key={item}
+                              type="button"
+                              onClick={() => handleChangeContestPage(item)}
+                              aria-current={item === safeContestPage ? 'page' : undefined}
+                              className={`min-w-8 h-8 px-2 rounded-lg font-mono font-bold tabular-nums transition-colors cursor-pointer ${
+                                item === safeContestPage
+                                  ? 'bg-indigo-600 text-white border border-indigo-600 shadow-xs'
+                                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                              }`}
+                            >
+                              {item}
+                            </button>
+                          )
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleChangeContestPage(safeContestPage + 1)}
+                          disabled={safeContestPage >= contestTotalPages}
+                          className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                        >
+                          <span>ถัดไป</span>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleChangeContestPage(contestTotalPages)}
+                          disabled={safeContestPage >= contestTotalPages}
+                          aria-label="หน้าสุดท้าย"
+                          className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                        >
+                          <ChevronsRight className="w-3.5 h-3.5" />
+                        </button>
+                      </nav>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
