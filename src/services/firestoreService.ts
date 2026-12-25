@@ -129,6 +129,15 @@ import {
   phpDeleteProject2570BehaviorEval,
   phpSaveProject2570ResourceLog,
   phpListProject2570ResourceLogs,
+  phpResetLiveRoomScores,
+  phpHasParticipantJoinedLiveRoom,
+  phpRemoveUnstartedLiveParticipant,
+  phpGetBattleQuestionById,
+  phpRemoveUnstartedTeamParticipant,
+  phpSaveClassroomPolicy,
+  phpSubscribeClassroomPolicy,
+  phpSaveVirtualClassroomPollVote,
+  phpSubscribeVirtualClassroomPollVotes,
 } from './phpBackendClient.ts';
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
@@ -1541,6 +1550,9 @@ export async function clearLiveRoomParticipantsInFirestore(
 export async function resetLiveRoomScoresInFirestore(
   roomCode: string
 ): Promise<{ ok: boolean; resetCount: number }> {
+  if (isPhpBackendMode()) {
+    return phpResetLiveRoomScores(roomCode);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return { ok: false, resetCount: 0 };
@@ -1717,6 +1729,9 @@ function hasParticipantAnsweredFirstQuestionData(data: Record<string, unknown> |
 export async function hasParticipantJoinedLiveRoomInFirestore(
   roomCode: string
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpHasParticipantJoinedLiveRoom(roomCode);
+  }
   const cleanCode = clampStr(roomCode, 12, '').toUpperCase();
   if (!/^[a-zA-Z0-9_-]{4,12}$/.test(cleanCode)) {
     return false;
@@ -1741,6 +1756,9 @@ export async function hasParticipantJoinedLiveRoomInFirestore(
 export async function removeUnstartedLiveParticipantFromFirestore(
   roomCode: string
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpRemoveUnstartedLiveParticipant(roomCode);
+  }
   const cleanCode = clampStr(roomCode, 12, '').toUpperCase();
   if (!/^[a-zA-Z0-9_-]{4,12}$/.test(cleanCode)) {
     return false;
@@ -1978,6 +1996,27 @@ export interface CloudBattleQuestionRecord {
 export async function getBattleQuestionByIdFromFirestore(
   questionId: string
 ): Promise<CloudBattleQuestionRecord | null> {
+  if (isPhpBackendMode()) {
+    const q = await phpGetBattleQuestionById(questionId);
+    if (!q || !Array.isArray(q.options) || q.options.length !== 4) return null;
+    return {
+      id: String(q.id || questionId),
+      platform: q.platform === 'Micro:bit' ? 'Micro:bit' : 'Scratch',
+      difficulty: q.difficulty === 'easy' || q.difficulty === 'hard' ? q.difficulty : 'medium',
+      title: String(q.title || ''),
+      codeSnippet: String(q.codeSnippet || ''),
+      options: [
+        String(q.options[0] || ''),
+        String(q.options[1] || ''),
+        String(q.options[2] || ''),
+        String(q.options[3] || ''),
+      ],
+      correctIndex: Math.max(0, Math.min(3, Math.floor(Number(q.correctIndex || 0)))) as 0 | 1 | 2 | 3,
+      explanation: String(q.explanation || ''),
+      createdByName: String(q.createdByName || 'คุณครู'),
+      source: 'cloud',
+    };
+  }
   const cleanId = clampStr(questionId, 128, '');
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) {
     return null;
@@ -4887,6 +4926,9 @@ export async function joinTeamBattleParticipantInFirestore(params: {
 }
 
 export async function removeUnstartedTeamParticipantFromFirestore(roomCode: string): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpRemoveUnstartedTeamParticipant(roomCode);
+  }
   const cleanCode = normalizeTeamCode(roomCode);
   if (!/^[A-Z0-9_-]{4,12}$/.test(cleanCode)) return false;
   const participantId = getLiveParticipantId();
@@ -5788,6 +5830,20 @@ const DEFAULT_POLICY_DOC_ID = 'default';
 export async function saveClassroomPolicyToFirestore(
   input: Omit<CloudClassroomPolicy, 'status' | 'updatedByUid'>
 ): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpSaveClassroomPolicy({
+      academicYear: clampStr(input.academicYear, 10, '2569') || '2569',
+      guidedStudentModeDefault: Boolean(input.guidedStudentModeDefault),
+      lockedModules: Array.from(
+        new Set((input.lockedModules || []).map((x) => clampStr(String(x || ''), 40, '')).filter(Boolean))
+      ).slice(0, 12),
+      hiddenLabs: Array.from(
+        new Set((input.hiddenLabs || []).map((x) => clampStr(String(x || ''), 50, '')).filter(Boolean))
+      ).slice(0, 35),
+      teacherNotice: clampStr(input.teacherNotice, 300, ''),
+      pacingLabel: clampStr(input.pacingLabel, 120, ''),
+    });
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
   const path = `classroomPolicies/${DEFAULT_POLICY_DOC_ID}`;
@@ -5828,6 +5884,28 @@ export async function saveClassroomPolicyToFirestore(
 export function subscribeClassroomPolicyFromFirestore(
   onPolicy: (policy: CloudClassroomPolicy | null) => void
 ): () => void {
+  if (isPhpBackendMode()) {
+    return phpSubscribeClassroomPolicy((p) => {
+      if (!p) {
+        onPolicy(null);
+        return;
+      }
+      onPolicy({
+        academicYear: String(p.academicYear || '2569'),
+        guidedStudentModeDefault: Boolean(p.guidedStudentModeDefault),
+        lockedModules: Array.isArray(p.lockedModules)
+          ? p.lockedModules.map((x: unknown) => String(x || '')).filter(Boolean)
+          : [],
+        hiddenLabs: Array.isArray(p.hiddenLabs)
+          ? p.hiddenLabs.map((x: unknown) => String(x || '')).filter(Boolean)
+          : [],
+        teacherNotice: String(p.teacherNotice || ''),
+        pacingLabel: String(p.pacingLabel || ''),
+        status: p.status === 'archived' ? 'archived' : 'active',
+        updatedByUid: String(p.updatedByUid || ''),
+      });
+    });
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) {
     return () => {};
@@ -5881,6 +5959,9 @@ export async function saveVirtualClassroomPollVoteToFirestore(params: {
   optionId: string;
   voterName: string;
 }): Promise<boolean> {
+  if (isPhpBackendMode()) {
+    return phpSaveVirtualClassroomPollVote(params);
+  }
   const user = firebaseAuth.currentUser;
   if (!user || !user.emailVerified || !isSafeUid(user.uid)) return false;
   const cleanRoom = clampStr(params.roomCode.toUpperCase(), 20, '');
@@ -5918,6 +5999,23 @@ export function subscribeVirtualClassroomPollVotesInFirestore(
   pollId: string,
   onVotes: (votes: CloudVirtualClassroomPollVote[]) => void
 ): () => void {
+  if (isPhpBackendMode()) {
+    const cleanRoom = clampStr(roomCode.toUpperCase(), 20, '');
+    const cleanPollId = clampStr(pollId.replace(/[^a-zA-Z0-9_-]/g, '_'), 64, '');
+    if (!cleanRoom || !cleanPollId) return () => {};
+    return phpSubscribeVirtualClassroomPollVotes(cleanRoom, cleanPollId, (rows) => {
+      onVotes(
+        rows.map((r) => ({
+          id: String(r.id || ''),
+          roomCode: String(r.roomCode || cleanRoom),
+          pollId: String(r.pollId || cleanPollId),
+          optionId: String(r.optionId || ''),
+          voterUid: String(r.voterUid || ''),
+          voterName: String(r.voterName || 'ผู้เรียน'),
+        }))
+      );
+    });
+  }
   const user = firebaseAuth.currentUser;
   const cleanRoom = clampStr(roomCode.toUpperCase(), 20, '');
   const cleanPollId = clampStr(pollId.replace(/[^a-zA-Z0-9_-]/g, '_'), 64, '');

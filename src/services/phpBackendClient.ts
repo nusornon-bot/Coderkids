@@ -151,7 +151,7 @@ export function mapPhpUserToUserProfile(u: PhpAuthUser): UserProfile {
 
 async function phpFetch<T = any>(
   path: string,
-  options: { method?: string; body?: unknown; skipAuth?: boolean } = {}
+  options: { method?: string; body?: unknown; skipAuth?: boolean; keepalive?: boolean } = {}
 ): Promise<T> {
   const url = `${getPhpApiBase()}${path.startsWith('/') ? path : `/${path}`}`;
   const headers: Record<string, string> = {
@@ -168,6 +168,7 @@ async function phpFetch<T = any>(
     method: options.method || 'GET',
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    keepalive: options.keepalive ? true : undefined,
   });
 
   const text = await res.text();
@@ -387,6 +388,62 @@ export async function phpLoadUserState(): Promise<{
             ...(data.progress.todayGoal ? { todayGoal: data.progress.todayGoal } : {}),
           }
         : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function phpLoadLocalSyncItems(): Promise<{
+  items: Record<string, string>;
+  timestamps: Record<string, string>;
+} | null> {
+  if (!isPhpAuthenticated()) return null;
+  try {
+    const data = await phpFetch<{
+      ok: boolean;
+      items?: Record<string, string>;
+      timestamps?: Record<string, string>;
+    }>('/users/local-sync');
+    return {
+      items: data.items && typeof data.items === 'object' ? data.items : {},
+      timestamps: data.timestamps && typeof data.timestamps === 'object' ? data.timestamps : {},
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function phpSaveLocalSyncItems(
+  items: Record<string, string | null>,
+  options: { keepalive?: boolean } = {}
+): Promise<{
+  ok: boolean;
+  savedCount: number;
+  deletedCount: number;
+  skippedCount: number;
+} | null> {
+  if (!isPhpAuthenticated()) return null;
+  const entries = Object.entries(items);
+  if (entries.length === 0) {
+    return { ok: true, savedCount: 0, deletedCount: 0, skippedCount: 0 };
+  }
+  try {
+    const data = await phpFetch<{
+      ok: boolean;
+      savedCount?: number;
+      deletedCount?: number;
+      skippedCount?: number;
+    }>('/users/local-sync', {
+      method: 'PUT',
+      body: { items },
+      keepalive: options.keepalive,
+    });
+    return {
+      ok: Boolean(data.ok),
+      savedCount: Number(data.savedCount || 0),
+      deletedCount: Number(data.deletedCount || 0),
+      skippedCount: Number(data.skippedCount || 0),
     };
   } catch {
     return null;
@@ -1679,3 +1736,154 @@ export async function phpListProject2570ResourceLogs(): Promise<any[]> {
     return [];
   }
 }
+
+// ============================================================================
+// Live Room / Team Battle Extra Helpers, Classroom Policy & Poll Votes
+// ============================================================================
+
+export async function phpResetLiveRoomScores(
+  roomCode: string
+): Promise<{ ok: boolean; resetCount: number }> {
+  if (!isPhpTeacher()) return { ok: false, resetCount: 0 };
+  try {
+    const data = await phpFetch<{ ok: boolean; resetCount?: number }>(
+      `/live-rooms/${encodeURIComponent(roomCode.toUpperCase())}/reset-scores`,
+      { method: 'POST' }
+    );
+    return { ok: Boolean(data.ok), resetCount: Number(data.resetCount || 0) };
+  } catch {
+    return { ok: false, resetCount: 0 };
+  }
+}
+
+export async function phpHasParticipantJoinedLiveRoom(roomCode: string): Promise<boolean> {
+  if (!isPhpAuthenticated()) return false;
+  try {
+    const data = await phpFetch<{ ok: boolean; joined?: boolean }>(
+      `/live-rooms/${encodeURIComponent(roomCode.toUpperCase())}/participants/me`
+    );
+    return Boolean(data.joined);
+  } catch {
+    return false;
+  }
+}
+
+export async function phpRemoveUnstartedLiveParticipant(roomCode: string): Promise<boolean> {
+  if (!isPhpAuthenticated()) return false;
+  try {
+    const data = await phpFetch<{ ok: boolean; removed?: boolean }>(
+      `/live-rooms/${encodeURIComponent(roomCode.toUpperCase())}/participants/me`,
+      { method: 'DELETE' }
+    );
+    return Boolean(data.removed ?? data.ok);
+  } catch {
+    return false;
+  }
+}
+
+export async function phpGetBattleQuestionById(questionId: string): Promise<any | null> {
+  if (!isPhpAuthenticated()) return null;
+  try {
+    const data = await phpFetch<{ ok: boolean; question: any }>(
+      `/battle-questions/${encodeURIComponent(questionId)}`
+    );
+    return data.question || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function phpRemoveUnstartedTeamParticipant(roomCode: string): Promise<boolean> {
+  if (!isPhpAuthenticated()) return false;
+  try {
+    const data = await phpFetch<{ ok: boolean; removed?: boolean }>(
+      `/team-battles/${encodeURIComponent(roomCode.toUpperCase())}/participants/me`,
+      { method: 'DELETE' }
+    );
+    return Boolean(data.removed ?? data.ok);
+  } catch {
+    return false;
+  }
+}
+
+export async function phpGetClassroomPolicy(): Promise<any | null> {
+  if (!isPhpAuthenticated()) return null;
+  try {
+    const data = await phpFetch<{ ok: boolean; policy: any }>('/classroom-policy');
+    return data.policy || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function phpSaveClassroomPolicy(payload: Record<string, unknown>): Promise<boolean> {
+  if (!isPhpTeacher()) return false;
+  try {
+    await phpFetch('/classroom-policy', { method: 'POST', body: payload });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function phpSubscribeClassroomPolicy(onPolicy: (policy: any | null) => void): () => void {
+  if (!isPhpAuthenticated()) {
+    onPolicy(null);
+    return () => {};
+  }
+  return createPollingSubscription(() => phpGetClassroomPolicy(), onPolicy, 12000);
+}
+
+export async function phpListVirtualClassroomPollVotes(
+  roomCode: string,
+  pollId: string
+): Promise<any[]> {
+  if (!isPhpAuthenticated()) return [];
+  try {
+    const data = await phpFetch<{ ok: boolean; votes: any[] }>(
+      `/classrooms/${encodeURIComponent(roomCode.toUpperCase())}/poll-votes?pollId=${encodeURIComponent(pollId)}`
+    );
+    return data.votes || [];
+  } catch {
+    return [];
+  }
+}
+
+export async function phpSaveVirtualClassroomPollVote(params: {
+  roomCode: string;
+  pollId: string;
+  optionId: string;
+  voterName: string;
+}): Promise<boolean> {
+  if (!isPhpAuthenticated()) return false;
+  try {
+    await phpFetch(`/classrooms/${encodeURIComponent(params.roomCode.toUpperCase())}/poll-votes`, {
+      method: 'POST',
+      body: {
+        pollId: params.pollId,
+        optionId: params.optionId,
+        voterName: params.voterName,
+      },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function phpSubscribeVirtualClassroomPollVotes(
+  roomCode: string,
+  pollId: string,
+  onVotes: (votes: any[]) => void
+): () => void {
+  if (!isPhpAuthenticated()) {
+    onVotes([]);
+    return () => {};
+  }
+  return createPollingSubscription(
+    () => phpListVirtualClassroomPollVotes(roomCode, pollId),
+    onVotes,
+    6000
+  );
+}
+

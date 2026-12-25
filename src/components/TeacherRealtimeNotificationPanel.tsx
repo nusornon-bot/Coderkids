@@ -39,6 +39,10 @@ import {
   subscribeStudentTelemetryLeaderboardInFirestore,
   type LiveStudentLeaderboardTelemetry,
 } from '../services/firestoreService.ts';
+import {
+  isPhpBackendMode,
+  onPhpAuthStateChanged,
+} from '../services/phpBackendClient.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
 import { matchesFlexibleSearch } from '../utils/studentSearchUtils.ts';
 import {
@@ -791,9 +795,13 @@ export const TeacherRealtimeNotificationPanel: React.FC<TeacherRealtimeNotificat
     };
 
     attachListenerIfReady();
-    const unsubscribeAuth = onAuthStateChanged(firebaseAuth, () => {
-      attachListenerIfReady();
-    });
+    const unsubscribeAuth = isPhpBackendMode()
+      ? onPhpAuthStateChanged(() => {
+          attachListenerIfReady();
+        })
+      : onAuthStateChanged(firebaseAuth, () => {
+          attachListenerIfReady();
+        });
 
     return () => {
       unsubscribeAuth();

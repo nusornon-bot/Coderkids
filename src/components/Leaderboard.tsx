@@ -50,6 +50,11 @@ import {
   listPublicLeaderboardFromFirestore,
   subscribePublicLeaderboardInFirestore,
 } from '../services/firestoreService.ts';
+import {
+  getCurrentPhpUser,
+  isPhpBackendMode,
+  onPhpAuthStateChanged,
+} from '../services/phpBackendClient.ts';
 import { mergeVirtualClassrooms, normalizeVirtualRoomCode } from '../utils/virtualClassroomSync.ts';
 import {
   buildMergedLeaderboardEntries,
@@ -184,13 +189,22 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
   onEnrollClassroom,
   fromClassroom = false,
 }) => {
-  // Reactively track Firebase Auth session restoration & verification state so direct loads of ?tab=leaderboard sync immediately
+  // Reactively track Auth session restoration & verification state so direct loads of ?tab=leaderboard sync immediately
   const [authUid, setAuthUid] = useState<string | null>(() => {
+    if (isPhpBackendMode()) {
+      return getCurrentPhpUser()?.uid || null;
+    }
     const user = firebaseAuth.currentUser;
     return user && user.emailVerified ? user.uid : null;
   });
 
   useEffect(() => {
+    if (isPhpBackendMode()) {
+      const unsub = onPhpAuthStateChanged((user) => {
+        setAuthUid(user?.uid || null);
+      });
+      return () => unsub();
+    }
     const unsub = onAuthStateChanged(firebaseAuth, (user) => {
       setAuthUid(user && user.emailVerified ? user.uid : null);
     });

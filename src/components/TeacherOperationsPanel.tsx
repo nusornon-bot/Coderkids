@@ -2,7 +2,10 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Archive,
   CheckCircle2,
+  Database,
   Download,
+  FileCode,
+  FileJson,
   FileSpreadsheet,
   HardDriveDownload,
   HardDriveUpload,
@@ -12,6 +15,7 @@ import {
   RefreshCw,
   Save,
   ShieldAlert,
+  ShieldCheck,
   SlidersHorizontal,
   Unlock,
   Upload,
@@ -47,6 +51,16 @@ import {
 import { enqueueOfflineSyncItem } from '../utils/offlineSyncQueue.ts';
 import { printHtmlDocument } from '../utils/printDocument.ts';
 import { soundEffects } from '../utils/soundEffects.ts';
+import {
+  exportFullDatabaseForAdmin,
+  type DatabaseExportProgress,
+} from '../services/databaseExportService.ts';
+import {
+  MIGRATION_TABLE_SPECS,
+  buildMigrationJsonExport,
+  buildMigrationSqlExport,
+  type MigrationExportSnapshot,
+} from '../utils/databaseMigrationExport.ts';
 
 interface TeacherOperationsPanelProps {
   students: PorPor5StudentRecord[];
@@ -97,6 +111,14 @@ export const TeacherOperationsPanel: React.FC<TeacherOperationsPanelProps> = ({
   const [confirmRestoreStep, setConfirmRestoreStep] = useState(false);
   const [backupStatus, setBackupStatus] = useState('');
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // 5. Full Cloud Database Export (JSON / MySQL .sql without Service Account Key)
+  const [dbExportSnapshot, setDbExportSnapshot] = useState<MigrationExportSnapshot | null>(null);
+  const [dbExportProgress, setDbExportProgress] = useState<DatabaseExportProgress | null>(null);
+  const [isExportingDb, setIsExportingDb] = useState(false);
+  const [dbExportError, setDbExportError] = useState('');
+  const [dbExportSuccess, setDbExportSuccess] = useState('');
+  const [sqlIncludeTruncate, setSqlIncludeTruncate] = useState(false);
 
   const parsedCsv = useMemo(
     () => (csvRawText.trim() ? parseStudentRosterCsv(csvRawText, csvDefaultGrade) : null),
@@ -393,6 +415,86 @@ export const TeacherOperationsPanel: React.FC<TeacherOperationsPanelProps> = ({
     setBackupValidation(null);
     setBackupStatus(
       `กู้คืนข้อมูลเรียบร้อยแล้ว (ปพ.5: ${res.restoredPorPor5Count} รายการ · ชุดข้อมูลระบบ: ${res.restoredKeysCount} ชุด)`
+    );
+  };
+
+  // --- Handlers: 5. Full Cloud Database Export (JSON / MySQL .sql) ---
+  const triggerTextFileDownload = (content: string, filename: string, mimeType: string) => {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const ensureCloudSnapshot = async (forceRefresh = false): Promise<MigrationExportSnapshot | null> => {
+    if (dbExportSnapshot && !forceRefresh) {
+      return dbExportSnapshot;
+    }
+    setIsExportingDb(true);
+    setDbExportError('');
+    setDbExportSuccess('');
+    setDbExportProgress({ completedSteps: 0, totalSteps: 13, currentLabel: 'กำลังเตรียมดึงข้อมูลจาก Cloud...' });
+    try {
+      const snap = await exportFullDatabaseForAdmin((prog) => setDbExportProgress(prog));
+      setDbExportSnapshot(snap);
+      return snap;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'ไม่สามารถดึงข้อมูลจากฐานข้อมูลได้';
+      setDbExportError(msg);
+      return null;
+    } finally {
+      setIsExportingDb(false);
+    }
+  };
+
+  const handleRefreshCloudSnapshot = async () => {
+    soundEffects.play('click');
+    const snap = await ensureCloudSnapshot(true);
+    if (snap) {
+      soundEffects.play('correct');
+      const nonEmptyTables = MIGRATION_TABLE_SPECS.filter(
+        (s) => (snap.tableCounts[s.table] || 0) > 0
+      ).length;
+      setDbExportSuccess(
+        `ดึงข้อมูลสำเร็จ: พบ ${snap.totalRows.toLocaleString()} แถว จาก ${nonEmptyTables} ตาราง พร้อมส่งออกเป็น JSON หรือ MySQL (.sql) แล้ว`
+      );
+    }
+  };
+
+  const handleDownloadCloudSql = async () => {
+    soundEffects.play('click');
+    const snap = await ensureCloudSnapshot(false);
+    if (!snap) return;
+    const sql = buildMigrationSqlExport(snap, { includeTruncate: sqlIncludeTruncate });
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    triggerTextFileDownload(
+      sql,
+      `coderkids-mysql-data-${dateStamp}.sql`,
+      'application/sql;charset=utf-8;'
+    );
+    soundEffects.play('correct');
+    setDbExportSuccess(
+      `ดาวน์โหลดไฟล์ MySQL (.sql) เรียบร้อย (${snap.totalRows.toLocaleString()} แถว) — นำเข้าต่อจาก php-mysql-export/schema.sql ใน phpMyAdmin ได้ทันที`
+    );
+  };
+
+  const handleDownloadCloudJson = async () => {
+    soundEffects.play('click');
+    const snap = await ensureCloudSnapshot(false);
+    if (!snap) return;
+    const json = buildMigrationJsonExport(snap);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    triggerTextFileDownload(
+      json,
+      `coderkids-database-export-${dateStamp}.json`,
+      'application/json;charset=utf-8;'
+    );
+    soundEffects.play('correct');
+    setDbExportSuccess(
+      `ดาวน์โหลดไฟล์ JSON เรียบร้อย (${snap.totalRows.toLocaleString()} แถว ครบทุกคอลเลกชัน)`
     );
   };
 
@@ -967,6 +1069,162 @@ export const TeacherOperationsPanel: React.FC<TeacherOperationsPanelProps> = ({
 
           <div className="text-[11px] text-slate-500 dark:text-slate-400 pt-3 border-t border-slate-100 dark:border-slate-800">
             แนะนำให้ครูแอดมินกดสำรองไฟล์ JSON เก็บไว้ใน Google Drive อย่างน้อยภาคเรียนละ 1 ครั้งก่อนเลื่อนชั้น
+          </div>
+        </div>
+      </section>
+
+      {/* ==================== SECTION 6: Full Cloud Database Export (JSON & MySQL .sql) ==================== */}
+      <section className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+          <div className="space-y-1">
+            <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+              <Database className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span>6. ส่งออกฐานข้อมูล Cloud ทั้งระบบสำหรับย้ายสู่ PHP &amp; MySQL (Export JSON / .sql)</span>
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              ดึงข้อมูลจาก Firestore ทั้งหมดด้วยสิทธิ์บัญชีแอดมินที่เข้าสู่ระบบอยู่ตอนนี้โดยตรง (ไม่ต้องใช้ Firebase Service Account Key) และแปลงเป็นคำสั่ง MySQL ที่ตรงกับ <code className="font-mono text-slate-700 dark:text-slate-300">php-mysql-export/schema.sql</code> ครบทั้ง 31 ตารางข้อมูล
+            </p>
+          </div>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold whitespace-nowrap shrink-0">
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>ไม่ต้องใช้ Service Account Key</span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleDownloadCloudSql}
+            disabled={isExportingDb}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {isExportingDb ? (
+              <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
+            ) : (
+              <FileCode className="w-4 h-4 shrink-0" />
+            )}
+            <span>ส่งออกไฟล์ MySQL (.sql)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadCloudJson}
+            disabled={isExportingDb}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <FileJson className="w-4 h-4 shrink-0" />
+            <span>ส่งออกไฟล์ JSON (.json)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleRefreshCloudSnapshot}
+            disabled={isExportingDb}
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-60 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isExportingDb ? 'animate-spin' : ''}`} />
+            <span>{dbExportSnapshot ? 'ดึงข้อมูลล่าสุดใหม่' : 'สแกนตรวจสอบจำนวนข้อมูลก่อน'}</span>
+          </button>
+
+          <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 ml-auto cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={sqlIncludeTruncate}
+              onChange={(e) => setSqlIncludeTruncate(e.target.checked)}
+              className="rounded border-slate-300 dark:border-slate-600 text-emerald-600 focus:ring-emerald-500"
+            />
+            <span>เพิ่มคำสั่งล้างตารางก่อนนำเข้า (<code className="font-mono">TRUNCATE</code>)</span>
+          </label>
+        </div>
+
+        {isExportingDb && dbExportProgress && (
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200">
+              <span>{dbExportProgress.currentLabel}</span>
+              <span className="font-mono tabular-nums">
+                {Math.min(100, Math.round((dbExportProgress.completedSteps / Math.max(1, dbExportProgress.totalSteps)) * 100))}%
+              </span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+              <div
+                className="h-full bg-emerald-500 transition-all duration-300"
+                style={{
+                  width: `${Math.min(100, Math.round((dbExportProgress.completedSteps / Math.max(1, dbExportProgress.totalSteps)) * 100))}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {dbExportError && (
+          <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-start gap-2">
+            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{dbExportError}</span>
+          </div>
+        )}
+
+        {dbExportSuccess && (
+          <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-800 dark:text-emerald-200 flex items-start gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{dbExportSuccess}</span>
+          </div>
+        )}
+
+        {dbExportSnapshot && (
+          <div className="space-y-3 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-slate-700 dark:text-slate-200">
+                สรุปข้อมูลที่ดึงได้ล่าสุด: {dbExportSnapshot.totalRows.toLocaleString()} แถว
+              </span>
+              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                อัปเดตเมื่อ {new Date(dbExportSnapshot.metadata.exportedAt).toLocaleString('th-TH')}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1">
+              {MIGRATION_TABLE_SPECS.filter(
+                (spec) => (dbExportSnapshot.tableCounts[spec.table] || 0) > 0
+              ).map((spec) => (
+                <div
+                  key={spec.table}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 text-xs"
+                >
+                  <span className="text-slate-700 dark:text-slate-200 truncate" title={spec.labelTh}>
+                    {spec.labelTh}
+                  </span>
+                  <span className="font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-300 shrink-0">
+                    {dbExportSnapshot.tableCounts[spec.table]}
+                  </span>
+                </div>
+              ))}
+              {dbExportSnapshot.totalRows === 0 && (
+                <div className="col-span-full text-xs text-slate-500 dark:text-slate-400 py-2">
+                  ไม่พบเอกสารในฐานข้อมูล Cloud ณ ขณะนี้ (หรือข้อมูลยังเก็บอยู่เฉพาะในเครื่อง)
+                </div>
+              )}
+            </div>
+
+            {dbExportSnapshot.metadata.warnings.length > 0 && (
+              <details className="text-[11px] text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-xl p-3">
+                <summary className="font-bold cursor-pointer">
+                  หมายเหตุระหว่างดึงข้อมูล ({dbExportSnapshot.metadata.warnings.length} รายการ)
+                </summary>
+                <ul className="mt-2 list-disc pl-4 space-y-1 font-mono">
+                  {dbExportSnapshot.metadata.warnings.slice(0, 15).map((w, i) => (
+                    <li key={i}>{w}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
+        )}
+
+        <div className="text-[11px] text-slate-500 dark:text-slate-400 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1">
+          <div>
+            <strong>วิธีนำเข้าสู่ MySQL:</strong> นำเข้าไฟล์ <code className="font-mono">php-mysql-export/schema.sql</code> ใน phpMyAdmin ก่อน จากนั้นนำเข้าไฟล์ <code className="font-mono">.sql</code> ที่ส่งออกจากปุ่มด้านบน (คำสั่งเป็นแบบ <code className="font-mono">ON DUPLICATE KEY UPDATE</code> สามารถนำเข้าซ้ำได้อย่างปลอดภัย)
+          </div>
+          <div>
+            <strong>ด้านความปลอดภัย:</strong> เครื่องมือนี้ไม่ส่งออกรหัสผ่านหรือคีย์ลับใดๆ บัญชีผู้ใช้ที่ย้ายมาจาก Firebase จะถูกใส่ค่าล็อกรหัสผ่านไว้เพื่อให้ตั้งรหัสผ่านใหม่บนระบบ PHP อย่างปลอดภัย
           </div>
         </div>
       </section>

@@ -33,7 +33,9 @@ try {
         $pdo = getDb($CONFIG);
         $pdo->query('SELECT 1');
         jsonResponse([
+            'ok' => true,
             'status' => 'ok',
+            'database' => 'connected',
             'backend' => 'php-mysql',
             'phpVersion' => PHP_VERSION,
             'timestamp' => gmdate('c'),
@@ -56,6 +58,7 @@ try {
         case 'students':
         case 'porpor5':
         case 'logs':
+        case 'classroom-policy':
             handleLearningRoutes($pdo, $method, $segments);
             break;
 

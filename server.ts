@@ -22,6 +22,13 @@ import {
   filterCuratedBooksCatalog,
   buildDynamicSearchSynthesis,
 } from './shared/aiAndCatalogService.ts';
+import {
+  closeMysqlSyncPool,
+  isMysqlSyncConfigured,
+  loadUserLocalKvFromMysql,
+  mirrorUserStateToMysql,
+  saveUserLocalKvToMysql,
+} from './shared/mysqlLocalSyncStore.ts';
 
 dotenv.config();
 
@@ -54,7 +61,17 @@ const parsePort = (): number => {
 const port = parsePort();
 const host = '0.0.0.0';
 
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '2mb' }));
+
+async function requireVerifiedUserExpress(req: express.Request, res: express.Response) {
+  const authHeader = req.headers.authorization;
+  const user = await verifyFirebaseIdToken(authHeader, { projectId: FIREBASE_PROJECT_ID });
+  if (!user || !user.emailVerified) {
+    res.status(401).json({ success: false, error: 'Authentication required (verified Firebase ID token)' });
+    return null;
+  }
+  return user;
+}
 
 async function requireVerifiedTeacherExpress(req: express.Request, res: express.Response) {
   const authHeader = req.headers.authorization;
@@ -88,8 +105,126 @@ app.get('/api/health', (_req, res) => {
     status: 'ok',
     runtime: 'node-express',
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    mysqlAutoSyncConfigured: isMysqlSyncConfigured(),
   });
 });
+
+// ------------------ AUTOMATIC BROWSER LOCALSTORAGE -> MYSQL SYNC ROUTES ------------------
+app.get('/api/mysql/local-sync', async (req, res) => {
+  const user = await requireVerifiedUserExpress(req, res);
+  if (!user) return;
+  if (!isMysqlSyncConfigured()) {
+    return res.json({ ok: true, configured: false, reachable: false, items: {}, timestamps: {} });
+  }
+  try {
+    const data = await loadUserLocalKvFromMysql(user.uid, isVerifiedTeacherToken(user));
+    return res.json({
+      ok: true,
+      configured: data.configured,
+      reachable: data.reachable,
+      ...(data.reason ? { reason: data.reason } : {}),
+      items: data.items,
+      timestamps: data.timestamps,
+    });
+  } catch {
+    return res.json({
+      ok: true,
+      configured: true,
+      reachable: false,
+      reason: 'UNAVAILABLE',
+      items: {},
+      timestamps: {},
+    });
+  }
+});
+
+const handleMysqlLocalSyncWrite: express.RequestHandler = async (req, res) => {
+  const user = await requireVerifiedUserExpress(req, res);
+  if (!user) return;
+  if (!isMysqlSyncConfigured()) {
+    return res.json({
+      ok: true,
+      configured: false,
+      reachable: false,
+      savedCount: 0,
+      deletedCount: 0,
+      skippedCount: 0,
+    });
+  }
+  const rawItems = req.body?.items;
+  if (!rawItems || typeof rawItems !== 'object' || Array.isArray(rawItems)) {
+    return res.status(400).json({ ok: false, error: 'รูปแบบข้อมูล items ไม่ถูกต้อง' });
+  }
+  try {
+    const result = await saveUserLocalKvToMysql({
+      uid: user.uid,
+      email: user.email,
+      displayName: user.name,
+      isTeacher: isVerifiedTeacherToken(user),
+      items: rawItems as Record<string, unknown>,
+    });
+    return res.json({
+      ok: true,
+      configured: result.configured,
+      reachable: result.reachable,
+      ...(result.reason ? { reason: result.reason } : {}),
+      savedCount: result.savedCount,
+      deletedCount: result.deletedCount,
+      skippedCount: result.skippedCount,
+      syncedAt: new Date().toISOString(),
+    });
+  } catch {
+    return res.json({
+      ok: true,
+      configured: true,
+      reachable: false,
+      reason: 'UNAVAILABLE',
+      savedCount: 0,
+      deletedCount: 0,
+      skippedCount: 0,
+    });
+  }
+};
+
+app.put('/api/mysql/local-sync', handleMysqlLocalSyncWrite);
+app.post('/api/mysql/local-sync', handleMysqlLocalSyncWrite);
+
+const handleMysqlUserStateMirror: express.RequestHandler = async (req, res) => {
+  const user = await requireVerifiedUserExpress(req, res);
+  if (!user) return;
+  if (!isMysqlSyncConfigured()) {
+    return res.json({ ok: true, configured: false, reachable: false, synced: false });
+  }
+  try {
+    const profile = req.body?.profile && typeof req.body.profile === 'object' ? req.body.profile : {};
+    const progress = req.body?.progress && typeof req.body.progress === 'object' ? req.body.progress : {};
+    const result = await mirrorUserStateToMysql({
+      uid: user.uid,
+      email: user.email,
+      isTeacher: isVerifiedTeacherToken(user),
+      profile,
+      progress,
+    });
+    return res.json({
+      ok: true,
+      configured: result.configured,
+      reachable: result.reachable,
+      synced: result.synced,
+      ...(result.reason ? { reason: result.reason } : {}),
+    });
+  } catch {
+    return res.json({
+      ok: true,
+      configured: true,
+      reachable: false,
+      synced: false,
+      reason: 'UNAVAILABLE',
+    });
+  }
+};
+
+app.put('/api/mysql/user-state', handleMysqlUserStateMirror);
+app.post('/api/mysql/user-state', handleMysqlUserStateMirror);
 
 // Track temporary 429/402 quota cooldown so we don't hammer the API when rate-limited
 let geminiQuotaCooldownUntil = 0;
@@ -1179,6 +1314,7 @@ async function startServer() {
   });
 
   const shutdown = () => {
+    void closeMysqlSyncPool();
     server.close(() => {
       if (viteServer) {
         viteServer.close().finally(() => process.exit(0));

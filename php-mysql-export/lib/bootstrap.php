@@ -15,7 +15,16 @@ if (!defined('CODERKIDS_API_ENTRY')) {
 
 $configPath = dirname(__DIR__) . '/config.php';
 $examplePath = dirname(__DIR__) . '/config.example.php';
-$CONFIG = file_exists($configPath) ? require $configPath : require $examplePath;
+if (file_exists($configPath)) {
+    $CONFIG = require $configPath;
+} elseif (file_exists($examplePath)) {
+    $CONFIG = require $examplePath;
+} else {
+    http_response_code(503);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['error' => 'ไม่พบไฟล์ config.php หรือ config.example.php'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
 
 function applyApiHeaders(array $config): void {
     header('Content-Type: application/json; charset=utf-8');

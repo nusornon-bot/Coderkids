@@ -103,6 +103,36 @@
   }
 }
 
+/* ========================================================
+   ENHANCED BUTTON STYLING (ความโค้งมนสวยงาม + แอนิเมชันขยายเมื่อชี้เมาส์)
+   ======================================================== */
+button {
+  transition: scale 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 0.2s ease,
+              border-color 0.2s ease,
+              color 0.2s ease;
+}
+
+button:not(.rounded-full):not(.rounded-none):not([class*="rounded-t-"]):not([class*="rounded-b-"]):not([class*="rounded-l-"]):not([class*="rounded-r-"]) {
+  border-radius: 0.875rem;
+}
+
+button:not(:disabled):hover {
+  scale: 1.035;
+}
+
+button:not(:disabled):active {
+  scale: 0.98;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button:not(:disabled):hover,
+  button:not(:disabled):active {
+    scale: 1;
+  }
+}
+
 /* User requested: Input text color in blue (สีน้ำเงิน) for clear readable contrast */
 input,
 textarea,

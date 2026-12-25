@@ -144,7 +144,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           });
           soundEffects.play('victory');
           confetti({ particleCount: 70, spread: 75, origin: { y: 0.6 } });
-          onLoginSuccess(res.profile, { email: res.user.email, displayName: res.user.displayName });
+          onLoginSuccess(res.profile, {
+            uid: res.user.uid,
+            email: res.user.email,
+            displayName: res.user.displayName,
+            emailVerified: true,
+          });
           onClose();
         } else if (phpTab === 'register') {
           const res = await registerPhpUser({
@@ -158,7 +163,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           });
           soundEffects.play('victory');
           confetti({ particleCount: 60, spread: 70, origin: { y: 0.6 } });
-          onLoginSuccess(res.profile, { email: res.user.email, displayName: res.user.displayName });
+          onLoginSuccess(res.profile, {
+            uid: res.user.uid,
+            email: res.user.email,
+            displayName: res.user.displayName,
+            emailVerified: true,
+          });
           onClose();
         } else {
           const res = await loginPhpUser({
@@ -167,7 +177,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           });
           soundEffects.play('victory');
           confetti({ particleCount: 50, spread: 65, origin: { y: 0.6 } });
-          onLoginSuccess(res.profile, { email: res.user.email, displayName: res.user.displayName });
+          onLoginSuccess(res.profile, {
+            uid: res.user.uid,
+            email: res.user.email,
+            displayName: res.user.displayName,
+            emailVerified: true,
+          });
           onClose();
         }
       } catch (err: any) {

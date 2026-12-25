@@ -12,7 +12,7 @@ Options -Indexes
   RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
   # Block direct web access to private server files & directories
-  RewriteRule ^(config\.php|config\.example\.php|schema\.sql|README_DEPLOY_PHP_MYSQL\.md)$ - [F,L]
+  RewriteRule ^(config\.php|config\.example\.php|schema\.sql|router\.php|README_DEPLOY_PHP_MYSQL\.md)$ - [F,L]
   RewriteRule ^lib(/.*)?$ - [F,L]
   RewriteRule ^api/handlers(/.*)?$ - [F,L]
 

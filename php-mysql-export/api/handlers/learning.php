@@ -189,6 +189,152 @@ function handleLearningRoutes(PDO $pdo, string $method, array $segments): void {
 
             jsonResponse(['ok' => true, 'students' => $formatted]);
         }
+
+        if ($sub === 'local-sync') {
+            $allowedStudentKeys = [
+                'coderkids_transactions',
+                'coderkids_daily_journals',
+                'coderkids_digital_citizenship_progress_v1',
+                'coderkids_help_seeking_card_v1',
+                'coderkids_library_progress',
+                'coderkids_library_ai_summaries',
+                'coderkids_onet_mistake_bank_v1',
+                'coderkids_onet69_set_results',
+                'coderkids_onet69_student_diagnostics',
+                'coderkids_music_quests',
+                'coderkids_custom_music_library',
+                'coderkids_claimed_gallery_rewards',
+                'coderkids_claimed_battle_close_xp_v1',
+                'coderkids_battle_joined_rooms_v1',
+                'coderkids_selected_stem_pack',
+                'coderkids_selected_stem_project',
+                'coderkids_liked_projects',
+                'coderkids_points_integrity_v1',
+                'coderkids_daily_earned_v1',
+                'coderkids_daily_checkin_date_v2',
+                'coderkids_theme',
+                'coderkids_theme_mode',
+                'coderkids_color_tone',
+                'coderkids_sound_muted',
+                'coderkids_speech_rate_v1',
+                'coderkids_student_guided_pref_v1',
+                'coderkids_onboarding_done_v1',
+            ];
+            $allowedTeacherKeys = [
+                'coderkids_academic_year_archives_v1',
+                'coderkids_teacher_realtime_notifications_v1',
+            ];
+            $allowedKeys = isTeacherRole($user)
+                ? array_merge($allowedStudentKeys, $allowedTeacherKeys)
+                : $allowedStudentKeys;
+            $allowedKeyMap = array_fill_keys($allowedKeys, true);
+
+            if ($method === 'GET') {
+                $stmt = $pdo->prepare(
+                    'SELECT storage_key, storage_value, updated_at
+                     FROM user_local_kv
+                     WHERE uid = :uid
+                     ORDER BY updated_at DESC
+                     LIMIT 60'
+                );
+                $stmt->execute([':uid' => $uid]);
+                $rows = $stmt->fetchAll();
+
+                $items = [];
+                $timestamps = [];
+                foreach ($rows as $row) {
+                    $k = (string)($row['storage_key'] ?? '');
+                    if ($k !== '' && isset($allowedKeyMap[$k])) {
+                        $items[$k] = (string)($row['storage_value'] ?? '');
+                        $timestamps[$k] = (string)($row['updated_at'] ?? '');
+                    }
+                }
+
+                jsonResponse([
+                    'ok' => true,
+                    'items' => (object)$items,
+                    'timestamps' => (object)$timestamps,
+                ]);
+            }
+
+            if (in_array($method, ['PUT', 'POST'], true)) {
+                $b = readJsonBody(2097152); // 2 MB max batch payload
+                $rawItems = $b['items'] ?? null;
+                if (!is_array($rawItems)) {
+                    jsonResponse(['error' => 'รูปแบบข้อมูล items ไม่ถูกต้อง'], 400);
+                }
+
+                if (count($rawItems) > 40) {
+                    jsonResponse(['error' => 'จำนวนรายการซิงก์ต่อครั้งเกินกำหนด (สูงสุด 40 รายการ)'], 400);
+                }
+
+                $upsertStmt = $pdo->prepare(
+                    'INSERT INTO user_local_kv (uid, storage_key, storage_value)
+                     VALUES (:uid, :storage_key, :storage_value)
+                     ON DUPLICATE KEY UPDATE storage_value = VALUES(storage_value)'
+                );
+                $deleteStmt = $pdo->prepare(
+                    'DELETE FROM user_local_kv WHERE uid = :uid AND storage_key = :storage_key'
+                );
+
+                $savedKeys = [];
+                $deletedKeys = [];
+                $skippedKeys = [];
+                $maxValueBytes = 262144; // 256 KB per key
+
+                $pdo->beginTransaction();
+                try {
+                    foreach ($rawItems as $rawKey => $rawVal) {
+                        $key = is_string($rawKey) ? trim($rawKey) : '';
+                        if ($key === '' || !isset($allowedKeyMap[$key])) {
+                            if ($key !== '') {
+                                $skippedKeys[] = $key;
+                            }
+                            continue;
+                        }
+
+                        if ($rawVal === null) {
+                            $deleteStmt->execute([
+                                ':uid' => $uid,
+                                ':storage_key' => $key,
+                            ]);
+                            $deletedKeys[] = $key;
+                            continue;
+                        }
+
+                        $strVal = is_string($rawVal)
+                            ? $rawVal
+                            : json_encode($rawVal, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+                        if (!is_string($strVal) || strlen($strVal) > $maxValueBytes) {
+                            $skippedKeys[] = $key;
+                            continue;
+                        }
+
+                        $upsertStmt->execute([
+                            ':uid' => $uid,
+                            ':storage_key' => $key,
+                            ':storage_value' => $strVal,
+                        ]);
+                        $savedKeys[] = $key;
+                    }
+                    $pdo->commit();
+                } catch (Throwable $txErr) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    throw $txErr;
+                }
+
+                jsonResponse([
+                    'ok' => true,
+                    'savedCount' => count($savedKeys),
+                    'deletedCount' => count($deletedKeys),
+                    'skippedCount' => count($skippedKeys),
+                    'syncedAt' => gmdate('c'),
+                ]);
+            }
+        }
     }
 
     // ------------------------------------------------------------------------
@@ -628,6 +774,69 @@ function handleLearningRoutes(PDO $pdo, string $method, array $segments): void {
             requireTeacher($pdo);
             $rows = $pdo->query('SELECT * FROM activity_logs ORDER BY created_at DESC LIMIT 200')->fetchAll();
             jsonResponse(['ok' => true, 'logs' => $rows]);
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // /api/classroom-policy (GET auth, POST/PUT teacher)
+    // ------------------------------------------------------------------------
+    if ($resource === 'classroom-policy') {
+        $user = requireAuth($pdo);
+        if ($method === 'GET') {
+            $stmt = $pdo->prepare("SELECT * FROM classroom_policies WHERE id = 'default' LIMIT 1");
+            $stmt->execute();
+            $r = $stmt->fetch();
+            jsonResponse([
+                'ok' => true,
+                'policy' => $r ? [
+                    'academicYear' => $r['academic_year'],
+                    'guidedStudentModeDefault' => (bool)$r['guided_student_mode_default'],
+                    'lockedModules' => decodeJsonColumn($r['locked_modules_json'], []),
+                    'hiddenLabs' => decodeJsonColumn($r['hidden_labs_json'], []),
+                    'teacherNotice' => $r['teacher_notice'],
+                    'pacingLabel' => $r['pacing_label'],
+                    'status' => $r['status'],
+                    'updatedByUid' => $r['updated_by_uid'],
+                ] : null,
+            ]);
+        }
+
+        if (in_array($method, ['POST', 'PUT'], true)) {
+            $teacher = requireTeacher($pdo);
+            $b = readJsonBody();
+            $lockedModules = is_array($b['lockedModules'] ?? null)
+                ? array_values(array_slice(array_filter(array_map(static fn($x) => sanitizeText((string)$x, 40), $b['lockedModules'])), 0, 12))
+                : [];
+            $hiddenLabs = is_array($b['hiddenLabs'] ?? null)
+                ? array_values(array_slice(array_filter(array_map(static fn($x) => sanitizeText((string)$x, 50), $b['hiddenLabs'])), 0, 35))
+                : [];
+
+            $stmt = $pdo->prepare(
+                "INSERT INTO classroom_policies
+                    (id, academic_year, guided_student_mode_default, locked_modules_json, hidden_labs_json,
+                     teacher_notice, pacing_label, status, updated_by_uid)
+                 VALUES
+                    ('default', :ay, :gsm, :lm, :hl, :tn, :pl, 'active', :uid)
+                 ON DUPLICATE KEY UPDATE
+                    academic_year = VALUES(academic_year),
+                    guided_student_mode_default = VALUES(guided_student_mode_default),
+                    locked_modules_json = VALUES(locked_modules_json),
+                    hidden_labs_json = VALUES(hidden_labs_json),
+                    teacher_notice = VALUES(teacher_notice),
+                    pacing_label = VALUES(pacing_label),
+                    status = 'active',
+                    updated_by_uid = VALUES(updated_by_uid)"
+            );
+            $stmt->execute([
+                ':ay' => sanitizeText($b['academicYear'] ?? '2569', 10) ?: '2569',
+                ':gsm' => !empty($b['guidedStudentModeDefault']) ? 1 : 0,
+                ':lm' => json_encode($lockedModules, JSON_UNESCAPED_UNICODE),
+                ':hl' => json_encode($hiddenLabs, JSON_UNESCAPED_UNICODE),
+                ':tn' => sanitizeText($b['teacherNotice'] ?? '', 300),
+                ':pl' => sanitizeText($b['pacingLabel'] ?? '', 120),
+                ':uid' => $teacher['uid'],
+            ]);
+            jsonResponse(['ok' => true]);
         }
     }
 

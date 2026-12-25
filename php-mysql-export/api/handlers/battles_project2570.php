@@ -14,6 +14,7 @@ function handleBattlesProject2570Routes(PDO $pdo, string $method, array $segment
     $resource = $segments[0] ?? '';
     $idOrCode = sanitizeId($segments[1] ?? '', 64);
     $sub = $segments[2] ?? '';
+    $subAction = sanitizeId($segments[3] ?? '', 32);
 
     // ========================================================================
     // 1. LIVE QUIZ BATTLE ROOMS (/api/live-rooms/*)
@@ -72,6 +73,29 @@ function handleBattlesProject2570Routes(PDO $pdo, string $method, array $segment
         }
 
         if ($roomCode !== '' && $sub === 'participants') {
+            if ($subAction === 'me' && $method === 'GET') {
+                $stmt = $pdo->prepare(
+                    'SELECT score, last_answer_index, has_answered_first_question
+                     FROM live_quiz_participants WHERE room_code = :rc AND user_id = :uid LIMIT 1'
+                );
+                $stmt->execute([':rc' => $roomCode, ':uid' => $user['uid']]);
+                $row = $stmt->fetch();
+                $joined = $row && (
+                    !empty($row['has_answered_first_question']) ||
+                    (int)$row['score'] > 0 ||
+                    (int)$row['last_answer_index'] >= 0
+                );
+                jsonResponse(['ok' => true, 'joined' => (bool)$joined]);
+            }
+            if ($subAction === 'me' && $method === 'DELETE') {
+                $stmt = $pdo->prepare(
+                    'DELETE FROM live_quiz_participants
+                     WHERE room_code = :rc AND user_id = :uid
+                       AND has_answered_first_question = 0 AND score = 0 AND last_answer_index < 0'
+                );
+                $stmt->execute([':rc' => $roomCode, ':uid' => $user['uid']]);
+                jsonResponse(['ok' => true, 'removed' => $stmt->rowCount() > 0]);
+            }
             if ($method === 'GET') {
                 $stmt = $pdo->prepare('SELECT * FROM live_quiz_participants WHERE room_code = :rc ORDER BY score DESC, updated_at ASC');
                 $stmt->execute([':rc' => $roomCode]);
@@ -109,6 +133,17 @@ function handleBattlesProject2570Routes(PDO $pdo, string $method, array $segment
                 }
                 jsonResponse(['ok' => true]);
             }
+        }
+
+        if ($roomCode !== '' && $sub === 'reset-scores' && $method === 'POST') {
+            requireTeacher($pdo);
+            $stmt = $pdo->prepare(
+                'UPDATE live_quiz_participants
+                 SET score = 0, streak = 0, last_answer_index = -1, has_answered_first_question = 0
+                 WHERE room_code = :rc'
+            );
+            $stmt->execute([':rc' => $roomCode]);
+            jsonResponse(['ok' => true, 'resetCount' => $stmt->rowCount()]);
         }
 
         if ($roomCode !== '' && $sub === 'close' && $method === 'POST') {
@@ -174,6 +209,30 @@ function handleBattlesProject2570Routes(PDO $pdo, string $method, array $segment
             jsonResponse(['ok' => true, 'id' => $id], 201);
         }
 
+        if ($idOrCode !== '' && $method === 'GET') {
+            $stmt = $pdo->prepare("SELECT * FROM battle_questions WHERE id = :id AND status = 'active' LIMIT 1");
+            $stmt->execute([':id' => $idOrCode]);
+            $r = $stmt->fetch();
+            if (!$r) {
+                jsonResponse(['error' => 'ไม่พบข้อคำถามที่ต้องการ'], 404);
+            }
+            jsonResponse([
+                'ok' => true,
+                'question' => [
+                    'id' => $r['id'],
+                    'platform' => $r['platform'],
+                    'difficulty' => $r['difficulty'],
+                    'title' => $r['title'],
+                    'codeSnippet' => $r['code_snippet'],
+                    'options' => decodeJsonColumn($r['options_json'], []),
+                    'correctIndex' => (int)$r['correct_index'],
+                    'explanation' => $r['explanation'],
+                    'createdByUid' => $r['created_by_uid'],
+                    'createdByName' => $r['created_by_name'],
+                ],
+            ]);
+        }
+
         if ($idOrCode !== '' && $method === 'DELETE') {
             requireTeacher($pdo);
             $pdo->prepare('DELETE FROM battle_questions WHERE id = :id')->execute([':id' => $idOrCode]);
@@ -234,6 +293,15 @@ function handleBattlesProject2570Routes(PDO $pdo, string $method, array $segment
         }
 
         if ($roomCode !== '' && $sub === 'participants') {
+            if ($subAction === 'me' && $method === 'DELETE') {
+                $stmt = $pdo->prepare(
+                    'DELETE FROM team_battle_participants
+                     WHERE room_code = :rc AND user_id = :uid
+                       AND has_answered_first_question = 0 AND buzz_count = 0'
+                );
+                $stmt->execute([':rc' => $roomCode, ':uid' => $user['uid']]);
+                jsonResponse(['ok' => true, 'removed' => $stmt->rowCount() > 0]);
+            }
             if ($method === 'GET') {
                 $stmt = $pdo->prepare('SELECT * FROM team_battle_participants WHERE room_code = :rc ORDER BY created_at ASC');
                 $stmt->execute([':rc' => $roomCode]);
@@ -355,7 +423,9 @@ function handleBattlesProject2570Routes(PDO $pdo, string $method, array $segment
                      ON DUPLICATE KEY UPDATE
                         q1_content = VALUES(q1_content), q2_coding_fun = VALUES(q2_coding_fun),
                         q3_safety_aware = VALUES(q3_safety_aware), q4_tools_media = VALUES(q4_tools_media),
-                        q5_overall = VALUES(q5_overall), suggestion = VALUES(suggestion)'
+                        q5_overall = VALUES(q5_overall), q6_search_present = VALUES(q6_search_present),
+                        q7_digital_resources = VALUES(q7_digital_resources), q8_self_learning = VALUES(q8_self_learning),
+                        favorite_activity = VALUES(favorite_activity), suggestion = VALUES(suggestion)'
                 );
                 $stmt->execute([
                     ':id' => $id, ':uid' => $user['uid'],

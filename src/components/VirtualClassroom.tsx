@@ -50,6 +50,11 @@ import {
   subscribeVirtualClassroomPollVotesInFirestore,
   type VirtualClassroomMemberRecord,
 } from '../services/firestoreService.ts';
+import {
+  getCurrentPhpUser,
+  isPhpBackendMode,
+  onPhpAuthStateChanged,
+} from '../services/phpBackendClient.ts';
 import { enqueueOfflineSyncItem } from '../utils/offlineSyncQueue.ts';
 import {
   normalizeVirtualRoomCode,
@@ -129,13 +134,22 @@ export const VirtualClassroom: React.FC<VirtualClassroomProps> = ({
   onUpdateProfile,
   isAdmin = false,
 }) => {
-  // Reactively track verified Firebase Auth UID so direct visits to ?tab=classroom sync rooms & roster immediately
+  // Reactively track verified Auth UID so direct visits to ?tab=classroom sync rooms & roster immediately
   const [verifiedAuthUid, setVerifiedAuthUid] = useState<string | null>(() => {
+    if (isPhpBackendMode()) {
+      return getCurrentPhpUser()?.uid || null;
+    }
     const user = firebaseAuth.currentUser;
     return user && user.emailVerified ? user.uid : null;
   });
 
   useEffect(() => {
+    if (isPhpBackendMode()) {
+      const unsub = onPhpAuthStateChanged((user) => {
+        setVerifiedAuthUid(user?.uid || null);
+      });
+      return () => unsub();
+    }
     const unsub = onAuthStateChanged(firebaseAuth, (user) => {
       setVerifiedAuthUid(user && user.emailVerified ? user.uid : null);
     });

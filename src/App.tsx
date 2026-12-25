@@ -41,6 +41,17 @@ import {
   flushOfflineSyncQueue,
   registerOfflineSyncExecutor,
 } from './utils/offlineSyncQueue.ts';
+import {
+  getCurrentPhpUser,
+  isPhpAuthenticated,
+  isPhpBackendMode,
+  isPhpTeacher,
+} from './services/phpBackendClient.ts';
+import {
+  type MysqlLocalAutoSyncHandle,
+  mirrorUserStateToExpressMysql,
+  startMysqlLocalAutoSync,
+} from './services/mysqlLocalAutoSync.ts';
 import type { LabShowcaseDraft } from './utils/labExportBridge.ts';
 import type { OnboardingWizardResult } from './components/OnboardingWizardModal.tsx';
 import { normalizeVirtualRoomCode } from './utils/virtualClassroomSync.ts';
@@ -1408,7 +1419,14 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const mysqlLocalSyncRef = useRef<MysqlLocalAutoSyncHandle | null>(null);
+
   const handleLogout = () => {
+    if (mysqlLocalSyncRef.current) {
+      void mysqlLocalSyncRef.current.flushNow({ keepalive: true });
+      mysqlLocalSyncRef.current.stop();
+      mysqlLocalSyncRef.current = null;
+    }
     googleLogout().catch(() => {});
     hydratingUidRef.current = null;
     hydratedUidRef.current = null;
@@ -2288,8 +2306,9 @@ export default function App() {
           const emailPrefix = userEmail.split('@')[0];
 
           const check = checkIsTeacherAdmin(userEmail, teachersListRef.current);
-          if (check.isAdmin) {
-            // แสดงโปรไฟล์ของแอดมินพร้อมชื่อจริงจาก Google หรือแท็บ Teachers
+          const isVerifiedTeacherOrAdmin = isPhpBackendMode() ? isPhpTeacher() : check.isAdmin;
+          if (isVerifiedTeacherOrAdmin) {
+            // แสดงโปรไฟล์ของแอดมินพร้อมชื่อจริงจาก Google / PHP หรือแท็บ Teachers
             const adminProf = getAdminProfileData(
               userEmail,
               googleName || check.matchedTeacher?.name || undefined
@@ -2327,7 +2346,7 @@ export default function App() {
         }
       },
       () => {
-        // When Firebase Auth has no signed-in user, strictly clear verified email so no localStorage spoofing works
+        // When Auth has no signed-in user, strictly clear verified email so no localStorage spoofing works
         setFirebaseUserEmail('');
         setFirebaseUserUid('');
       }
@@ -2335,15 +2354,33 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  // ผู้ใช้ต้องยืนยันตัวตนผ่านระบบ Firebase Auth (emailVerified === true) และมีอีเมลในแท็บ Teachers เท่านั้น
+  // คืนค่าบัญชีผู้ใช้ที่ยืนยันตัวตนแล้ว (รองรับทั้งโหมด Firebase และโหมด PHP + MySQL)
+  const getActiveCloudUser = () => {
+    if (isPhpBackendMode()) {
+      const phpUser = getCurrentPhpUser();
+      if (isPhpAuthenticated() && phpUser?.uid) {
+        return {
+          uid: phpUser.uid,
+          email: phpUser.email,
+          displayName: phpUser.displayName,
+          emailVerified: true,
+        };
+      }
+      return null;
+    }
+    return auth.currentUser?.emailVerified && auth.currentUser?.uid ? auth.currentUser : null;
+  };
+
+  // ผู้ใช้ต้องยืนยันตัวตนผ่านระบบ Firebase Auth (หรือเซสชัน PHP+MySQL) และมีสิทธิ์ครู/แอดมินเท่านั้น
+  const activeCloudUser = getActiveCloudUser();
   const verifiedUserEmail =
-    isLoggedIn && (auth.currentUser?.emailVerified && auth.currentUser?.email ? auth.currentUser.email : firebaseUserEmail)
-      ? (auth.currentUser?.emailVerified && auth.currentUser?.email ? auth.currentUser.email : firebaseUserEmail)
-          .trim()
-          .toLowerCase()
+    isLoggedIn && (activeCloudUser?.email || firebaseUserEmail)
+      ? (activeCloudUser?.email || firebaseUserEmail).trim().toLowerCase()
       : '';
   const teacherCheck = checkIsTeacherAdmin(verifiedUserEmail, teachersList);
-  const isTeacherAuthorized = Boolean(isLoggedIn && verifiedUserEmail && teacherCheck.isAdmin);
+  const isTeacherAuthorized = Boolean(
+    isLoggedIn && verifiedUserEmail && (isPhpBackendMode() ? isPhpTeacher() : teacherCheck.isAdmin)
+  );
   const isAdmin = Boolean(isLoggedIn && isTeacherAuthorized && profile.role !== 'student');
 
   useEffect(() => {
@@ -2423,9 +2460,9 @@ export default function App() {
     profile,
   };
 
-  // Live Cloud Firestore Showcase Projects Sync (so teachers and students see published/edited/deleted works across devices)
+  // Live Cloud Showcase Projects Sync (Firebase Firestore or PHP + MySQL polling)
   useEffect(() => {
-    const user = auth.currentUser;
+    const user = getActiveCloudUser();
     if (!isLoggedIn || !user || !user.emailVerified || !user.uid) return;
 
     const unsubscribe = subscribeShowcaseProjectsFromFirestore(
@@ -2438,7 +2475,7 @@ export default function App() {
         );
       },
       (err) => {
-        console.warn('Firestore showcase live subscription skipped:', err);
+        console.warn('Cloud showcase live subscription skipped:', err);
       }
     );
     return () => {
@@ -2446,9 +2483,11 @@ export default function App() {
     };
   }, [isLoggedIn, firebaseUserUid]);
 
-  // Cloud Firestore Cross-Device State Hydration (with Shared-Device Isolation & Anti-Cheat Ledger Alignment)
+  const sameOwnerOnDeviceRef = useRef<boolean>(true);
+
+  // Cloud Cross-Device State Hydration (Firebase Firestore or PHP + MySQL, with Shared-Device Isolation)
   useEffect(() => {
-    const user = auth.currentUser;
+    const user = getActiveCloudUser();
     if (!isLoggedIn || !user || !user.emailVerified || !user.uid) return;
     if (hydratedUidRef.current === user.uid || hydratingUidRef.current === user.uid) return;
 
@@ -2457,13 +2496,14 @@ export default function App() {
 
     loadUserStateFromFirestore()
       .then((cloudState) => {
-        if (cancelled || auth.currentUser?.uid !== user.uid) return;
+        if (cancelled || getActiveCloudUser()?.uid !== user.uid) return;
 
         let previousOwnerUid = '';
         try {
           previousOwnerUid = localStorage.getItem('coderkids_cloud_owner_uid') || '';
         } catch {}
         const isSwitchingAccount = Boolean(previousOwnerUid && previousOwnerUid !== user.uid);
+        sameOwnerOnDeviceRef.current = !isSwitchingAccount;
         const snap = latestLocalStateRef.current;
         const cloudProg = cloudState?.progress ?? null;
         const cloudPatch = cloudState?.profilePatch ?? {};
@@ -2599,8 +2639,8 @@ export default function App() {
         void hydrateExamHistoryFromCloud();
       })
       .catch((err) => {
-        console.warn('Cloud Firestore hydration skipped:', err);
-        if (auth.currentUser?.uid === user.uid) {
+        console.warn('Cloud state hydration skipped:', err);
+        if (getActiveCloudUser()?.uid === user.uid) {
           hydratedUidRef.current = user.uid;
           setCloudHydratedUid(user.uid);
         }
@@ -2614,10 +2654,37 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [isLoggedIn, firebaseUserEmail]);
+  }, [isLoggedIn, firebaseUserEmail, firebaseUserUid]);
+
+  // Automatic Browser/Device localStorage -> MySQL Sync (Both PHP + MySQL Mode & Express MySQL Bridge)
+  useEffect(() => {
+    const user = getActiveCloudUser();
+    if (!isLoggedIn || !user?.uid || cloudHydratedUid !== user.uid) {
+      if (mysqlLocalSyncRef.current) {
+        mysqlLocalSyncRef.current.stop();
+        mysqlLocalSyncRef.current = null;
+      }
+      return;
+    }
+
+    const handle = startMysqlLocalAutoSync({
+      uid: user.uid,
+      isTeacher: isPhpBackendMode() ? isPhpTeacher() : isTeacherAuthorized,
+      isSameOwnerOnDevice: sameOwnerOnDeviceRef.current,
+      debounceMs: 1200,
+    });
+    mysqlLocalSyncRef.current = handle;
+
+    return () => {
+      handle.stop();
+      if (mysqlLocalSyncRef.current === handle) {
+        mysqlLocalSyncRef.current = null;
+      }
+    };
+  }, [isLoggedIn, cloudHydratedUid, firebaseUserUid, isTeacherAuthorized]);
 
   useEffect(() => {
-    const user = auth.currentUser;
+    const user = getActiveCloudUser();
     if (!isLoggedIn || !user?.emailVerified || hydratedUidRef.current !== user.uid) return;
     const isInitialSyncForUser = initialCloudSyncedUidRef.current !== user.uid;
     const syncDelayMs = isInitialSyncForUser ? 150 : 900;
@@ -2625,7 +2692,7 @@ export default function App() {
       initialCloudSyncedUidRef.current = user.uid;
       const unlockedBadgeIds = badges.filter((b) => b.unlocked).map((b) => b.id);
       syncUserProfileToFirestore(profile, points, completedCount).catch((err) => {
-        console.warn('Firestore profile sync skipped:', err);
+        console.warn('Cloud profile sync skipped:', err);
       });
       const syncModuleProgress = !isTeacherModeActive ? effectiveModuleProgress : moduleProgress;
       const progressPayload = {
@@ -2637,6 +2704,12 @@ export default function App() {
         enrolledClassroomCode: profile.enrolledClassroomCode,
         todayGoal,
       };
+      if (!isPhpBackendMode()) {
+        void mirrorUserStateToExpressMysql(
+          profile as unknown as Record<string, unknown>,
+          progressPayload as unknown as Record<string, unknown>
+        );
+      }
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         enqueueOfflineSyncItem({
           type: 'user_progress',
@@ -2722,7 +2795,7 @@ export default function App() {
     window.addEventListener(CLASSROOM_POLICY_EVENT, onLocalPolicy);
 
     let unsubCloud = () => {};
-    if (isLoggedIn && auth.currentUser?.emailVerified) {
+    if (isLoggedIn && getActiveCloudUser()?.emailVerified) {
       unsubCloud = subscribeClassroomPolicyFromFirestore((cloudPolicy) => {
         if (cloudPolicy) {
           const saved = saveClassroomPolicyLocal({
@@ -2742,29 +2815,29 @@ export default function App() {
       window.removeEventListener(CLASSROOM_POLICY_EVENT, onLocalPolicy);
       unsubCloud();
     };
-  }, [isLoggedIn, firebaseUserEmail]);
+  }, [isLoggedIn, firebaseUserEmail, firebaseUserUid]);
 
-  // Register Persistent Offline Sync Queue Executors & Auto-Flush on Reconnect
+  // Register Persistent Offline Sync Queue Executors & Auto-Flush on Reconnect (Firebase & PHP+MySQL)
   useEffect(() => {
     const unsubs = [
       registerOfflineSyncExecutor('user_progress', async (item) => {
-        if (!auth.currentUser?.emailVerified) return false;
+        if (!getActiveCloudUser()?.emailVerified) return false;
         return saveUserProgressToFirestore(item.payload as any);
       }),
       registerOfflineSyncExecutor('classroom_policy', async (item) => {
-        if (!auth.currentUser?.emailVerified) return false;
+        if (!getActiveCloudUser()?.emailVerified) return false;
         return saveClassroomPolicyToFirestore(item.payload as any);
       }),
       registerOfflineSyncExecutor('poll_vote', async (item) => {
-        if (!auth.currentUser?.emailVerified) return false;
+        if (!getActiveCloudUser()?.emailVerified) return false;
         return saveVirtualClassroomPollVoteToFirestore(item.payload as any);
       }),
       registerOfflineSyncExecutor('classroom_attendance', async (item) => {
-        if (!auth.currentUser?.emailVerified) return false;
+        if (!getActiveCloudUser()?.emailVerified) return false;
         return Boolean(await recordClassroomAttendanceInFirestore(item.payload as any));
       }),
       registerOfflineSyncExecutor('porpor5_records', async (item) => {
-        if (!auth.currentUser?.emailVerified) return false;
+        if (!getActiveCloudUser()?.emailVerified) return false;
         const records = Array.isArray((item.payload as any).records) ? (item.payload as any).records : [];
         if (records.length === 0) return true;
         const saved = await savePorPor5RecordsToFirestore(records);
@@ -2773,7 +2846,7 @@ export default function App() {
     ];
 
     const triggerFlush = () => {
-      if (auth.currentUser?.emailVerified && navigator.onLine) {
+      if (getActiveCloudUser()?.emailVerified && navigator.onLine) {
         void flushOfflineSyncQueue();
       }
     };
@@ -2785,7 +2858,7 @@ export default function App() {
       window.removeEventListener('online', triggerFlush);
       unsubs.forEach((fn) => fn());
     };
-  }, [isLoggedIn, firebaseUserEmail]);
+  }, [isLoggedIn, firebaseUserEmail, firebaseUserUid]);
 
   const handleToggleAdmin = (newAdminState: boolean) => {
     const currentEmail = verifiedUserEmail;

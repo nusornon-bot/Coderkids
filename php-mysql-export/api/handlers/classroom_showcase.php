@@ -600,6 +600,64 @@ function handleClassroomShowcaseRoutes(PDO $pdo, string $method, array $segments
                 jsonResponse(['ok' => true, 'id' => $id], 201);
             }
         }
+
+        if ($roomCode !== '' && $sub === 'poll-votes') {
+            if ($method === 'GET') {
+                $pollId = sanitizeId($_GET['pollId'] ?? '', 64);
+                if ($pollId !== '') {
+                    $stmt = $pdo->prepare(
+                        'SELECT id, room_code, poll_id, option_id, voter_uid, voter_name
+                         FROM virtual_classroom_poll_votes
+                         WHERE room_code = :rc AND poll_id = :pid
+                         ORDER BY updated_at DESC LIMIT 200'
+                    );
+                    $stmt->execute([':rc' => $roomCode, ':pid' => $pollId]);
+                } else {
+                    $stmt = $pdo->prepare(
+                        'SELECT id, room_code, poll_id, option_id, voter_uid, voter_name
+                         FROM virtual_classroom_poll_votes
+                         WHERE room_code = :rc
+                         ORDER BY updated_at DESC LIMIT 200'
+                    );
+                    $stmt->execute([':rc' => $roomCode]);
+                }
+                $votes = array_map(static fn(array $r) => [
+                    'id' => $r['id'],
+                    'roomCode' => $r['room_code'],
+                    'pollId' => $r['poll_id'],
+                    'optionId' => $r['option_id'],
+                    'voterUid' => $r['voter_uid'],
+                    'voterName' => $r['voter_name'],
+                ], $stmt->fetchAll());
+                jsonResponse(['ok' => true, 'votes' => $votes]);
+            }
+
+            if ($method === 'POST') {
+                $b = readJsonBody();
+                $pollId = sanitizeId($b['pollId'] ?? '', 64);
+                $optionId = sanitizeId($b['optionId'] ?? '', 64);
+                if ($pollId === '' || $optionId === '') {
+                    jsonResponse(['error' => 'กรุณาระบุ pollId และ optionId ให้ครบถ้วน'], 400);
+                }
+                $voteId = substr($pollId . '_' . $user['uid'], 0, 128);
+                $stmt = $pdo->prepare(
+                    'INSERT INTO virtual_classroom_poll_votes (id, room_code, poll_id, option_id, voter_uid, voter_name)
+                     VALUES (:id, :rc, :pid, :oid, :uid, :vname)
+                     ON DUPLICATE KEY UPDATE
+                        option_id = VALUES(option_id),
+                        voter_name = VALUES(voter_name)'
+                );
+                $stmt->execute([
+                    ':id' => $voteId,
+                    ':rc' => $roomCode,
+                    ':pid' => $pollId,
+                    ':oid' => $optionId,
+                    ':uid' => $user['uid'],
+                    ':vname' => sanitizeText($b['voterName'] ?? $user['display_name'], 120),
+                ]);
+                jsonResponse(['ok' => true, 'id' => $voteId]);
+            }
+        }
     }
 
     jsonResponse(['error' => 'ไม่พบเส้นทาง Showcase / Classroom API ที่ร้องขอ'], 404);
